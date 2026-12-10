@@ -10,6 +10,10 @@ public sealed record AdminCreateAccountRequest(string DisplayName, bool IsAdmin 
 
 public sealed record SetAdminStatusRequest(bool IsAdmin);
 
+public sealed record UpdateTickRateRequest(int TickRatePerSecond);
+
+public sealed record ServerSettingsDto(int TickRatePerSecond, string StartingZoneId);
+
 public sealed record CreateCharacterRequest(Guid AccountId, string Name);
 
 public sealed record EnterWorldResult(

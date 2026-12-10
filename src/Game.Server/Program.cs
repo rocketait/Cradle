@@ -61,15 +61,36 @@ await using (var scope = app.Services.CreateAsyncScope())
             seededAdmin.DisplayName,
             seededAdmin.Id);
     }
+
+    // Load persisted TickRatePerSecond from ServerConfigs if present; otherwise seed from appsettings.json.
+    var configRepository = scope.ServiceProvider.GetRequiredService<IServerConfigRepository>();
+    var tickEngine = scope.ServiceProvider.GetRequiredService<TickEngine>();
+    var savedTickRateRaw = await configRepository.GetValueAsync("TickRatePerSecond");
+    if (int.TryParse(savedTickRateRaw, out var savedTickRate) &&
+        savedTickRate >= TickEngine.MinTickRatePerSecond &&
+        savedTickRate <= TickEngine.MaxTickRatePerSecond)
+    {
+        tickEngine.SetTickRate(savedTickRate);
+    }
+    else
+    {
+        await configRepository.SetValueAsync("TickRatePerSecond", tickEngine.TickRatePerSecond.ToString());
+    }
 }
 
-// Graceful shutdown hook to flush any dirty in-memory character state before host exit.
+// Graceful shutdown hook to checkpoint active positions and flush dirty character state before host exit.
 app.Lifetime.ApplicationStopping.Register(() =>
 {
     var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Shutdown");
     logger.LogInformation("Flushing dirty state to SQL before shutdown.");
 
+    var tickEngine = app.Services.GetRequiredService<TickEngine>();
     var playerRepository = app.Services.GetRequiredService<IPlayerRepository>();
+    foreach (var moved in tickEngine.DrainDirtyCharacters())
+    {
+        playerRepository.MarkStateUpdated(moved);
+    }
+
     playerRepository.FlushAllAsync().GetAwaiter().GetResult();
 });
 
@@ -260,6 +281,36 @@ adminGroup.MapGet("/sessions", (TickEngine tickEngine) =>
 {
     var sessions = tickEngine.GetActiveSessions();
     return Results.Ok(sessions);
+});
+
+adminGroup.MapGet("/settings", (TickEngine tickEngine, GameSettings settings) =>
+{
+    return Results.Ok(new ServerSettingsDto(tickEngine.TickRatePerSecond, settings.StartingZoneId));
+});
+
+adminGroup.MapPut("/settings/tick-rate", async (
+    UpdateTickRateRequest request,
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    GameSettings settings,
+    GameLoop gameLoop,
+    IHubContext<GameHub> hubContext,
+    CancellationToken ct) =>
+{
+    if (request.TickRatePerSecond < TickEngine.MinTickRatePerSecond ||
+        request.TickRatePerSecond > TickEngine.MaxTickRatePerSecond)
+    {
+        return Results.BadRequest(new
+        {
+            error = $"TickRatePerSecond must be between {TickEngine.MinTickRatePerSecond} and {TickEngine.MaxTickRatePerSecond}."
+        });
+    }
+
+    tickEngine.SetTickRate(request.TickRatePerSecond);
+    await configRepository.SetValueAsync("TickRatePerSecond", request.TickRatePerSecond.ToString(), ct);
+    await hubContext.Clients.All.SendAsync(GameHub.ServerStatusEvent, gameLoop.BuildCurrentSnapshot(), ct);
+
+    return Results.Ok(new ServerSettingsDto(tickEngine.TickRatePerSecond, settings.StartingZoneId));
 });
 
 adminGroup.MapGet("/accounts/{accountId:guid}/characters", async (

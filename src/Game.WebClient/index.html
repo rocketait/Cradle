@@ -160,8 +160,7 @@
             </div>
 
             <div class="hud-overlay hud-controls">
-                <span class="badge badge-warn">Local Preview</span>
-                <button type="button" id="reset-origin-btn" class="btn-secondary">Reset Origin</button>
+                <span id="hud-tick-rate-badge" class="badge badge-ok">Live 30 tps</span>
                 <button type="button" id="world-leave-btn" class="btn-danger">Leave World</button>
             </div>
         </div>
@@ -170,9 +169,17 @@
             <div class="hud-stats">
                 <span>Pos <strong id="hud-coords-label">(0.00, 0.00)</strong></span>
                 <span>Chunk <strong id="hud-chunk-label">(0, 0)</strong></span>
+                <span>Nearby <strong id="hud-nearby-label">1</strong></span>
                 <span id="hud-fps-label" class="hud-fps">-- fps</span>
             </div>
-            <div class="hud-hint">Move with <strong>WASD</strong> or <strong>Arrow Keys</strong> (client-only preview)</div>
+            <div class="hud-hint">Move with <strong>WASD / Arrows</strong> or the <strong>Touch Joystick</strong></div>
+        </div>
+
+        <!-- Mobile / Touch Virtual Analog Joystick -->
+        <div id="touch-joystick" class="touch-joystick" aria-label="Movement joystick">
+            <div class="touch-joystick-ring">
+                <div id="touch-joystick-knob" class="touch-joystick-knob"></div>
+            </div>
         </div>
     </section>
 

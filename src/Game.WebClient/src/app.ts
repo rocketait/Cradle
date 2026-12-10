@@ -6,7 +6,13 @@ import {
     loginAccount,
     registerAccount
 } from "./api.js";
-import { AccountDto, EnterWorldResult, PlayerCharacterDto, ServerStatusSnapshot } from "./models.js";
+import {
+    AccountDto,
+    EnterWorldResult,
+    PlayerCharacterDto,
+    ServerStatusSnapshot,
+    WorldStateSnapshot
+} from "./models.js";
 import { WorldCanvasRenderer } from "./worldCanvas.js";
 
 type ClientScreen = "login" | "character-select" | "character-create" | "world";
@@ -72,16 +78,33 @@ const backToRosterButton = byId<HTMLButtonElement>("back-to-roster-btn");
 const cancelCreateCharButton = byId<HTMLButtonElement>("cancel-create-char-btn");
 
 // World Canvas & HUD controls
-const worldCanvas = new WorldCanvasRenderer(byId<HTMLCanvasElement>("world-canvas"), {
-    characterName: byId<HTMLElement>("hud-character-name"),
-    zoneLabel: byId<HTMLElement>("hud-zone-label"),
-    stagePips: byId<HTMLElement>("hud-stage-pips"),
-    coordsLabel: byId<HTMLElement>("hud-coords-label"),
-    chunkLabel: byId<HTMLElement>("hud-chunk-label"),
-    fpsLabel: byId<HTMLElement>("hud-fps-label")
-});
-const resetOriginButton = byId<HTMLButtonElement>("reset-origin-btn");
+function sendMovementInput(moveX: number, moveY: number): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+
+    void hubConnection.invoke("SendInput", moveX, moveY).catch(() => {
+        // Ignore transient send errors during reconnect/disconnect.
+    });
+}
+
+const worldCanvas = new WorldCanvasRenderer(
+    byId<HTMLCanvasElement>("world-canvas"),
+    {
+        characterName: byId<HTMLElement>("hud-character-name"),
+        zoneLabel: byId<HTMLElement>("hud-zone-label"),
+        stagePips: byId<HTMLElement>("hud-stage-pips"),
+        coordsLabel: byId<HTMLElement>("hud-coords-label"),
+        chunkLabel: byId<HTMLElement>("hud-chunk-label"),
+        nearbyLabel: byId<HTMLElement>("hud-nearby-label"),
+        fpsLabel: byId<HTMLElement>("hud-fps-label"),
+        joystickBase: byId<HTMLElement>("touch-joystick"),
+        joystickKnob: byId<HTMLElement>("touch-joystick-knob")
+    },
+    sendMovementInput
+);
 const worldLeaveButton = byId<HTMLButtonElement>("world-leave-btn");
+const hudTickRateBadge = byId<HTMLSpanElement>("hud-tick-rate-badge");
 
 function escapeHtml(text: string): string {
     return text
@@ -397,6 +420,11 @@ async function startSignalR(): Promise<void> {
 
     hubConnection.on<ServerStatusSnapshot>("ReceiveServerStatus", (snapshot) => {
         worldCanvas.setServerTick(snapshot.currentTick);
+        hudTickRateBadge.textContent = `Live ${snapshot.tickRate} tps`;
+    });
+
+    hubConnection.on<WorldStateSnapshot>("ReceiveWorldState", (snapshot) => {
+        worldCanvas.applyWorldSnapshot(snapshot);
     });
 
     hubConnection.onreconnecting(() => {
@@ -476,10 +504,6 @@ cancelCreateCharButton.addEventListener("click", () => {
 
 worldLeaveButton.addEventListener("click", () => {
     void handleLeaveWorld();
-});
-
-resetOriginButton.addEventListener("click", () => {
-    worldCanvas.resetToSpawn();
 });
 
 void bootClient();

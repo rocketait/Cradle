@@ -1,4 +1,4 @@
-import { AccountDto, ActiveSessionDto, PlayerCharacterDto } from "./models.js";
+import { AccountDto, ActiveSessionDto, PlayerCharacterDto, ServerSettingsDto } from "./models.js";
 
 async function parseError(response: Response): Promise<string> {
     let errorMessage = `Request failed (${response.status})`;
@@ -164,4 +164,23 @@ export async function adminDeleteCharacter(
         }
     );
     await ensureOk(response);
+}
+
+export async function adminGetSettings(adminAccountId: string): Promise<ServerSettingsDto> {
+    const response = await fetch("/api/admin/settings", {
+        headers: adminHeaders(adminAccountId)
+    });
+    return parseJsonOrThrow<ServerSettingsDto>(response);
+}
+
+export async function adminUpdateTickRate(
+    adminAccountId: string,
+    tickRatePerSecond: number
+): Promise<ServerSettingsDto> {
+    const response = await fetch("/api/admin/settings/tick-rate", {
+        method: "PUT",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify({ tickRatePerSecond })
+    });
+    return parseJsonOrThrow<ServerSettingsDto>(response);
 }

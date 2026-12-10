@@ -95,6 +95,34 @@
 
         <p id="admin-global-message" class="feedback"></p>
 
+        <!-- Server Settings Panel (persisted in SQL ServerConfigs & applied live) -->
+        <section class="panel admin-panel-full">
+            <div class="panel-header-row">
+                <h2>Simulation Settings</h2>
+                <span class="meta">Persisted in SQL <code>ServerConfigs</code> &bull; Applied live without restart</span>
+            </div>
+
+            <form id="admin-tick-rate-form" class="tick-settings-form">
+                <label class="field-label inline-label" for="admin-tick-rate-input">Tick Rate (1&ndash;60 tps)</label>
+                <input
+                    id="admin-tick-rate-input"
+                    type="number"
+                    min="1"
+                    max="60"
+                    step="1"
+                    value="30"
+                    required
+                />
+                <div class="preset-group">
+                    <button type="button" class="btn-secondary" data-tick-preset="20">20 tps</button>
+                    <button type="button" class="btn-secondary" data-tick-preset="30">30 tps</button>
+                    <button type="button" class="btn-secondary" data-tick-preset="60">60 tps</button>
+                </div>
+                <button type="submit" class="btn-primary">Apply Tick Rate</button>
+            </form>
+            <p id="admin-settings-message" class="feedback"></p>
+        </section>
+
         <!-- Active World Sessions Panel -->
         <section class="panel admin-panel-full">
             <div class="panel-header-row">

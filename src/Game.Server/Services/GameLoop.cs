@@ -1,4 +1,5 @@
 using Game.Core.Models;
+using Game.Core.Repositories;
 using Game.Core.Simulation;
 using Game.Persistence;
 using Game.Server.Hubs;
@@ -8,14 +9,17 @@ using Microsoft.EntityFrameworkCore;
 namespace Game.Server.Services;
 
 /// <summary>
-/// Hosted service that drives <see cref="TickEngine"/> at its configured fixed tick rate and
-/// broadcasts a <see cref="ServerStatusSnapshot"/> heartbeat over SignalR once every second.
+/// Hosted service that drives <see cref="TickEngine"/> at its configured fixed tick rate,
+/// broadcasts stage-filtered 3x3 chunk <see cref="WorldStateSnapshot"/> packets per tick,
+/// checkpoints moved character coordinates into the write-behind cache, and broadcasts
+/// a <see cref="ServerStatusSnapshot"/> heartbeat once every second.
 /// </summary>
 public sealed class GameLoop : BackgroundService
 {
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(1);
 
     private readonly TickEngine _tickEngine;
+    private readonly IPlayerRepository _playerRepository;
     private readonly IDbContextFactory<GameDbContext> _dbContextFactory;
     private readonly IHubContext<GameHub> _hubContext;
     private readonly ILogger<GameLoop> _logger;
@@ -24,11 +28,13 @@ public sealed class GameLoop : BackgroundService
 
     public GameLoop(
         TickEngine tickEngine,
+        IPlayerRepository playerRepository,
         IDbContextFactory<GameDbContext> dbContextFactory,
         IHubContext<GameHub> hubContext,
         ILogger<GameLoop> logger)
     {
         _tickEngine = tickEngine;
+        _playerRepository = playerRepository;
         _dbContextFactory = dbContextFactory;
         _hubContext = hubContext;
         _logger = logger;
@@ -45,13 +51,33 @@ public sealed class GameLoop : BackgroundService
             "Starting GameLoop at {TickRate} ticks/sec.",
             _tickEngine.TickRatePerSecond);
 
-        var tickTask = _tickEngine.RunAsync(stoppingToken);
-        var heartbeatTask = RunHeartbeatBroadcastAsync(stoppingToken);
+        var tickTask = _tickEngine.RunAsync(stoppingToken, BroadcastWorldSnapshotsAsync);
+        var heartbeatTask = RunHeartbeatAndCheckpointAsync(stoppingToken);
 
         await Task.WhenAll(tickTask, heartbeatTask).ConfigureAwait(false);
     }
 
-    private async Task RunHeartbeatBroadcastAsync(CancellationToken stoppingToken)
+    private async Task BroadcastWorldSnapshotsAsync(long _, CancellationToken ct)
+    {
+        var snapshots = _tickEngine.BuildWorldSnapshotsForAllPlayers();
+        if (snapshots.Count == 0)
+        {
+            return;
+        }
+
+        var sendTasks = new Task[snapshots.Count];
+        for (var i = 0; i < snapshots.Count; i++)
+        {
+            var (connectionId, snapshot) = snapshots[i];
+            sendTasks[i] = _hubContext.Clients
+                .Client(connectionId)
+                .SendAsync(GameHub.WorldStateEvent, snapshot, ct);
+        }
+
+        await Task.WhenAll(sendTasks).ConfigureAwait(false);
+    }
+
+    private async Task RunHeartbeatAndCheckpointAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(HeartbeatInterval);
 
@@ -59,6 +85,13 @@ public sealed class GameLoop : BackgroundService
         {
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
+                // Checkpoint any characters that moved during the last second into the write-behind queue.
+                var movedCharacters = _tickEngine.DrainDirtyCharacters();
+                foreach (var character in movedCharacters)
+                {
+                    _playerRepository.MarkStateUpdated(character);
+                }
+
                 _lastKnownDatabaseConnected = await CheckDatabaseConnectivityAsync(stoppingToken)
                     .ConfigureAwait(false);
 

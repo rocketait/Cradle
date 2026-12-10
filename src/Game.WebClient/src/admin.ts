@@ -5,7 +5,9 @@ import {
     adminGetAccounts,
     adminGetCharacters,
     adminGetSessions,
+    adminGetSettings,
     adminSetAdminStatus,
+    adminUpdateTickRate,
     getAccountById,
     loginAccount
 } from "./api.js";
@@ -68,6 +70,11 @@ const adminGlobalMessage = byId<HTMLParagraphElement>("admin-global-message");
 const sessionCountLabel = byId<HTMLSpanElement>("session-count-label");
 const refreshSessionsBtn = byId<HTMLButtonElement>("refresh-sessions-btn");
 const adminSessionsList = byId<HTMLUListElement>("admin-sessions-list");
+
+// Server Settings elements
+const adminTickRateForm = byId<HTMLFormElement>("admin-tick-rate-form");
+const adminTickRateInput = byId<HTMLInputElement>("admin-tick-rate-input");
+const adminSettingsMessage = byId<HTMLParagraphElement>("admin-settings-message");
 
 // Accounts elements
 const accountCountLabel = byId<HTMLSpanElement>("account-count-label");
@@ -151,9 +158,44 @@ async function enterAdminDashboard(account: AccountDto): Promise<void> {
 }
 
 async function refreshAll(): Promise<void> {
-    await Promise.all([refreshSessions(), refreshAccounts()]);
+    await Promise.all([refreshSettings(), refreshSessions(), refreshAccounts()]);
     if (state.inspectedAccountId) {
         await inspectAccount(state.inspectedAccountId);
+    }
+}
+
+async function refreshSettings(): Promise<void> {
+    if (!state.adminAccount) {
+        return;
+    }
+
+    try {
+        const settings = await adminGetSettings(state.adminAccount.id);
+        adminTickRateInput.value = settings.tickRatePerSecond.toString();
+    } catch (error) {
+        setFeedback(adminSettingsMessage, (error as Error).message, true);
+    }
+}
+
+async function applyTickRate(newRate: number): Promise<void> {
+    if (!state.adminAccount) {
+        return;
+    }
+
+    if (!Number.isInteger(newRate) || newRate < 1 || newRate > 60) {
+        setFeedback(adminSettingsMessage, "Tick rate must be a whole number between 1 and 60.", true);
+        return;
+    }
+
+    try {
+        const updated = await adminUpdateTickRate(state.adminAccount.id, newRate);
+        adminTickRateInput.value = updated.tickRatePerSecond.toString();
+        setFeedback(
+            adminSettingsMessage,
+            `Live server tick rate updated to ${updated.tickRatePerSecond} tps (saved to SQL).`
+        );
+    } catch (error) {
+        setFeedback(adminSettingsMessage, (error as Error).message, true);
     }
 }
 
@@ -567,6 +609,22 @@ adminCreateAccountForm.addEventListener("submit", async (event) => {
 adminAccountSearch.addEventListener("input", () => {
     state.searchQuery = adminAccountSearch.value;
     renderAccounts();
+});
+
+adminTickRateForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const parsed = Number.parseInt(adminTickRateInput.value, 10);
+    void applyTickRate(parsed);
+});
+
+document.querySelectorAll<HTMLButtonElement>("[data-tick-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+        const preset = Number.parseInt(btn.dataset.tickPreset ?? "", 10);
+        if (!Number.isNaN(preset)) {
+            adminTickRateInput.value = preset.toString();
+            void applyTickRate(preset);
+        }
+    });
 });
 
 void bootAdmin();

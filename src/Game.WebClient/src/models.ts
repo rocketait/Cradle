@@ -38,14 +38,19 @@ export interface ServerStatusSnapshot {
     databaseConnected: boolean;
 }
 
+export interface ServerSettingsDto {
+    tickRatePerSecond: number;
+    startingZoneId: string;
+}
+
 export interface EnterWorldResult {
     success: boolean;
     message: string;
     character: PlayerCharacterDto | null;
 }
 
-export interface WorldEntityView {
-    id: string;
+export interface WorldEntitySnapshot {
+    characterId: string;
     name: string;
     stage: string;
     zoneId: string;
@@ -53,5 +58,31 @@ export interface WorldEntityView {
     y: number;
     facingX: number;
     facingY: number;
+    chunkX: number;
+    chunkY: number;
+}
+
+export interface WorldStateSnapshot {
+    serverTick: number;
+    zoneId: string;
+    selfCharacterId: string;
+    chunkX: number;
+    chunkY: number;
+    entities: WorldEntitySnapshot[];
+}
+
+export interface WorldEntityView {
+    id: string;
+    name: string;
+    stage: string;
+    zoneId: string;
+    renderX: number;
+    renderY: number;
+    targetX: number;
+    targetY: number;
+    facingX: number;
+    facingY: number;
+    chunkX: number;
+    chunkY: number;
     isLocal: boolean;
 }

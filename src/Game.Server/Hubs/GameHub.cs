@@ -1,3 +1,4 @@
+using Game.Core.Models;
 using Game.Core.Repositories;
 using Game.Core.Simulation;
 using Game.Server.Contracts;
@@ -7,12 +8,13 @@ using Microsoft.AspNetCore.SignalR;
 namespace Game.Server.Hubs;
 
 /// <summary>
-/// SignalR hub mounted at <c>/gamehub</c> for live server heartbeat broadcasts and
-/// player world session entry, exit, and disconnect flush cleanup.
+/// SignalR hub mounted at <c>/gamehub</c> for live server heartbeats, authoritative movement input,
+/// world state broadcasts, and player session entry/exit/disconnect flush cleanup.
 /// </summary>
 public sealed class GameHub : Hub
 {
     public const string ServerStatusEvent = "ReceiveServerStatus";
+    public const string WorldStateEvent = "ReceiveWorldState";
 
     private readonly TickEngine _tickEngine;
     private readonly IPlayerRepository _playerRepository;
@@ -35,15 +37,15 @@ public sealed class GameHub : Hub
     {
         await base.OnConnectedAsync().ConfigureAwait(false);
 
-        // Immediately send current status so the client's top bar populates without waiting 1 second.
+        // Immediately send current status so clients populate without waiting 1 second.
         await Clients.Caller
             .SendAsync(ServerStatusEvent, _gameLoop.BuildCurrentSnapshot())
             .ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Attaches the chosen character to the live <see cref="TickEngine"/> session and records
-    /// an updated <c>LastSeenAt</c> timestamp via the write-behind cache.
+    /// Attaches the chosen character to the live <see cref="TickEngine"/> session and spatial grid,
+    /// records an updated <c>LastSeenAt</c>, and pushes an initial <see cref="WorldStateSnapshot"/>.
     /// </summary>
     public async Task<EnterWorldResult> EnterWorld(Guid characterId)
     {
@@ -53,10 +55,12 @@ public sealed class GameHub : Hub
             return new EnterWorldResult(false, "Character not found.", null);
         }
 
-        // If this connection was already in-world with another character, flush the prior character first.
-        if (_tickEngine.LeaveWorld(Context.ConnectionId, out var previousSession) && previousSession is not null)
+        // If this connection was already in-world with another character, flush its final coordinates first.
+        if (_tickEngine.LeaveWorld(Context.ConnectionId, out var previousSession, out var previousCharacter) &&
+            previousSession is not null)
         {
-            await _playerRepository.FlushCharacterAsync(previousSession.CharacterId).ConfigureAwait(false);
+            await PersistAndFlushAsync(previousSession.CharacterId, previousCharacter, "SwitchCharacter")
+                .ConfigureAwait(false);
         }
 
         character.LastSeenAt = DateTime.UtcNow;
@@ -65,11 +69,19 @@ public sealed class GameHub : Hub
         _tickEngine.EnterWorld(Context.ConnectionId, character);
 
         _logger.LogInformation(
-            "Character {CharacterName} ({CharacterId}) entered {ZoneId} on connection {ConnectionId}.",
+            "Character {CharacterName} ({CharacterId}) entered {ZoneId} at ({X:F1}, {Y:F1}) on {ConnectionId}.",
             character.Name,
             character.Id,
             character.ZoneId,
+            character.X,
+            character.Y,
             Context.ConnectionId);
+
+        var initialSnapshot = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+        if (initialSnapshot is not null)
+        {
+            await Clients.Caller.SendAsync(WorldStateEvent, initialSnapshot).ConfigureAwait(false);
+        }
 
         await BroadcastStatusAsync().ConfigureAwait(false);
 
@@ -80,22 +92,33 @@ public sealed class GameHub : Hub
     }
 
     /// <summary>
-    /// Detaches the active character from <see cref="TickEngine"/> and flushes dirty state to SQL.
+    /// Receives directional movement input from keyboard (WASD/Arrows) or mobile touch joystick.
+    /// Sanitized and clamped on the server inside <see cref="TickEngine"/>.
+    /// </summary>
+    public void SendInput(float moveX, float moveY)
+    {
+        _tickEngine.SetPlayerInput(Context.ConnectionId, new MovementInput(moveX, moveY));
+    }
+
+    /// <summary>
+    /// Detaches the active character from <see cref="TickEngine"/> and flushes its final position to SQL.
     /// </summary>
     public async Task LeaveWorld()
     {
-        if (!_tickEngine.LeaveWorld(Context.ConnectionId, out var session) || session is null)
+        if (!_tickEngine.LeaveWorld(Context.ConnectionId, out var session, out var latestCharacter) ||
+            session is null)
         {
             return;
         }
 
-        await TouchAndFlushSessionAsync(session.CharacterId, "LeaveWorld").ConfigureAwait(false);
+        await PersistAndFlushAsync(session.CharacterId, latestCharacter, "LeaveWorld").ConfigureAwait(false);
         await BroadcastStatusAsync().ConfigureAwait(false);
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        if (_tickEngine.LeaveWorld(Context.ConnectionId, out var session) && session is not null)
+        if (_tickEngine.LeaveWorld(Context.ConnectionId, out var session, out var latestCharacter) &&
+            session is not null)
         {
             _logger.LogInformation(
                 "Connection {ConnectionId} disconnected; flushing state for {CharacterName} ({CharacterId}).",
@@ -103,16 +126,19 @@ public sealed class GameHub : Hub
                 session.CharacterName,
                 session.CharacterId);
 
-            await TouchAndFlushSessionAsync(session.CharacterId, "Disconnect").ConfigureAwait(false);
+            await PersistAndFlushAsync(session.CharacterId, latestCharacter, "Disconnect").ConfigureAwait(false);
             await BroadcastStatusAsync().ConfigureAwait(false);
         }
 
         await base.OnDisconnectedAsync(exception).ConfigureAwait(false);
     }
 
-    private async Task TouchAndFlushSessionAsync(Guid characterId, string reason)
+    private async Task PersistAndFlushAsync(
+        Guid characterId,
+        PlayerCharacter? latestCharacter,
+        string reason)
     {
-        var character = await _playerRepository.GetByIdAsync(characterId).ConfigureAwait(false);
+        var character = latestCharacter ?? await _playerRepository.GetByIdAsync(characterId).ConfigureAwait(false);
         if (character is not null)
         {
             character.LastSeenAt = DateTime.UtcNow;

@@ -196,6 +196,44 @@ public sealed class ServerApiSmokeTests : IClassFixture<ServerApiSmokeTests.Game
         Assert.Equal(HttpStatusCode.Conflict, dupCharOtherAcc.StatusCode);
     }
 
+    [Fact]
+    public async Task AdminSettings_CanUpdateTickRateLiveAndRejectOutOfRange()
+    {
+        var testAdmin = await (await _client.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginRequest("TestAdmin"))).Content.ReadFromJsonAsync<Account>();
+        Assert.NotNull(testAdmin);
+
+        using (var updateReq = new HttpRequestMessage(HttpMethod.Put, "/api/admin/settings/tick-rate"))
+        {
+            updateReq.Headers.Add("X-Account-Id", testAdmin!.Id.ToString());
+            updateReq.Content = JsonContent.Create(new UpdateTickRateRequest(45));
+            var updateRes = await _client.SendAsync(updateReq);
+            Assert.Equal(HttpStatusCode.OK, updateRes.StatusCode);
+
+            var updated = await updateRes.Content.ReadFromJsonAsync<ServerSettingsDto>();
+            Assert.NotNull(updated);
+            Assert.Equal(45, updated!.TickRatePerSecond);
+        }
+
+        using (var invalidReq = new HttpRequestMessage(HttpMethod.Put, "/api/admin/settings/tick-rate"))
+        {
+            invalidReq.Headers.Add("X-Account-Id", testAdmin!.Id.ToString());
+            invalidReq.Content = JsonContent.Create(new UpdateTickRateRequest(120));
+            var invalidRes = await _client.SendAsync(invalidReq);
+            Assert.Equal(HttpStatusCode.BadRequest, invalidRes.StatusCode);
+        }
+
+        // Restore default 30 tps so shared fixture stays clean.
+        using (var restoreReq = new HttpRequestMessage(HttpMethod.Put, "/api/admin/settings/tick-rate"))
+        {
+            restoreReq.Headers.Add("X-Account-Id", testAdmin!.Id.ToString());
+            restoreReq.Content = JsonContent.Create(new UpdateTickRateRequest(30));
+            var restoreRes = await _client.SendAsync(restoreReq);
+            Assert.Equal(HttpStatusCode.OK, restoreRes.StatusCode);
+        }
+    }
+
     /// <summary>
     /// Boots <see cref="Program"/> in memory and swaps LocalDB for an isolated EF Core In-Memory database
     /// so API smoke tests execute cleanly in under two seconds.
