@@ -1,6 +1,8 @@
+using Game.Core.Exceptions;
 using Game.Core.Models;
 using Game.Core.Repositories;
 using Game.Persistence.WriteBehind;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Game.Persistence.Repositories;
@@ -51,6 +53,24 @@ public sealed class PlayerRepository : IPlayerRepository
         return entity is null ? null : _writeBehindBuffer.CacheFromDatabase(entity);
     }
 
+    public async Task<PlayerCharacter?> GetByNameAsync(string name, CancellationToken ct = default)
+    {
+        var trimmed = name?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return null;
+        }
+
+        var normalized = trimmed.ToLowerInvariant();
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var entity = await db.Characters
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Name.ToLower() == normalized, ct)
+            .ConfigureAwait(false);
+
+        return entity is null ? null : _writeBehindBuffer.CacheFromDatabase(entity);
+    }
+
     public async Task<PlayerCharacter> CreateCharacterAsync(
         Guid accountId,
         string name,
@@ -61,6 +81,14 @@ public sealed class PlayerRepository : IPlayerRepository
         if (string.IsNullOrWhiteSpace(trimmedName))
         {
             throw new ArgumentException("Character name is required.", nameof(name));
+        }
+
+        var normalized = trimmedName.ToLowerInvariant();
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        if (await db.Characters.AnyAsync(c => c.Name.ToLower() == normalized, ct).ConfigureAwait(false))
+        {
+            throw new DuplicateNameException("character", trimmedName);
         }
 
         var now = DateTime.UtcNow;
@@ -78,12 +106,22 @@ public sealed class PlayerRepository : IPlayerRepository
             LastSeenAt = now
         };
 
-        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         db.Characters.Add(character);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+        {
+            throw new DuplicateNameException("character", trimmedName);
+        }
 
         return _writeBehindBuffer.CacheFromDatabase(character);
     }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException ex) =>
+        ex.InnerException is SqlException sqlEx && (sqlEx.Number == 2601 || sqlEx.Number == 2627);
 
     public void MarkStateUpdated(PlayerCharacter character)
     {

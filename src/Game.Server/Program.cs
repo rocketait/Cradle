@@ -1,3 +1,4 @@
+using Game.Core.Exceptions;
 using Game.Core.Models;
 using Game.Core.Repositories;
 using Game.Core.Simulation;
@@ -112,14 +113,15 @@ app.MapPost("/api/auth/register", async (
         return Results.BadRequest(new { error = "DisplayName is required." });
     }
 
-    var existing = await accounts.GetByDisplayNameAsync(request.DisplayName, ct);
-    if (existing is not null)
+    try
     {
-        return Results.Conflict(new { error = $"An account named \"{existing.DisplayName}\" already exists." });
+        var created = await accounts.CreateAccountAsync(request.DisplayName, isAdmin: false, ct);
+        return Results.Ok(created);
     }
-
-    var created = await accounts.CreateAccountAsync(request.DisplayName, isAdmin: false, ct);
-    return Results.Ok(created);
+    catch (DuplicateNameException ex)
+    {
+        return Results.Conflict(new { error = ex.Message });
+    }
 });
 
 app.MapGet("/api/auth/accounts/{accountId:guid}", async (
@@ -172,13 +174,20 @@ app.MapPost("/api/characters", async (
         return Results.NotFound(new { error = "Account not found." });
     }
 
-    var created = await players.CreateCharacterAsync(
-        request.AccountId,
-        request.Name,
-        settings.StartingZoneId,
-        ct);
+    try
+    {
+        var created = await players.CreateCharacterAsync(
+            request.AccountId,
+            request.Name,
+            settings.StartingZoneId,
+            ct);
 
-    return Results.Ok(created);
+        return Results.Ok(created);
+    }
+    catch (DuplicateNameException ex)
+    {
+        return Results.Conflict(new { error = ex.Message });
+    }
 });
 
 app.MapDelete("/api/characters/{characterId:guid}", async (
@@ -274,14 +283,15 @@ adminGroup.MapPost("/accounts", async (
         return Results.BadRequest(new { error = "DisplayName is required." });
     }
 
-    var existing = await accounts.GetByDisplayNameAsync(request.DisplayName, ct);
-    if (existing is not null)
+    try
     {
-        return Results.Conflict(new { error = $"An account named \"{existing.DisplayName}\" already exists." });
+        var created = await accounts.CreateAccountAsync(request.DisplayName, request.IsAdmin, ct);
+        return Results.Ok(created);
     }
-
-    var created = await accounts.CreateAccountAsync(request.DisplayName, request.IsAdmin, ct);
-    return Results.Ok(created);
+    catch (DuplicateNameException ex)
+    {
+        return Results.Conflict(new { error = ex.Message });
+    }
 });
 
 adminGroup.MapPut("/accounts/{accountId:guid}/admin", async (

@@ -1,3 +1,4 @@
+using Game.Core.Exceptions;
 using Game.Persistence;
 using Game.Persistence.Repositories;
 using Game.Persistence.WriteBehind;
@@ -130,6 +131,29 @@ public sealed class PersistenceTests
         var loaded = await accountRepo.GetByDisplayNameAsync("regularplayer");
         Assert.NotNull(loaded);
         Assert.True(loaded!.IsAdmin);
+    }
+
+    [Fact]
+    public async Task CreateAccount_And_CreateCharacter_RejectCaseInsensitiveDuplicates()
+    {
+        var factory = new InMemoryGameDbContextFactory();
+        var buffer = new CharacterWriteBehindBuffer(factory, NullLogger<CharacterWriteBehindBuffer>.Instance);
+        var accountRepo = new AccountRepository(factory, buffer);
+        var playerRepo = new PlayerRepository(factory, buffer);
+
+        var firstAccount = await accountRepo.CreateAccountAsync("UniqueOwner");
+        var secondAccount = await accountRepo.CreateAccountAsync("SecondOwner");
+
+        await Assert.ThrowsAsync<DuplicateNameException>(() =>
+            accountRepo.CreateAccountAsync("  uniqueowner  "));
+
+        await playerRepo.CreateCharacterAsync(firstAccount.Id, "Orthos");
+
+        // Reject duplicate character name on the same account and across a different account.
+        await Assert.ThrowsAsync<DuplicateNameException>(() =>
+            playerRepo.CreateCharacterAsync(firstAccount.Id, "orthos"));
+        await Assert.ThrowsAsync<DuplicateNameException>(() =>
+            playerRepo.CreateCharacterAsync(secondAccount.Id, "  ORTHOS "));
     }
 
     private sealed class InMemoryGameDbContextFactory : IDbContextFactory<GameDbContext>

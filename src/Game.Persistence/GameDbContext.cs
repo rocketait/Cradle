@@ -32,6 +32,9 @@ public sealed class GameDbContext : DbContext
                 .IsRequired()
                 .HasMaxLength(64);
 
+            entity.HasIndex(a => a.DisplayName)
+                .IsUnique();
+
             entity.Property(a => a.HighestStageReached)
                 .IsRequired()
                 .HasMaxLength(32);
@@ -48,6 +51,9 @@ public sealed class GameDbContext : DbContext
             entity.Property(c => c.Name)
                 .IsRequired()
                 .HasMaxLength(64);
+
+            entity.HasIndex(c => c.Name)
+                .IsUnique();
 
             entity.Property(c => c.Stage)
                 .IsRequired()

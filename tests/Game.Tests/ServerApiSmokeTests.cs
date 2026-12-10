@@ -156,6 +156,46 @@ public sealed class ServerApiSmokeTests : IClassFixture<ServerApiSmokeTests.Game
         Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
     }
 
+    [Fact]
+    public async Task DuplicateAccount_And_DuplicateCharacterNames_ReturnConflict()
+    {
+        var acc1Res = await _client.PostAsJsonAsync(
+            "/api/auth/register",
+            new CreateAccountRequest("UniqueHero"));
+        Assert.Equal(HttpStatusCode.OK, acc1Res.StatusCode);
+        var acc1 = await acc1Res.Content.ReadFromJsonAsync<Account>();
+        Assert.NotNull(acc1);
+
+        // Duplicate account (different casing) -> 409 Conflict
+        var dupAccRes = await _client.PostAsJsonAsync(
+            "/api/auth/register",
+            new CreateAccountRequest("uniquehero"));
+        Assert.Equal(HttpStatusCode.Conflict, dupAccRes.StatusCode);
+
+        var acc2 = await (await _client.PostAsJsonAsync(
+            "/api/auth/register",
+            new CreateAccountRequest("OtherHero"))).Content.ReadFromJsonAsync<Account>();
+        Assert.NotNull(acc2);
+
+        // Create character on acc1
+        var charRes = await _client.PostAsJsonAsync(
+            "/api/characters",
+            new CreateCharacterRequest(acc1!.Id, "Dross"));
+        Assert.Equal(HttpStatusCode.OK, charRes.StatusCode);
+
+        // Duplicate character on same account -> 409 Conflict
+        var dupCharSameAcc = await _client.PostAsJsonAsync(
+            "/api/characters",
+            new CreateCharacterRequest(acc1.Id, "dross"));
+        Assert.Equal(HttpStatusCode.Conflict, dupCharSameAcc.StatusCode);
+
+        // Duplicate character on different account -> 409 Conflict
+        var dupCharOtherAcc = await _client.PostAsJsonAsync(
+            "/api/characters",
+            new CreateCharacterRequest(acc2!.Id, "DROSS"));
+        Assert.Equal(HttpStatusCode.Conflict, dupCharOtherAcc.StatusCode);
+    }
+
     /// <summary>
     /// Boots <see cref="Program"/> in memory and swaps LocalDB for an isolated EF Core In-Memory database
     /// so API smoke tests execute cleanly in under two seconds.

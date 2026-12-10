@@ -12,6 +12,8 @@ public interface IPlayerRepository
 
     Task<PlayerCharacter?> GetByIdAsync(Guid characterId, CancellationToken ct = default);
 
+    Task<PlayerCharacter?> GetByNameAsync(string name, CancellationToken ct = default);
+
     /// <summary>
     /// Creates a character synchronously in SQL and primes the in-memory cache so UI refreshes see it immediately.
     /// </summary>

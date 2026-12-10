@@ -1,6 +1,8 @@
+using Game.Core.Exceptions;
 using Game.Core.Models;
 using Game.Core.Repositories;
 using Game.Persistence.WriteBehind;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Game.Persistence.Repositories;
@@ -69,6 +71,14 @@ public sealed class AccountRepository : IAccountRepository
             throw new ArgumentException("Display name is required.", nameof(displayName));
         }
 
+        var normalized = trimmedName.ToLowerInvariant();
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        if (await db.Accounts.AnyAsync(a => a.DisplayName.ToLower() == normalized, ct).ConfigureAwait(false))
+        {
+            throw new DuplicateNameException("account", trimmedName);
+        }
+
         var account = new Account
         {
             Id = Guid.NewGuid(),
@@ -78,12 +88,22 @@ public sealed class AccountRepository : IAccountRepository
             CreatedAt = DateTime.UtcNow
         };
 
-        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         db.Accounts.Add(account);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+        {
+            throw new DuplicateNameException("account", trimmedName);
+        }
 
         return account;
     }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException ex) =>
+        ex.InnerException is SqlException sqlEx && (sqlEx.Number == 2601 || sqlEx.Number == 2627);
 
     public async Task<Account?> SetAdminStatusAsync(Guid accountId, bool isAdmin, CancellationToken ct = default)
     {

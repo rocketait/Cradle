@@ -46,6 +46,9 @@ namespace Game.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("DisplayName")
+                        .IsUnique();
+
                     b.ToTable("Accounts", (string)null);
                 });
 
@@ -92,6 +95,9 @@ namespace Game.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AccountId");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
 
                     b.ToTable("Characters", (string)null);
                 });
