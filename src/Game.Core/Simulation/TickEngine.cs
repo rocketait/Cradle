@@ -100,6 +100,40 @@ public sealed class TickEngine
     public bool TryGetSession(string connectionId, out ActiveSession? session) =>
         _activeSessions.TryGetValue(connectionId, out session);
 
+    /// <summary>
+    /// Evicts any active sessions bound to a deleted character.
+    /// </summary>
+    public IReadOnlyList<ActiveSession> RemoveSessionsForCharacter(Guid characterId)
+    {
+        var removed = new List<ActiveSession>();
+        foreach (var pair in _activeSessions)
+        {
+            if (pair.Value.CharacterId == characterId && _activeSessions.TryRemove(pair.Key, out var session))
+            {
+                removed.Add(session);
+            }
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// Evicts any active sessions belonging to a deleted account.
+    /// </summary>
+    public IReadOnlyList<ActiveSession> RemoveSessionsForAccount(Guid accountId)
+    {
+        var removed = new List<ActiveSession>();
+        foreach (var pair in _activeSessions)
+        {
+            if (pair.Value.AccountId == accountId && _activeSessions.TryRemove(pair.Key, out var session))
+            {
+                removed.Add(session);
+            }
+        }
+
+        return removed;
+    }
+
     public IReadOnlyCollection<ActiveSession> GetActiveSessions() => _activeSessions.Values.ToArray();
 
     public ServerStatusSnapshot CreateStatusSnapshot(bool databaseConnected) =>

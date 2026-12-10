@@ -64,6 +64,41 @@ public sealed class ServerApiSmokeTests : IClassFixture<ServerApiSmokeTests.Game
         Assert.Contains(characters!, c => c.Id == character.Id && c.Name == "Lindon");
     }
 
+    [Fact]
+    public async Task DeleteCharacter_And_DeleteAccount_EndpointsReturnNoContentAndRemoveRows()
+    {
+        var account = await (await _client.PostAsJsonAsync(
+            "/api/accounts",
+            new CreateAccountRequest("TempAccount"))).Content.ReadFromJsonAsync<Account>();
+        Assert.NotNull(account);
+
+        var char1 = await (await _client.PostAsJsonAsync(
+            "/api/characters",
+            new CreateCharacterRequest(account!.Id, "TempChar1"))).Content.ReadFromJsonAsync<PlayerCharacter>();
+        var char2 = await (await _client.PostAsJsonAsync(
+            "/api/characters",
+            new CreateCharacterRequest(account.Id, "TempChar2"))).Content.ReadFromJsonAsync<PlayerCharacter>();
+        Assert.NotNull(char1);
+        Assert.NotNull(char2);
+
+        // Delete one character and verify it disappears.
+        var deleteCharResponse = await _client.DeleteAsync($"/api/characters/{char1!.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteCharResponse.StatusCode);
+
+        var remaining = await _client.GetFromJsonAsync<List<PlayerCharacter>>(
+            $"/api/accounts/{account.Id}/characters");
+        Assert.NotNull(remaining);
+        Assert.DoesNotContain(remaining!, c => c.Id == char1.Id);
+        Assert.Contains(remaining!, c => c.Id == char2!.Id);
+
+        // Delete the account and verify 404 on subsequent character lookup.
+        var deleteAccountResponse = await _client.DeleteAsync($"/api/accounts/{account.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteAccountResponse.StatusCode);
+
+        var missingResponse = await _client.GetAsync($"/api/accounts/{account.Id}/characters");
+        Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
+    }
+
     /// <summary>
     /// Boots <see cref="Program"/> in memory and swaps LocalDB for an isolated EF Core In-Memory database
     /// so API smoke tests execute cleanly in under two seconds.

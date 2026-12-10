@@ -1,5 +1,13 @@
-import { createAccount, createCharacter, getAccounts, getCharacters } from "./api.js";
+import {
+    createAccount,
+    createCharacter,
+    deleteAccount,
+    deleteCharacter,
+    getAccounts,
+    getCharacters
+} from "./api.js";
 import { AccountDto, EnterWorldResult, PlayerCharacterDto, ServerStatusSnapshot } from "./models.js";
+import { WorldCanvasRenderer } from "./worldCanvas.js";
 
 interface LobbyState {
     accounts: AccountDto[];
@@ -33,6 +41,10 @@ const activePlayersValue = byId<HTMLSpanElement>("active-players-value");
 const uptimeValue = byId<HTMLSpanElement>("uptime-value");
 const dbBadge = byId<HTMLSpanElement>("db-badge");
 
+// View containers
+const lobbyView = byId<HTMLElement>("lobby-view");
+const worldView = byId<HTMLElement>("world-view");
+
 // Account Panel elements
 const accountForm = byId<HTMLFormElement>("account-form");
 const accountNameInput = byId<HTMLInputElement>("account-name-input");
@@ -49,6 +61,18 @@ const characterMessage = byId<HTMLParagraphElement>("character-message");
 const activeSessionBanner = byId<HTMLDivElement>("active-session-banner");
 const activeSessionText = byId<HTMLSpanElement>("active-session-text");
 const leaveWorldButton = byId<HTMLButtonElement>("leave-world-btn");
+
+// World Canvas & HUD controls
+const worldCanvas = new WorldCanvasRenderer(byId<HTMLCanvasElement>("world-canvas"), {
+    characterName: byId<HTMLElement>("hud-character-name"),
+    zoneLabel: byId<HTMLElement>("hud-zone-label"),
+    stagePips: byId<HTMLElement>("hud-stage-pips"),
+    coordsLabel: byId<HTMLElement>("hud-coords-label"),
+    chunkLabel: byId<HTMLElement>("hud-chunk-label"),
+    fpsLabel: byId<HTMLElement>("hud-fps-label")
+});
+const resetOriginButton = byId<HTMLButtonElement>("reset-origin-btn");
+const worldLeaveButton = byId<HTMLButtonElement>("world-leave-btn");
 
 function escapeHtml(text: string): string {
     return text
@@ -77,6 +101,18 @@ function formatUptime(totalSeconds: number): string {
     return `${hrs.toString().padStart(2, "0")}:${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
 }
 
+function showWorldView(character: PlayerCharacterDto): void {
+    lobbyView.classList.add("hidden");
+    worldView.classList.remove("hidden");
+    worldCanvas.mount(character);
+}
+
+function showLobbyView(): void {
+    worldCanvas.unmount();
+    worldView.classList.add("hidden");
+    lobbyView.classList.remove("hidden");
+}
+
 function updateServerStatus(snapshot: ServerStatusSnapshot): void {
     tickValue.textContent = snapshot.currentTick.toLocaleString();
     tickRateValue.textContent = `${snapshot.tickRate} tps`;
@@ -87,6 +123,7 @@ function updateServerStatus(snapshot: ServerStatusSnapshot): void {
         snapshot.databaseConnected ? "Connected" : "Offline",
         snapshot.databaseConnected ? "ok" : "err"
     );
+    worldCanvas.setServerTick(snapshot.currentTick);
 }
 
 function renderAccounts(): void {
@@ -105,11 +142,20 @@ function renderAccounts(): void {
                 <strong>${escapeHtml(account.displayName)}</strong>
                 <span class="meta">Highest Stage: ${escapeHtml(account.highestStageReached)}</span>
             </div>
-            <button type="button" class="btn-secondary">Select</button>
+            <div class="item-actions">
+                <button type="button" class="btn-secondary" data-action="select">Select</button>
+                <button type="button" class="btn-danger-outline" data-action="delete">Delete</button>
+            </div>
         `;
 
         li.addEventListener("click", () => {
             void selectAccount(account.id);
+        });
+
+        const deleteBtn = li.querySelector<HTMLButtonElement>('[data-action="delete"]');
+        deleteBtn?.addEventListener("click", (event) => {
+            event.stopPropagation();
+            void handleDeleteAccount(account);
         });
 
         accountList.appendChild(li);
@@ -160,18 +206,26 @@ function renderCharacters(): void {
                     v${character.version}
                 </span>
             </div>
-            <button type="button" class="${isInWorld ? "btn-danger" : "btn-primary"}">
-                ${isInWorld ? "Leave World" : "Enter World"}
-            </button>
+            <div class="item-actions">
+                <button type="button" class="${isInWorld ? "btn-danger" : "btn-primary"}" data-action="world">
+                    ${isInWorld ? "Leave World" : "Enter World"}
+                </button>
+                <button type="button" class="btn-danger-outline" data-action="delete">Delete</button>
+            </div>
         `;
 
-        const actionButton = li.querySelector("button");
-        actionButton?.addEventListener("click", () => {
+        const worldBtn = li.querySelector<HTMLButtonElement>('[data-action="world"]');
+        worldBtn?.addEventListener("click", () => {
             if (isInWorld) {
                 void handleLeaveWorld();
             } else {
                 void handleEnterWorld(character.id);
             }
+        });
+
+        const deleteBtn = li.querySelector<HTMLButtonElement>('[data-action="delete"]');
+        deleteBtn?.addEventListener("click", () => {
+            void handleDeleteCharacter(character);
         });
 
         characterList.appendChild(li);
@@ -200,6 +254,61 @@ async function selectAccount(accountId: string): Promise<void> {
     }
 }
 
+async function handleDeleteAccount(account: AccountDto): Promise<void> {
+    const confirmed = window.confirm(
+        `Delete account "${account.displayName}" and ALL of its characters? This cannot be undone.`
+    );
+    if (!confirmed) {
+        return;
+    }
+
+    try {
+        await deleteAccount(account.id);
+
+        if (state.activeCharacter?.accountId === account.id) {
+            state.activeCharacter = null;
+            showLobbyView();
+        }
+
+        if (state.selectedAccountId === account.id) {
+            state.selectedAccountId = null;
+            state.characters = [];
+        }
+
+        setFeedback(accountMessage, `Deleted account "${account.displayName}".`);
+        await refreshAccounts();
+        renderCharacters();
+    } catch (error) {
+        setFeedback(accountMessage, (error as Error).message, true);
+    }
+}
+
+async function handleDeleteCharacter(character: PlayerCharacterDto): Promise<void> {
+    const confirmed = window.confirm(
+        `Delete character "${character.name}"? This cannot be undone.`
+    );
+    if (!confirmed) {
+        return;
+    }
+
+    try {
+        await deleteCharacter(character.id);
+
+        if (state.activeCharacter?.id === character.id) {
+            state.activeCharacter = null;
+            showLobbyView();
+        }
+
+        setFeedback(characterMessage, `Deleted character "${character.name}".`);
+        if (state.selectedAccountId) {
+            state.characters = await getCharacters(state.selectedAccountId);
+        }
+        renderCharacters();
+    } catch (error) {
+        setFeedback(characterMessage, (error as Error).message, true);
+    }
+}
+
 async function handleEnterWorld(characterId: string): Promise<void> {
     if (!hubConnection || hubConnection.state !== "Connected") {
         setFeedback(characterMessage, "Wait for SignalR connection before entering the world.", true);
@@ -213,31 +322,37 @@ async function handleEnterWorld(characterId: string): Promise<void> {
             return;
         }
 
-        state.activeCharacter = result.character;
+        const entered = result.character;
+        state.activeCharacter = entered;
+
         // Refresh character row version/LastSeenAt in local list.
-        const idx = state.characters.findIndex((c) => c.id === result.character!.id);
+        const idx = state.characters.findIndex((c) => c.id === entered.id);
         if (idx >= 0) {
-            state.characters[idx] = result.character;
+            state.characters[idx] = entered;
         }
 
         setFeedback(characterMessage, result.message);
         renderCharacters();
+        showWorldView(entered);
     } catch (error) {
         setFeedback(characterMessage, `EnterWorld error: ${(error as Error).message}`, true);
     }
 }
 
 async function handleLeaveWorld(): Promise<void> {
+    const departedName = state.activeCharacter?.name ?? "character";
+
     if (!hubConnection || hubConnection.state !== "Connected") {
         state.activeCharacter = null;
+        showLobbyView();
         renderCharacters();
         return;
     }
 
     try {
         await hubConnection.invoke("LeaveWorld");
-        const departedName = state.activeCharacter?.name ?? "character";
         state.activeCharacter = null;
+        showLobbyView();
         setFeedback(characterMessage, `Left world (${departedName}); state flushed to SQL.`);
 
         if (state.selectedAccountId) {
@@ -276,6 +391,7 @@ async function startSignalR(): Promise<void> {
     hubConnection.onclose(() => {
         setBadge(signalrBadge, "Disconnected", "err");
         state.activeCharacter = null;
+        showLobbyView();
         renderCharacters();
     });
 
@@ -335,6 +451,14 @@ leaveWorldButton.addEventListener("click", () => {
     void handleLeaveWorld();
 });
 
-// Boot the Build 1 Lobby & Heartbeat dashboard.
+worldLeaveButton.addEventListener("click", () => {
+    void handleLeaveWorld();
+});
+
+resetOriginButton.addEventListener("click", () => {
+    worldCanvas.resetToSpawn();
+});
+
+// Boot the Lobby & World Canvas client.
 void refreshAccounts();
 void startSignalR();

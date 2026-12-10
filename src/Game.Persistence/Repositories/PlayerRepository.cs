@@ -95,4 +95,24 @@ public sealed class PlayerRepository : IPlayerRepository
 
     public Task FlushAllAsync(CancellationToken ct = default) =>
         _writeBehindBuffer.FlushAllAsync(ct);
+
+    public async Task<bool> DeleteCharacterAsync(Guid characterId, CancellationToken ct = default)
+    {
+        // Evict from memory cache & dirty queue first so the background flush worker cannot race with DELETE.
+        _writeBehindBuffer.RemoveCharacter(characterId);
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var character = await db.Characters
+            .FirstOrDefaultAsync(c => c.Id == characterId, ct)
+            .ConfigureAwait(false);
+
+        if (character is null)
+        {
+            return false;
+        }
+
+        db.Characters.Remove(character);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return true;
+    }
 }

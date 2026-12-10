@@ -35,4 +35,10 @@ public interface IPlayerRepository
     /// Flushes all pending dirty character state to SQL (e.g., during graceful server shutdown).
     /// </summary>
     Task FlushAllAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes a character synchronously from SQL and evicts it from the write-behind cache.
+    /// Returns false if the character does not exist.
+    /// </summary>
+    Task<bool> DeleteCharacterAsync(Guid characterId, CancellationToken ct = default);
 }

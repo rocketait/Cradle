@@ -33,3 +33,16 @@ export interface EnterWorldResult {
     message: string;
     character: PlayerCharacterDto | null;
 }
+
+export interface WorldEntityView {
+    id: string;
+    name: string;
+    stage: string;
+    zoneId: string;
+    x: number;
+    y: number;
+    facingX: number;
+    facingY: number;
+    isLocal: boolean;
+}
+

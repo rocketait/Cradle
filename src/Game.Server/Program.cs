@@ -5,6 +5,7 @@ using Game.Server.Configuration;
 using Game.Server.Contracts;
 using Game.Server.Hubs;
 using Game.Server.Services;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -125,6 +126,52 @@ app.MapPost("/api/characters", async (
         ct);
 
     return Results.Ok(created);
+});
+
+app.MapDelete("/api/accounts/{accountId:guid}", async (
+    Guid accountId,
+    IAccountRepository accounts,
+    TickEngine tickEngine,
+    GameLoop gameLoop,
+    IHubContext<GameHub> hubContext,
+    CancellationToken ct) =>
+{
+    var deleted = await accounts.DeleteAccountAsync(accountId, ct);
+    if (!deleted)
+    {
+        return Results.NotFound(new { error = "Account not found." });
+    }
+
+    var evicted = tickEngine.RemoveSessionsForAccount(accountId);
+    if (evicted.Count > 0)
+    {
+        await hubContext.Clients.All.SendAsync(GameHub.ServerStatusEvent, gameLoop.BuildCurrentSnapshot(), ct);
+    }
+
+    return Results.NoContent();
+});
+
+app.MapDelete("/api/characters/{characterId:guid}", async (
+    Guid characterId,
+    IPlayerRepository players,
+    TickEngine tickEngine,
+    GameLoop gameLoop,
+    IHubContext<GameHub> hubContext,
+    CancellationToken ct) =>
+{
+    var deleted = await players.DeleteCharacterAsync(characterId, ct);
+    if (!deleted)
+    {
+        return Results.NotFound(new { error = "Character not found." });
+    }
+
+    var evicted = tickEngine.RemoveSessionsForCharacter(characterId);
+    if (evicted.Count > 0)
+    {
+        await hubContext.Clients.All.SendAsync(GameHub.ServerStatusEvent, gameLoop.BuildCurrentSnapshot(), ct);
+    }
+
+    return Results.NoContent();
 });
 
 app.MapHub<GameHub>("/gamehub");

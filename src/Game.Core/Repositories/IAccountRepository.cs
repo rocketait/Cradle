@@ -15,4 +15,10 @@ public interface IAccountRepository
     /// Creates an account synchronously in SQL so immediate UI refreshes observe the new row.
     /// </summary>
     Task<Account> CreateAccountAsync(string displayName, CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes an account and all of its characters synchronously from SQL.
+    /// Returns false if the account does not exist.
+    /// </summary>
+    Task<bool> DeleteAccountAsync(Guid accountId, CancellationToken ct = default);
 }

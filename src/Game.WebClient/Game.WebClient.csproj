@@ -12,7 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.TypeScript.MSBuild" Version="5.8.3">
+    <PackageReference Include="Microsoft.TypeScript.MSBuild" Version="7.0.1">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
@@ -27,9 +27,7 @@
   <!-- Copies static HTML/CSS alongside the TypeScript JS output in Game.Server/wwwroot. -->
   <Target Name="SyncWebClientAssetsToServer" AfterTargets="Build">
     <MakeDir Directories="..\Game.Server\wwwroot" />
-    <Copy SourceFiles="index.html;styles.css"
-          DestinationFolder="..\Game.Server\wwwroot"
-          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="index.html;styles.css" DestinationFolder="..\Game.Server\wwwroot" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

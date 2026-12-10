@@ -14,7 +14,7 @@ public sealed class PersistenceTests
     {
         var factory = new InMemoryGameDbContextFactory();
         var buffer = new CharacterWriteBehindBuffer(factory, NullLogger<CharacterWriteBehindBuffer>.Instance);
-        var accountRepo = new AccountRepository(factory);
+        var accountRepo = new AccountRepository(factory, buffer);
         var playerRepo = new PlayerRepository(factory, buffer);
 
         var account = await accountRepo.CreateAccountAsync("SacredArtist");
@@ -41,7 +41,7 @@ public sealed class PersistenceTests
     {
         var factory = new InMemoryGameDbContextFactory();
         var buffer = new CharacterWriteBehindBuffer(factory, NullLogger<CharacterWriteBehindBuffer>.Instance);
-        var accountRepo = new AccountRepository(factory);
+        var accountRepo = new AccountRepository(factory, buffer);
         var playerRepo = new PlayerRepository(factory, buffer);
 
         var account = await accountRepo.CreateAccountAsync("CacheTester");
@@ -69,6 +69,41 @@ public sealed class PersistenceTests
         Assert.Equal(12.5f, stored.X);
         Assert.Equal(-4.25f, stored.Y);
         Assert.Equal(updatedTimestamp, stored.LastSeenAt);
+    }
+
+    [Fact]
+    public async Task DeleteCharacter_And_DeleteAccount_RemoveRowsAndEvictWriteBehindCache()
+    {
+        var factory = new InMemoryGameDbContextFactory();
+        var buffer = new CharacterWriteBehindBuffer(factory, NullLogger<CharacterWriteBehindBuffer>.Instance);
+        var accountRepo = new AccountRepository(factory, buffer);
+        var playerRepo = new PlayerRepository(factory, buffer);
+
+        var account = await accountRepo.CreateAccountAsync("DeleteTarget");
+        var first = await playerRepo.CreateCharacterAsync(account.Id, "Mercy");
+        var second = await playerRepo.CreateCharacterAsync(account.Id, "Ziel");
+
+        // Mark both dirty in the write-behind buffer before deleting.
+        first.LastSeenAt = DateTime.UtcNow.AddMinutes(1);
+        second.LastSeenAt = DateTime.UtcNow.AddMinutes(1);
+        playerRepo.MarkStateUpdated(first);
+        playerRepo.MarkStateUpdated(second);
+        Assert.Equal(2, buffer.PendingDirtyCount);
+
+        // Delete a single character first.
+        Assert.True(await playerRepo.DeleteCharacterAsync(first.Id));
+        Assert.False(await playerRepo.DeleteCharacterAsync(first.Id));
+        Assert.Equal(1, buffer.PendingDirtyCount);
+        Assert.Null(await playerRepo.GetByIdAsync(first.Id));
+
+        // Delete the parent account and verify remaining child character & dirty cache entry are evicted.
+        Assert.True(await accountRepo.DeleteAccountAsync(account.Id));
+        Assert.False(await accountRepo.DeleteAccountAsync(account.Id));
+        Assert.Equal(0, buffer.PendingDirtyCount);
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Null(await verifyDb.Accounts.FindAsync(account.Id));
+        Assert.Null(await verifyDb.Characters.FindAsync(second.Id));
     }
 
     private sealed class InMemoryGameDbContextFactory : IDbContextFactory<GameDbContext>

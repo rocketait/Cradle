@@ -133,6 +133,35 @@ public sealed class CharacterWriteBehindBuffer
     public Task FlushCharacterAsync(Guid characterId, CancellationToken ct = default) =>
         FlushCharacterIdsAsync([characterId], ct);
 
+    /// <summary>
+    /// Evicts a deleted character from the in-memory cache and pending dirty map so it is never flushed later.
+    /// </summary>
+    public void RemoveCharacter(Guid characterId)
+    {
+        lock (_stateLock)
+        {
+            _cache.Remove(characterId);
+            _dirtySnapshots.Remove(characterId);
+            _persistedVersions.Remove(characterId);
+        }
+    }
+
+    /// <summary>
+    /// Evicts multiple deleted characters (e.g., when their parent account is deleted).
+    /// </summary>
+    public void RemoveCharacters(IEnumerable<Guid> characterIds)
+    {
+        lock (_stateLock)
+        {
+            foreach (var id in characterIds)
+            {
+                _cache.Remove(id);
+                _dirtySnapshots.Remove(id);
+                _persistedVersions.Remove(id);
+            }
+        }
+    }
+
     public async Task FlushAllAsync(CancellationToken ct = default)
     {
         Guid[] dirtyIds;
