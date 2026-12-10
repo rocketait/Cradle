@@ -39,6 +39,7 @@ export class WorldCanvasRenderer {
     private viewportHeight = 0;
 
     private readonly pressedKeys = new Set<string>();
+    private resizeObserver: ResizeObserver | null = null;
     private rafId: number | null = null;
     private lastFrameTime = 0;
     private fpsFrames = 0;
@@ -83,6 +84,11 @@ export class WorldCanvasRenderer {
         window.addEventListener("keyup", this.handleKeyUp);
         window.addEventListener("blur", this.handleWindowBlur);
 
+        if (typeof ResizeObserver !== "undefined") {
+            this.resizeObserver = new ResizeObserver(() => this.handleResize());
+            this.resizeObserver.observe(this.canvas);
+        }
+
         this.lastFrameTime = performance.now();
         this.fpsWindowStart = this.lastFrameTime;
         this.fpsFrames = 0;
@@ -99,6 +105,11 @@ export class WorldCanvasRenderer {
         window.removeEventListener("keydown", this.handleKeyDown);
         window.removeEventListener("keyup", this.handleKeyUp);
         window.removeEventListener("blur", this.handleWindowBlur);
+
+        if (this.resizeObserver) {
+            this.resizeObserver.disconnect();
+            this.resizeObserver = null;
+        }
 
         this.pressedKeys.clear();
         this.player = null;

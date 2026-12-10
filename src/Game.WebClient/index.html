@@ -91,21 +91,23 @@
     <section id="world-view" class="world-view hidden">
         <canvas id="world-canvas" class="world-canvas"></canvas>
 
-        <div class="hud-overlay hud-top-left">
-            <div class="hud-title-row">
-                <strong id="hud-character-name">---</strong>
-                <span id="hud-zone-label" class="hud-zone">StartingValley_Center</span>
+        <div class="hud-top-bar">
+            <div class="hud-overlay hud-identity">
+                <div class="hud-title-row">
+                    <strong id="hud-character-name">---</strong>
+                    <span id="hud-zone-label" class="hud-zone">StartingValley_Center</span>
+                </div>
+                <div id="hud-stage-pips" class="stage-pips"></div>
             </div>
-            <div id="hud-stage-pips" class="stage-pips"></div>
+
+            <div class="hud-overlay hud-controls">
+                <span class="badge badge-warn">Local Preview</span>
+                <button type="button" id="reset-origin-btn" class="btn-secondary">Reset Origin</button>
+                <button type="button" id="world-leave-btn" class="btn-danger">Leave World</button>
+            </div>
         </div>
 
-        <div class="hud-overlay hud-top-right">
-            <span class="badge badge-warn">Local Canvas Preview</span>
-            <button type="button" id="reset-origin-btn" class="btn-secondary">Reset Origin</button>
-            <button type="button" id="world-leave-btn" class="btn-danger">Leave World</button>
-        </div>
-
-        <div class="hud-overlay hud-bottom-left">
+        <div class="hud-overlay hud-bottom-bar">
             <div class="hud-stats">
                 <span>Pos <strong id="hud-coords-label">(0.00, 0.00)</strong></span>
                 <span>Chunk <strong id="hud-chunk-label">(0, 0)</strong></span>
