@@ -1,4 +1,5 @@
 import {
+    CoreOperationResult,
     PlayerCharacterDto,
     PlayerCoreSnapshot,
     StrikerEffectSnapshot,
@@ -29,12 +30,24 @@ const ASPECT_COLORS: Record<string, string> = {
     Force: "168, 85, 247"   // deep violet
 };
 
+const CYCLING_DESCRIPTIONS: Record<string, string> = {
+    Balanced: "Steady all-around draw & strain",
+    Wellspring: "+Grows passive regen permanently | Slower fill",
+    PurificationWheel: "+2.4x capacity growth | +65% Channel Strain",
+    RavenousDraw: "+75% intake speed | Drains area aura ~3.1x faster",
+    StillWater: "-62% Channel Strain | Slow cycling speed",
+    AspectImprint: "+2.6x affinity blend speed | Slower fill & +20% strain",
+    RefiningFilter: "Purifies mixed core & isolates chosen aspect from mixed aura"
+};
+
 export interface WorldHudElements {
     characterName: HTMLElement;
     coreAspectBadge: HTMLElement;
     copperSightBadge: HTMLElement;
     zoneLabel: HTMLElement;
     stagePips: HTMLElement;
+    coreSwitcher: HTMLElement;
+    splitCoreButton: HTMLButtonElement;
     madraText: HTMLElement;
     madraFill: HTMLElement;
     madraSwingMark: HTMLElement;
@@ -47,6 +60,20 @@ export interface WorldHudElements {
     attunementLabel: HTMLElement;
     attunementText: HTMLElement;
     attunementFill: HTMLElement;
+    cyclingSelect: HTMLSelectElement;
+    purifyAspectSelect: HTMLSelectElement;
+    cyclingDesc: HTMLElement;
+    goalText: HTMLElement;
+    toggleGoalButton: HTMLButtonElement;
+    goalEditor: HTMLElement;
+    goalPrimarySelect: HTMLSelectElement;
+    goalSecondarySelect: HTMLSelectElement;
+    goalRatioSliderRow: HTMLElement;
+    goalRatioSlider: HTMLInputElement;
+    goalRatioPreview: HTMLElement;
+    saveGoalButton: HTMLButtonElement;
+    clearGoalButton: HTMLButtonElement;
+    goalErrorText: HTMLElement;
     resonanceText: HTMLElement;
     swingText: HTMLElement;
     coordsLabel: HTMLElement;
@@ -65,6 +92,10 @@ export type InputChangeCallback = (moveX: number, moveY: number) => void;
 export type CoreActionCallback = (action: "None" | "Cycle" | "Focus") => void;
 export type BreakthroughCallback = () => void;
 export type StrikerCastCallback = () => void;
+export type SelectCoreCallback = (coreId: string) => void;
+export type CyclingTechniqueCallback = (techniqueId: string, targetPurifyAspect: string | null) => void;
+export type SplitCoreCallback = () => void;
+export type TargetRatioCallback = (targetMix: Record<string, number> | null) => Promise<CoreOperationResult>;
 
 /**
  * Authoritative multiplayer HTML5 2D Canvas renderer with client-side interpolation,
@@ -79,6 +110,10 @@ export class WorldCanvasRenderer {
     private readonly onCoreActionChanged: CoreActionCallback;
     private readonly onBreakthroughTriggered: BreakthroughCallback;
     private readonly onStrikerCast: StrikerCastCallback;
+    private readonly onSelectCore: SelectCoreCallback;
+    private readonly onCyclingTechniqueChanged: CyclingTechniqueCallback;
+    private readonly onSplitCore: SplitCoreCallback;
+    private readonly onSetTargetRatio: TargetRatioCallback;
 
     private localCharacterId: string | null = null;
     private readonly entities = new Map<string, WorldEntityView>();
@@ -86,6 +121,7 @@ export class WorldCanvasRenderer {
     private auraCells: VitalAuraCell[] | null = null;
     private activeEffects: StrikerEffectSnapshot[] = [];
     private lastRenderedStage = "";
+    private lastCoreIdsKey = "";
 
     private cameraX = 0;
     private cameraY = 0;
@@ -119,7 +155,11 @@ export class WorldCanvasRenderer {
         onInputChanged: InputChangeCallback,
         onCoreActionChanged: CoreActionCallback,
         onBreakthroughTriggered: BreakthroughCallback,
-        onStrikerCast: StrikerCastCallback
+        onStrikerCast: StrikerCastCallback,
+        onSelectCore: SelectCoreCallback,
+        onCyclingTechniqueChanged: CyclingTechniqueCallback,
+        onSplitCore: SplitCoreCallback,
+        onSetTargetRatio: TargetRatioCallback
     ) {
         this.canvas = canvas;
         const context = canvas.getContext("2d");
@@ -132,6 +172,10 @@ export class WorldCanvasRenderer {
         this.onCoreActionChanged = onCoreActionChanged;
         this.onBreakthroughTriggered = onBreakthroughTriggered;
         this.onStrikerCast = onStrikerCast;
+        this.onSelectCore = onSelectCore;
+        this.onCyclingTechniqueChanged = onCyclingTechniqueChanged;
+        this.onSplitCore = onSplitCore;
+        this.onSetTargetRatio = onSetTargetRatio;
     }
 
     public mount(character: PlayerCharacterDto): void {
@@ -178,6 +222,8 @@ export class WorldCanvasRenderer {
 
         this.selfCore = {
             coreAspect: character.coreAspect || "Pure",
+            aspectSummary: character.coreAspect || "Pure",
+            aspectPotency: 100,
             attunementAspect: character.attunementAspect ?? null,
             attunementProgress: character.attunementProgress ?? 0,
             madraCurrent: character.madraCurrent,
@@ -190,18 +236,31 @@ export class WorldCanvasRenderer {
             coreDensity: alignedDensity,
             coreDensityStagePercent: stageDensityPct,
             coreDensityTier: Number((0.6 + (alignedDensity / 100) * 0.65).toFixed(2)),
+            madraRegenRate: character.madraRegenRate || 1.4,
             channelStrain: character.channelHeat,
             isBurned: false,
             canFocus: character.madraCurrent > 0 && alignedDensity < stageCeiling,
             canBreakthrough: character.stage === "Foundation" && alignedDensity >= 100,
             canCastStriker: character.madraCurrent - 18 >= -madraMax * underchargeRatio,
+            canSplitCore: (character.stage === "Foundation" || character.stage === "Copper") && madraMax >= 60,
+            coreSplitRetentionRatio: character.coreSplitRetentionRatio ?? 0.4,
+            coreSwitchStrainCost: character.coreSwitchStrainCost ?? 14,
             strikerLabel: "Striker",
             activeAction: "None",
+            activeCyclingTechnique: "Balanced",
+            targetPurifyAspect: null,
+            targetAspectRatioJson: null,
+            targetAspectRatioSummary: null,
             auraResonanceStatus: "Neutral",
             perceivedAmbientAspect: null,
+            perceivedAmbientSecondaryAspect: null,
             perceivedAmbientDensity: null,
-            perceivedAmbientAmount: null
+            perceivedAmbientAmount: null,
+            activeCoreId: character.activeCoreId ?? "",
+            activeCoreName: "Primary Core",
+            cores: []
         };
+        this.lastCoreIdsKey = "";
         this.activeEffects = [];
 
         this.cameraX = character.x;
@@ -233,6 +292,15 @@ export class WorldCanvasRenderer {
 
         this.hud.strikeButton.addEventListener("pointerdown", this.handleStrikePress);
         this.hud.breakthroughButton.addEventListener("click", this.handleBreakthroughClick);
+        this.hud.splitCoreButton.addEventListener("click", this.handleSplitCoreClick);
+        this.hud.cyclingSelect.addEventListener("change", this.handleCyclingSelectionChange);
+        this.hud.purifyAspectSelect.addEventListener("change", this.handleCyclingSelectionChange);
+        this.hud.toggleGoalButton.addEventListener("click", this.handleToggleGoalEditor);
+        this.hud.goalPrimarySelect.addEventListener("change", this.handleGoalPreviewUpdate);
+        this.hud.goalSecondarySelect.addEventListener("change", this.handleGoalPreviewUpdate);
+        this.hud.goalRatioSlider.addEventListener("input", this.handleGoalPreviewUpdate);
+        this.hud.saveGoalButton.addEventListener("click", this.handleSaveGoal);
+        this.hud.clearGoalButton.addEventListener("click", this.handleClearGoal);
 
         if (typeof ResizeObserver !== "undefined") {
             this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -285,6 +353,16 @@ export class WorldCanvasRenderer {
 
         this.hud.strikeButton.removeEventListener("pointerdown", this.handleStrikePress);
         this.hud.breakthroughButton.removeEventListener("click", this.handleBreakthroughClick);
+        this.hud.splitCoreButton.removeEventListener("click", this.handleSplitCoreClick);
+        this.hud.cyclingSelect.removeEventListener("change", this.handleCyclingSelectionChange);
+        this.hud.purifyAspectSelect.removeEventListener("change", this.handleCyclingSelectionChange);
+        this.hud.toggleGoalButton.removeEventListener("click", this.handleToggleGoalEditor);
+        this.hud.goalPrimarySelect.removeEventListener("change", this.handleGoalPreviewUpdate);
+        this.hud.goalSecondarySelect.removeEventListener("change", this.handleGoalPreviewUpdate);
+        this.hud.goalRatioSlider.removeEventListener("input", this.handleGoalPreviewUpdate);
+        this.hud.saveGoalButton.removeEventListener("click", this.handleSaveGoal);
+        this.hud.clearGoalButton.removeEventListener("click", this.handleClearGoal);
+        this.hud.goalEditor.classList.add("hidden");
 
         if (this.resizeObserver) {
             this.resizeObserver.disconnect();
@@ -392,7 +470,7 @@ export class WorldCanvasRenderer {
 
     private readonly handleKeyDown = (event: KeyboardEvent): void => {
         const target = event.target as HTMLElement | null;
-        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
             return;
         }
 
@@ -424,6 +502,17 @@ export class WorldCanvasRenderer {
         if ((key === "e" || key === "1") && !event.repeat) {
             event.preventDefault();
             this.onStrikerCast();
+            return;
+        }
+
+        if (key === "q" && !event.repeat && this.selfCore && this.selfCore.cores.length > 1) {
+            event.preventDefault();
+            const cores = this.selfCore.cores;
+            const idx = cores.findIndex((c) => c.isActive);
+            const nextCore = cores[(idx + 1) % cores.length];
+            if (nextCore) {
+                this.onSelectCore(nextCore.coreId);
+            }
             return;
         }
 
@@ -493,6 +582,106 @@ export class WorldCanvasRenderer {
     private readonly handleStrikePress = (event: PointerEvent): void => {
         event.preventDefault();
         this.onStrikerCast();
+    };
+
+    private readonly handleSplitCoreClick = (): void => {
+        const core = this.selfCore;
+        if (!core || !core.canSplitCore) {
+            return;
+        }
+        const keepPct = Math.round(core.coreSplitRetentionRatio * 100);
+        const lostPct = Math.max(0, 100 - keepPct * 2);
+        const confirmed = window.confirm(
+            `Split ${core.activeCoreName}? Both halves will keep ${keepPct}% Max Madra (${lostPct}% lost) and retain full Core Density.`
+        );
+        if (confirmed) {
+            this.onSplitCore();
+        }
+    };
+
+    private readonly handleCyclingSelectionChange = (): void => {
+        const techniqueId = this.hud.cyclingSelect.value;
+        const isPurifier = techniqueId === "RefiningFilter";
+        this.hud.purifyAspectSelect.classList.toggle("hidden", !isPurifier);
+        const targetAspect = isPurifier ? this.hud.purifyAspectSelect.value : null;
+        this.onCyclingTechniqueChanged(techniqueId, targetAspect);
+    };
+
+    private readonly handleToggleGoalEditor = (): void => {
+        const willOpen = this.hud.goalEditor.classList.contains("hidden");
+        this.hud.goalEditor.classList.toggle("hidden", !willOpen);
+        this.hud.goalErrorText.classList.add("hidden");
+        if (willOpen) {
+            this.populateGoalEditorFromCore();
+        }
+    };
+
+    private populateGoalEditorFromCore(): void {
+        const json = this.selfCore?.targetAspectRatioJson;
+        if (json) {
+            try {
+                const parsed = JSON.parse(json) as Record<string, number>;
+                const entries = Object.entries(parsed).sort((a, b) => b[1] - a[1]);
+                if (entries.length >= 1) {
+                    this.hud.goalPrimarySelect.value = entries[0][0];
+                    if (entries.length >= 2) {
+                        this.hud.goalSecondarySelect.value = entries[1][0];
+                        const pct = Math.min(95, Math.max(50, Math.round(entries[0][1] * 100 / 5) * 5));
+                        this.hud.goalRatioSlider.value = pct.toString();
+                    } else {
+                        this.hud.goalSecondarySelect.value = "";
+                    }
+                }
+            } catch {
+                // Keep existing editor selections on parse failure.
+            }
+        } else if (this.selfCore) {
+            this.hud.goalPrimarySelect.value = this.selfCore.coreAspect || "Fire";
+            this.hud.goalSecondarySelect.value = "";
+        }
+        this.handleGoalPreviewUpdate();
+    }
+
+    private readonly handleGoalPreviewUpdate = (): void => {
+        const primary = this.hud.goalPrimarySelect.value;
+        const secondary = this.hud.goalSecondarySelect.value;
+        const isMix = Boolean(secondary) && secondary !== primary;
+        this.hud.goalRatioSliderRow.classList.toggle("hidden", !isMix);
+        if (isMix) {
+            const pct = Number.parseInt(this.hud.goalRatioSlider.value, 10) || 60;
+            this.hud.goalRatioPreview.textContent = `${pct}% ${primary} / ${100 - pct}% ${secondary}`;
+        }
+    };
+
+    private readonly handleSaveGoal = (): void => {
+        const primary = this.hud.goalPrimarySelect.value;
+        const secondary = this.hud.goalSecondarySelect.value;
+        const mix: Record<string, number> = {};
+
+        if (secondary && secondary !== primary) {
+            const pct = Number.parseInt(this.hud.goalRatioSlider.value, 10) || 60;
+            mix[primary] = pct / 100;
+            mix[secondary] = (100 - pct) / 100;
+        } else {
+            mix[primary] = 1;
+        }
+
+        void this.onSetTargetRatio(mix).then((res) => {
+            if (!res.success) {
+                this.hud.goalErrorText.textContent = res.message;
+                this.hud.goalErrorText.classList.remove("hidden");
+            } else {
+                this.hud.goalErrorText.classList.add("hidden");
+                this.hud.goalEditor.classList.add("hidden");
+            }
+        });
+    };
+
+    private readonly handleClearGoal = (): void => {
+        void this.onSetTargetRatio(null).then(() => {
+            this.hud.goalErrorText.classList.add("hidden");
+            this.hud.goalEditor.classList.add("hidden");
+        });
     };
 
     private emitCombinedCoreAction(): void {
@@ -755,13 +944,16 @@ export class WorldCanvasRenderer {
             ctx.arc(sx, sy, radiusPx, 0, Math.PI * 2);
             ctx.fill();
 
-            // Label visible aura cells so Copper Sight players can read aspect, density grade, and remaining amount.
+            // Label visible aura cells so Copper Sight players can read aspect(s), density grade, and remaining amount.
             if (cell.amount >= 20 && cell.density >= 0.25) {
+                const aspectTitle = cell.secondaryAspect
+                    ? `${cell.aspect}+${cell.secondaryAspect}`
+                    : cell.aspect;
                 ctx.fillStyle = `rgba(${rgb}, 0.92)`;
                 ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
-                ctx.fillText(`${cell.aspect} ${cell.density.toFixed(1)}x`, sx, sy - 6);
+                ctx.fillText(`${aspectTitle} ${cell.density.toFixed(1)}x`, sx, sy - 6);
 
                 ctx.fillStyle = "rgba(230, 237, 243, 0.78)";
                 ctx.font = '500 10px "Segoe UI", system-ui, sans-serif';
@@ -1126,8 +1318,35 @@ export class WorldCanvasRenderer {
             return;
         }
 
-        this.hud.coreAspectBadge.textContent = `Core: ${core.coreAspect}`;
+        const aspectLabel = core.aspectSummary || core.coreAspect;
+        this.hud.coreAspectBadge.textContent = core.aspectPotency < 99
+            ? `Core: ${aspectLabel} (${Math.round(core.aspectPotency)}% potency)`
+            : `Core: ${aspectLabel}`;
         this.hud.copperSightBadge.classList.toggle("hidden", this.auraCells === null);
+
+        // Multi-Core Switcher Pills & Split Core button
+        this.syncCoreSwitcher(core);
+        this.hud.splitCoreButton.classList.toggle("hidden", !core.canSplitCore);
+        const keepPct = Math.round(core.coreSplitRetentionRatio * 100);
+        this.hud.splitCoreButton.textContent = `Split Core (${keepPct}/${keepPct})`;
+
+        // Cycling Technique Selector & description (avoid clobbering while user has select open)
+        if (document.activeElement !== this.hud.cyclingSelect) {
+            this.hud.cyclingSelect.value = core.activeCyclingTechnique || "Balanced";
+        }
+        const isPurifier = (core.activeCyclingTechnique || "Balanced") === "RefiningFilter";
+        this.hud.purifyAspectSelect.classList.toggle("hidden", !isPurifier);
+        if (isPurifier && core.targetPurifyAspect && document.activeElement !== this.hud.purifyAspectSelect) {
+            this.hud.purifyAspectSelect.value = core.targetPurifyAspect;
+        }
+        const desc = CYCLING_DESCRIPTIONS[core.activeCyclingTechnique] ?? CYCLING_DESCRIPTIONS.Balanced;
+        this.hud.cyclingDesc.textContent = `Regen ${core.madraRegenRate.toFixed(2)}/s • ${desc}`;
+
+        // Path Goal readout
+        this.hud.goalText.textContent = core.targetAspectRatioSummary
+            ? `Path Goal: ${core.targetAspectRatioSummary}`
+            : "Path Goal: None (Freeform)";
+        this.hud.toggleGoalButton.textContent = core.targetAspectRatioSummary ? "Edit Goal" : "Set Goal";
 
         // Bar 1: Core Madra Fullness (supports Negative Deficit down to -25% and Overcharge up to 125%)
         const isDeficit = core.madraCurrent < -0.05;
@@ -1189,15 +1408,22 @@ export class WorldCanvasRenderer {
             core.auraResonanceStatus === "Opposed"
                 ? "Opposed (Rejected!)"
                 : core.auraResonanceStatus === "Attuning"
-                    ? "Attuning (Shifting Core)"
-                    : core.auraResonanceStatus === "Depleted"
-                        ? "Depleted (Dry Ground)"
-                        : core.auraResonanceStatus;
+                    ? "Attuning (Blending Core)"
+                    : core.auraResonanceStatus === "Internal"
+                        ? "Internal Cycling (Pure Core)"
+                        : core.auraResonanceStatus === "Filtering"
+                            ? "Filtering (Purifying)"
+                            : core.auraResonanceStatus === "Depleted"
+                                ? "Depleted (Dry Ground)"
+                                : core.auraResonanceStatus;
 
         if (core.perceivedAmbientDensity !== null && core.perceivedAmbientAmount !== null) {
             if (core.perceivedAmbientAspect && core.perceivedAmbientAmount >= 1) {
+                const ambientLabel = core.perceivedAmbientSecondaryAspect
+                    ? `${core.perceivedAmbientAspect} + ${core.perceivedAmbientSecondaryAspect}`
+                    : core.perceivedAmbientAspect;
                 this.hud.resonanceText.textContent =
-                    `Copper Sight: ${core.perceivedAmbientAspect} (${core.perceivedAmbientDensity.toFixed(1)}x • Amt ${Math.round(core.perceivedAmbientAmount)}) — ${statusLabel}`;
+                    `Copper Sight: ${ambientLabel} (${core.perceivedAmbientDensity.toFixed(1)}x • Amt ${Math.round(core.perceivedAmbientAmount)}) — ${statusLabel}`;
             } else {
                 this.hud.resonanceText.textContent = `Copper Sight: Depleted Area (Amt 0)`;
             }
@@ -1206,7 +1432,9 @@ export class WorldCanvasRenderer {
         }
 
         this.hud.resonanceText.className =
-            core.auraResonanceStatus === "Harmonious"
+            core.auraResonanceStatus === "Harmonious" ||
+            core.auraResonanceStatus === "Filtering" ||
+            core.auraResonanceStatus === "Internal"
                 ? "hud-resonance resonance-good"
                 : core.auraResonanceStatus === "Opposed"
                     ? "hud-resonance resonance-bad"
@@ -1235,6 +1463,34 @@ export class WorldCanvasRenderer {
         if (!core.canFocus && this.lastSentCoreAction === "Focus") {
             this.activeTouchAction = "None";
             this.emitCombinedCoreAction();
+        }
+    }
+
+    private syncCoreSwitcher(core: PlayerCoreSnapshot): void {
+        const cores = core.cores ?? [];
+        const idsKey = cores.map((c) => c.coreId).join(",");
+
+        if (idsKey !== this.lastCoreIdsKey) {
+            this.lastCoreIdsKey = idsKey;
+            this.hud.coreSwitcher.innerHTML = "";
+            for (const c of cores) {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "core-pill";
+                btn.dataset.coreId = c.coreId;
+                btn.addEventListener("click", () => this.onSelectCore(c.coreId));
+                this.hud.coreSwitcher.appendChild(btn);
+            }
+        }
+
+        for (const c of cores) {
+            const btn = this.hud.coreSwitcher.querySelector<HTMLButtonElement>(
+                `button[data-core-id="${c.coreId}"]`
+            );
+            if (!btn) continue;
+            btn.classList.toggle("active", c.isActive);
+            btn.textContent = `${c.coreIndex + 1}: ${c.dominantAspect} ${c.madraCurrent.toFixed(0)}/${c.madraMax.toFixed(0)}`;
+            btn.title = `${c.name} (${c.aspectSummary}) • Regen ${c.madraRegenRate.toFixed(2)}/s • Rapid-switch strain up to +${core.coreSwitchStrainCost.toFixed(0)}%`;
         }
     }
 

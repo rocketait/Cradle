@@ -31,6 +31,9 @@ BEGIN
         c.[CoreGrowthMultiplier],
         c.[OverchargeFatigue],
         c.[UnderchargeFatigue],
+        c.[ActiveCoreId],
+        c.[CoreSplitRetentionRatio],
+        c.[CoreSwitchStrainCost],
         c.[Version],
         c.[CreatedAt],
         c.[LastSeenAt]

@@ -450,6 +450,8 @@ adminGroup.MapPut("/characters/{characterId:guid}/cultivation", async (
             : "Foundation";
     }
 
+    var activeCore = character.EnsureActiveCore();
+
     if (!string.IsNullOrWhiteSpace(request.CoreAspect))
     {
         if (!AuraAspects.IsValid(request.CoreAspect))
@@ -457,20 +459,21 @@ adminGroup.MapPut("/characters/{characterId:guid}/cultivation", async (
             return Results.BadRequest(new { error = $"Unknown CoreAspect '{request.CoreAspect}'." });
         }
 
-        character.CoreAspect = AuraAspects.Normalize(request.CoreAspect);
+        activeCore.AspectCompositionJson = CoreAspectMix.SingleAspectJson(request.CoreAspect);
         character.AttunementAspect = null;
         character.AttunementProgress = 0f;
     }
 
     if (request.CoreDensity.HasValue)
     {
-        character.CoreDensity = CoreDensityScale.AlignToStage(character.Stage, request.CoreDensity.Value);
+        activeCore.CoreDensity = CoreDensityScale.AlignToStage(character.Stage, request.CoreDensity.Value);
     }
     else if (!string.IsNullOrWhiteSpace(request.Stage))
     {
-        character.CoreDensity = CoreDensityScale.AlignToStage(character.Stage, character.CoreDensity);
+        activeCore.CoreDensity = CoreDensityScale.AlignToStage(character.Stage, activeCore.CoreDensity);
     }
 
+    character.SyncMirrorsFromActiveCore();
     character.LastSeenAt = DateTime.UtcNow;
     players.MarkStateUpdated(character);
     await players.FlushCharacterAsync(character.Id, ct);
@@ -491,11 +494,11 @@ adminGroup.MapPost("/aura/spawn", (
     TickEngine tickEngine,
     GameSettings settings) =>
 {
-    if (string.IsNullOrWhiteSpace(request.Aspect) || !AuraAspects.IsValid(request.Aspect))
+    if (string.IsNullOrWhiteSpace(request.Aspect) || !AuraAspects.IsValidWorldAura(request.Aspect))
     {
         return Results.BadRequest(new
         {
-            error = $"Unknown Aspect '{request.Aspect}'. Supported: {string.Join(", ", AuraAspects.All)}."
+            error = $"Invalid world Vital Aura aspect '{request.Aspect}'. Pure Madra does not exist as Vital Aura; supported: {string.Join(", ", AuraAspects.WorldAuraAspects)}."
         });
     }
 
@@ -514,6 +517,19 @@ adminGroup.MapPost("/aura/spawn", (
         return Results.BadRequest(new { error = "Density must be between 0.2 and 5.0." });
     }
 
+    if (!string.IsNullOrWhiteSpace(request.SecondaryAspect))
+    {
+        if (!AuraAspects.IsValidWorldAura(request.SecondaryAspect))
+        {
+            return Results.BadRequest(new { error = $"Invalid world SecondaryAspect '{request.SecondaryAspect}'. Pure cannot exist as Vital Aura." });
+        }
+
+        if (AuraAspects.AreOpposites(request.Aspect, request.SecondaryAspect))
+        {
+            return Results.BadRequest(new { error = $"{request.Aspect} and {request.SecondaryAspect} are opposite aspects and cannot mix." });
+        }
+    }
+
     var zoneId = string.IsNullOrWhiteSpace(request.ZoneId)
         ? settings.StartingZoneId
         : request.ZoneId.Trim();
@@ -525,7 +541,9 @@ adminGroup.MapPost("/aura/spawn", (
         request.Aspect,
         request.Radius,
         request.AmountPerCell,
-        request.Density);
+        request.Density,
+        request.SecondaryAspect,
+        request.SecondaryRatio);
 
     return Results.Ok(result);
 });

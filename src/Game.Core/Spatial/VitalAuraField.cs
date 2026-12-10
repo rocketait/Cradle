@@ -12,15 +12,19 @@ public sealed record VitalAuraCell(
     float CellSize,
     string Aspect,
     float Density,
-    float Amount);
+    float Amount,
+    string? SecondaryAspect = null,
+    float SecondaryRatio = 0f);
 
 /// <summary>
-/// Snapshot of a single Vital Aura cell's aspect, concentration (Density), and remaining pool (Amount).
+/// Snapshot of a single Vital Aura cell's aspect(s), concentration (Density), and remaining pool (Amount).
 /// </summary>
 public readonly record struct AuraSample(
     string Aspect,
     float Density,
-    float Amount);
+    float Amount,
+    string? SecondaryAspect = null,
+    float SecondaryRatio = 0f);
 
 /// <summary>
 /// Result of drawing Vital Aura out of a local cell during cycling.
@@ -29,7 +33,9 @@ public readonly record struct AuraConsumeResult(
     string Aspect,
     float Density,
     float ConsumedAmount,
-    float RemainingAmount);
+    float RemainingAmount,
+    string? SecondaryAspect = null,
+    float SecondaryRatio = 0f);
 
 /// <summary>
 /// Summary returned after an Admin spawns a Vital Aura field into the live simulation.
@@ -42,7 +48,8 @@ public sealed record AuraFieldSpawnResult(
     float Radius,
     float AmountPerCell,
     float Density,
-    int CellsInfused);
+    int CellsInfused,
+    string? SecondaryAspect = null);
 
 /// <summary>
 /// Instance-scoped, mutable spatial Vital Aura field per zone and 4x4-unit world cell.
@@ -61,10 +68,7 @@ public sealed class VitalAuraField
 
     private static readonly (float X, float Y, string Aspect, float PeakDensity, float PeakAmount, float Radius)[] StartingValleyLandmarks =
     [
-        // Guaranteed Pure Aura springs near the Starting Valley origin for new Foundation characters.
-        (3.5f, -3.5f, AuraAspects.Pure, 0.90f, 300f, 6.5f),
-        (-10f, 8f, AuraAspects.Pure, 0.80f, 260f, 6.0f),
-        // Aspected pockets surrounding the starting area for cycling, affinity shifting, & Copper Sight.
+        // Only elemental/path Vital Aura exists in the world; Pure Madra is generated solely by internal core regeneration.
         (11f, 6f, AuraAspects.Fire, 0.95f, 320f, 6.5f),
         (-8f, -10f, AuraAspects.Water, 0.92f, 300f, 6.5f),
         (16f, -10f, AuraAspects.Sword, 0.96f, 320f, 6.5f),
@@ -99,6 +103,8 @@ public sealed class VitalAuraField
 
         var drawAspect = cell.Aspect;
         var drawDensity = cell.Density;
+        var drawSecondary = cell.SecondaryAspect;
+        var drawSecondaryRatio = cell.SecondaryRatio;
         var consumed = MathF.Min(cell.Amount, requestedAmount);
         cell.Amount = MathF.Max(0f, cell.Amount - consumed);
 
@@ -106,13 +112,16 @@ public sealed class VitalAuraField
         {
             cell.Amount = 0f;
             cell.Density = 0f;
+            cell.SecondaryAspect = null;
+            cell.SecondaryRatio = 0f;
         }
 
-        return new AuraConsumeResult(drawAspect, drawDensity, consumed, cell.Amount);
+        return new AuraConsumeResult(drawAspect, drawDensity, consumed, cell.Amount, drawSecondary, drawSecondaryRatio);
     }
 
     /// <summary>
-    /// Releases dissipated Madra (e.g., from a cast Striker technique) into the local cell as Vital Aura.
+    /// Releases dissipated aspected Madra (e.g., from a cast Striker technique) into the local cell as Vital Aura.
+    /// Pure Madra dissipates cleanly and never creates Pure Vital Aura in the world.
     /// </summary>
     public AuraSample ReleaseAura(
         string zoneId,
@@ -122,7 +131,7 @@ public sealed class VitalAuraField
         float amount,
         float density)
     {
-        if (amount <= 0f)
+        if (amount <= 0f || !AuraAspects.IsValidWorldAura(aspect))
         {
             return SampleAt(zoneId, x, y);
         }
@@ -136,6 +145,8 @@ public sealed class VitalAuraField
             cell.Aspect = normalizedAspect;
             cell.Amount = MathF.Min(MaxCellAmount, amount);
             cell.Density = clampedDensity;
+            cell.SecondaryAspect = null;
+            cell.SecondaryRatio = 0f;
             return cell.ToSample();
         }
 
@@ -181,20 +192,31 @@ public sealed class VitalAuraField
             return cell.ToSample();
         }
 
-        // Compatible different aspect: dominant amount takes over or slightly weakens existing pocket.
+        // Compatible different aspect: creates or blends a mixed Vital Aura cell.
         if (amount >= cell.Amount)
         {
-            var blendedAmount = MathF.Min(MaxCellAmount, amount + cell.Amount * 0.25f);
+            var prevAspect = cell.Aspect;
+            var prevAmount = cell.Amount;
+            var total = MathF.Min(MaxCellAmount, amount + prevAmount);
             cell.Aspect = normalizedAspect;
+            cell.SecondaryAspect = prevAspect;
+            cell.SecondaryRatio = Math.Clamp(prevAmount / MathF.Max(0.01f, total), 0.10f, 0.49f);
             cell.Density = Math.Clamp(
-                (clampedDensity * amount + cell.Density * cell.Amount * 0.25f) / MathF.Max(0.01f, blendedAmount),
+                (clampedDensity * amount + cell.Density * prevAmount) / MathF.Max(0.01f, total),
                 0.15f,
                 MaxCellDensity);
-            cell.Amount = blendedAmount;
+            cell.Amount = total;
         }
         else
         {
-            cell.Amount = MathF.Max(0f, cell.Amount - amount * 0.25f);
+            var total = MathF.Min(MaxCellAmount, cell.Amount + amount);
+            cell.SecondaryAspect = normalizedAspect;
+            cell.SecondaryRatio = Math.Clamp(amount / MathF.Max(0.01f, total), 0.10f, 0.49f);
+            cell.Density = Math.Clamp(
+                (cell.Density * cell.Amount + clampedDensity * amount) / MathF.Max(0.01f, total),
+                0.15f,
+                MaxCellDensity);
+            cell.Amount = total;
         }
 
         return cell.ToSample();
@@ -202,7 +224,8 @@ public sealed class VitalAuraField
 
     /// <summary>
     /// Admin tool: spawns or refills a circular Vital Aura field centered at (centerX, centerY)
-    /// with the specified aspect, radius, per-cell amount, and density (gently tapered toward the rim).
+    /// with the specified primary aspect, optional secondary aspect (for mixed aura fields),
+    /// radius, per-cell amount, and density (gently tapered toward the rim).
     /// </summary>
     public AuraFieldSpawnResult SpawnField(
         string zoneId,
@@ -211,10 +234,33 @@ public sealed class VitalAuraField
         string aspect,
         float radius,
         float amountPerCell,
-        float density)
+        float density,
+        string? secondaryAspect = null,
+        float secondaryRatio = 0.40f)
     {
         var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        if (!AuraAspects.IsValidWorldAura(aspect))
+        {
+            throw new ArgumentException(
+                "Pure Madra does not exist as Vital Aura in the world; choose an elemental/path aspect.",
+                nameof(aspect));
+        }
+
         var normalizedAspect = AuraAspects.Normalize(aspect);
+        string? normalizedSecondary = null;
+        float clampedSecondaryRatio = 0f;
+
+        if (!string.IsNullOrWhiteSpace(secondaryAspect) && AuraAspects.IsValidWorldAura(secondaryAspect))
+        {
+            var candidate = AuraAspects.Normalize(secondaryAspect);
+            if (!string.Equals(candidate, normalizedAspect, StringComparison.OrdinalIgnoreCase) &&
+                !AuraAspects.AreOpposites(normalizedAspect, candidate))
+            {
+                normalizedSecondary = candidate;
+                clampedSecondaryRatio = Math.Clamp(secondaryRatio, 0.15f, 0.50f);
+            }
+        }
+
         var clampedRadius = Math.Clamp(radius, 2f, 32f);
         var clampedAmount = Math.Clamp(amountPerCell, 5f, MaxCellAmount);
         var clampedDensity = Math.Clamp(density, 0.2f, MaxCellDensity);
@@ -250,6 +296,8 @@ public sealed class VitalAuraField
 
                 var cell = GetOrSeedCell(normalizedZone, cx, cy);
                 cell.Aspect = normalizedAspect;
+                cell.SecondaryAspect = normalizedSecondary;
+                cell.SecondaryRatio = clampedSecondaryRatio;
                 cell.Amount = MathF.Min(MaxCellAmount, clampedAmount * amountFactor);
                 cell.Density = Math.Clamp(clampedDensity * densityFactor, 0.2f, MaxCellDensity);
                 cellsInfused++;
@@ -264,7 +312,8 @@ public sealed class VitalAuraField
             Radius: MathF.Round(clampedRadius, 1),
             AmountPerCell: MathF.Round(clampedAmount, 1),
             Density: MathF.Round(clampedDensity, 2),
-            CellsInfused: cellsInfused);
+            CellsInfused: cellsInfused,
+            SecondaryAspect: normalizedSecondary);
     }
 
     /// <summary>
@@ -297,7 +346,9 @@ public sealed class VitalAuraField
                                 CellSize: CellSize,
                                 Aspect: cell.Aspect,
                                 Density: MathF.Round(cell.Density, 2),
-                                Amount: MathF.Round(cell.Amount, 1)));
+                                Amount: MathF.Round(cell.Amount, 1),
+                                SecondaryAspect: cell.SecondaryAspect,
+                                SecondaryRatio: MathF.Round(cell.SecondaryRatio, 2)));
                         }
                     }
                 }
@@ -356,12 +407,12 @@ public sealed class VitalAuraField
             }
         }
 
-        // 2. Deterministic procedural pockets across outer chunks so exploring further always reveals aura.
+        // 2. Deterministic procedural pockets across outer chunks (only world Vital Aura aspects; never Pure).
         var chunk = ChunkCoord.FromPosition(x, y);
         if (chunk.X != 0 || chunk.Y != 0)
         {
             var hash = ComputeChunkHash(zoneId, chunk.X, chunk.Y);
-            var pocketAspect = AuraAspects.All[(int)(hash % (uint)AuraAspects.All.Count)];
+            var pocketAspect = AuraAspects.WorldAuraAspects[(int)(hash % (uint)AuraAspects.WorldAuraAspects.Count)];
             var localX = ((hash >> 4) % 10) + 3f;
             var localY = ((hash >> 10) % 10) + 3f;
             var centerX = chunk.X * ChunkCoord.ChunkSize + localX;
@@ -434,9 +485,11 @@ public sealed class VitalAuraField
     private sealed class MutableAuraCell(string aspect, float density, float amount)
     {
         public string Aspect { get; set; } = aspect;
+        public string? SecondaryAspect { get; set; }
+        public float SecondaryRatio { get; set; }
         public float Density { get; set; } = density;
         public float Amount { get; set; } = amount;
 
-        public AuraSample ToSample() => new(Aspect, Density, Amount);
+        public AuraSample ToSample() => new(Aspect, Density, Amount, SecondaryAspect, SecondaryRatio);
     }
 }

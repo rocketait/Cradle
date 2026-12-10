@@ -207,9 +207,10 @@ public sealed class TickEngineTests
             AccountId = Guid.NewGuid(),
             Name = "FoundationViewer",
             Stage = "Foundation",
+            CoreAspect = AuraAspects.Fire,
             ZoneId = "StartingValley_Center",
-            X = 3.5f,
-            Y = -3.5f // Pure Aura spring
+            X = 11f,
+            Y = 6f // Fire Aura pocket
         };
 
         var copperChar = new PlayerCharacter
@@ -218,9 +219,10 @@ public sealed class TickEngineTests
             AccountId = Guid.NewGuid(),
             Name = "CopperViewer",
             Stage = "Copper",
+            CoreAspect = AuraAspects.Fire,
             ZoneId = "StartingValley_Center",
-            X = 3.5f,
-            Y = -3.5f
+            X = 11f,
+            Y = 6f
         };
 
         engine.EnterWorld("conn-f", foundationChar);
@@ -237,7 +239,8 @@ public sealed class TickEngineTests
         Assert.NotNull(copperSnap);
         Assert.NotNull(copperSnap!.AuraCells);
         Assert.NotEmpty(copperSnap.AuraCells!);
-        Assert.Equal(AuraAspects.Pure, copperSnap.SelfCore!.PerceivedAmbientAspect);
+        Assert.DoesNotContain(copperSnap.AuraCells!, c => c.Aspect == AuraAspects.Pure);
+        Assert.Equal(AuraAspects.Fire, copperSnap.SelfCore!.PerceivedAmbientAspect);
         Assert.Equal("Harmonious", copperSnap.SelfCore.AuraResonanceStatus);
     }
 
@@ -754,15 +757,15 @@ public sealed class TickEngineTests
             Id = Guid.NewGuid(),
             AccountId = Guid.NewGuid(),
             Name = "UnderSwingTester",
-            CoreAspect = AuraAspects.Pure,
+            CoreAspect = AuraAspects.Fire,
             MadraCurrent = 5f,
             MadraMax = 100f,
             CoreSwingThreshold = 0.60f,
             CycleEfficiencyMultiplier = 3.0f,
             ChannelStrainMultiplier = 0.1f,
             ZoneId = "StartingValley_Center",
-            X = 3.5f,
-            Y = -3.5f
+            X = 11f,
+            Y = 6f
         };
         engine.EnterWorld("conn-uswing", underChar);
         Assert.True(engine.TryCastStriker("conn-uswing", out _, out _)); // drops to -13, sets UnderchargeFatigue > 0
@@ -930,19 +933,19 @@ public sealed class TickEngineTests
     {
         var engine = new TickEngine(tickRatePerSecond: 30);
 
-        // Spawn a small finite Pure aura pocket at an empty coordinate.
+        // Spawn a small finite Fire aura pocket at an empty coordinate.
         var spawned = engine.SpawnAdminAuraField(
             "StartingValley_Center",
             x: 62f,
             y: 62f,
-            aspect: AuraAspects.Pure,
+            aspect: AuraAspects.Fire,
             radius: 2f,
             amountPerCell: 20f,
             density: 1.0f);
         Assert.True(spawned.CellsInfused >= 1);
 
         var before = engine.SampleAuraAt("StartingValley_Center", 62f, 62f);
-        Assert.Equal(AuraAspects.Pure, before.Aspect);
+        Assert.Equal(AuraAspects.Fire, before.Aspect);
         Assert.InRange(before.Amount, 19.5f, 20.5f);
 
         var cycler = new PlayerCharacter
@@ -951,7 +954,7 @@ public sealed class TickEngineTests
             AccountId = Guid.NewGuid(),
             Name = "AuraDrainer",
             Stage = "Copper",
-            CoreAspect = AuraAspects.Pure,
+            CoreAspect = AuraAspects.Fire,
             MadraCurrent = 10f,
             MadraMax = 100f,
             ZoneId = "StartingValley_Center",
@@ -985,8 +988,8 @@ public sealed class TickEngineTests
         var engine = new TickEngine(tickRatePerSecond: 30);
 
         // Two separate fields: thin (0.6x) vs rich (2.4x), ample amount so neither depletes in 1s.
-        engine.SpawnAdminAuraField("StartingValley_Center", 82f, 82f, AuraAspects.Pure, radius: 3f, amountPerCell: 300f, density: 0.6f);
-        engine.SpawnAdminAuraField("StartingValley_Center", 122f, 122f, AuraAspects.Pure, radius: 3f, amountPerCell: 300f, density: 2.4f);
+        engine.SpawnAdminAuraField("StartingValley_Center", 82f, 82f, AuraAspects.Fire, radius: 3f, amountPerCell: 300f, density: 0.6f);
+        engine.SpawnAdminAuraField("StartingValley_Center", 122f, 122f, AuraAspects.Fire, radius: 3f, amountPerCell: 300f, density: 2.4f);
 
         var lowFieldFound = new PlayerCharacter
         {
@@ -995,7 +998,7 @@ public sealed class TickEngineTests
             Name = "FoundLowField",
             Stage = "Foundation",
             CoreDensity = 0f,
-            CoreAspect = AuraAspects.Pure,
+            CoreAspect = AuraAspects.Fire,
             MadraCurrent = 10f,
             MadraMax = 100f,
             MadraRegenRate = 0.01f,
@@ -1011,7 +1014,7 @@ public sealed class TickEngineTests
             Name = "FoundHighField",
             Stage = "Foundation",
             CoreDensity = 0f,
-            CoreAspect = AuraAspects.Pure,
+            CoreAspect = AuraAspects.Fire,
             MadraCurrent = 10f,
             MadraMax = 100f,
             MadraRegenRate = 0.01f,
@@ -1027,7 +1030,7 @@ public sealed class TickEngineTests
             Name = "CopperLowField",
             Stage = "Copper",
             CoreDensity = 180f,
-            CoreAspect = AuraAspects.Pure,
+            CoreAspect = AuraAspects.Fire,
             MadraCurrent = 10f,
             MadraMax = 100f,
             MadraRegenRate = 0.01f,
@@ -1157,5 +1160,494 @@ public sealed class TickEngineTests
         Assert.Contains(copperSnap.AuraCells!, c => c.Aspect == AuraAspects.Sword && c.Amount >= 200f && c.Density >= 2.0f);
         Assert.Equal(AuraAspects.Sword, copperSnap.SelfCore!.PerceivedAmbientAspect);
         Assert.True(copperSnap.SelfCore.PerceivedAmbientAmount >= 200f);
+    }
+
+    [Fact]
+    public void SplitCore_LockedToFoundationAndCopper_Splits4040With20Lost_AndPreservesDensity()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        var copperArtist = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "TwinStarCopper",
+            Stage = "Copper",
+            CoreAspect = AuraAspects.Pure,
+            MadraCurrent = 100f,
+            MadraMax = 100f,
+            CoreDensity = 145f,
+            CoreSplitRetentionRatio = 0.40f,
+            ZoneId = "StartingValley_Center"
+        };
+
+        var ironArtist = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "IronLocked",
+            Stage = "Iron",
+            CoreAspect = AuraAspects.Pure,
+            MadraCurrent = 100f,
+            MadraMax = 100f,
+            CoreDensity = 220f,
+            ZoneId = "StartingValley_Center"
+        };
+
+        engine.EnterWorld("conn-twin", copperArtist);
+        engine.EnterWorld("conn-iron", ironArtist);
+
+        // Iron stage cannot split cores.
+        Assert.False(engine.TrySplitActiveCore("conn-iron", out _, out _));
+
+        // Copper stage splits 40/40 (20% lost) while preserving full 145 CoreDensity on BOTH cores.
+        Assert.True(engine.TrySplitActiveCore("conn-twin", out var updated, out _));
+        Assert.NotNull(updated);
+        Assert.Equal(2, updated!.Cores.Count);
+        Assert.Equal(40f, updated.Cores[0].MadraMax, 1);
+        Assert.Equal(40f, updated.Cores[1].MadraMax, 1);
+        Assert.Equal(40f, updated.Cores[0].MadraCurrent, 1);
+        Assert.Equal(40f, updated.Cores[1].MadraCurrent, 1);
+        Assert.Equal(145f, updated.Cores[0].CoreDensity, 1);
+        Assert.Equal(145f, updated.Cores[1].CoreDensity, 1);
+
+        // Attempting a second split immediately fails because 40 < MinMadraMaxToSplit (60).
+        Assert.False(engine.TrySplitActiveCore("conn-twin", out _, out _));
+    }
+
+    [Fact]
+    public void SwitchCore_RapidSuccessionAppliesAdjustableStrain_WhileCalmSwitchIsFree()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        var twin = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "CoreSwapper",
+            Stage = "Foundation",
+            MadraCurrent = 100f,
+            MadraMax = 100f,
+            CoreSwitchStrainCost = 20f,
+            ZoneId = "StartingValley_Center"
+        };
+
+        engine.EnterWorld("conn-swap", twin);
+        Assert.True(engine.TrySplitActiveCore("conn-swap", out var split, out _));
+        var core1Id = split!.Cores[0].Id;
+        var core2Id = split.Cores[1].Id;
+
+        // Rest 5 seconds (150 ticks) so split strain and switch window clear completely.
+        for (var i = 0; i < 150; i++) engine.StepOnce();
+        engine.TryGetCharacterState("conn-swap", out var rested);
+        Assert.Equal(0f, rested!.ChannelHeat);
+
+        // Calm switch after resting -> 0 strain.
+        Assert.True(engine.TrySelectCore("conn-swap", core2Id, out _));
+        engine.TryGetCharacterState("conn-swap", out var afterCalmSwitch);
+        Assert.Equal(core2Id, afterCalmSwitch!.ActiveCoreId);
+        Assert.Equal(0f, afterCalmSwitch.ChannelHeat);
+
+        // Rapid switch immediately back to Core 1 -> applies adjustable CoreSwitchStrainCost (~20).
+        Assert.True(engine.TrySelectCore("conn-swap", core1Id, out _));
+        engine.TryGetCharacterState("conn-swap", out var afterRapidSwitch);
+        Assert.Equal(core1Id, afterRapidSwitch!.ActiveCoreId);
+        Assert.InRange(afterRapidSwitch.ChannelHeat, 18f, 22f);
+    }
+
+    [Fact]
+    public void CyclingTechniques_ApplyDistinctBonusesAndTradeoffs()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        // Separate rich Fire fields for each technique so they don't compete for the same cell.
+        engine.SpawnAdminAuraField("StartingValley_Center", 302f, 302f, AuraAspects.Fire, 3f, 400f, 1.2f); // Balanced
+        engine.SpawnAdminAuraField("StartingValley_Center", 342f, 302f, AuraAspects.Fire, 3f, 400f, 1.2f); // Wellspring
+        engine.SpawnAdminAuraField("StartingValley_Center", 382f, 302f, AuraAspects.Fire, 3f, 400f, 1.2f); // PurificationWheel
+        engine.SpawnAdminAuraField("StartingValley_Center", 422f, 302f, AuraAspects.Fire, 3f, 400f, 1.2f); // RavenousDraw
+        engine.SpawnAdminAuraField("StartingValley_Center", 462f, 302f, AuraAspects.Fire, 3f, 400f, 1.2f); // StillWater
+
+        PlayerCharacter MakeArtist(string name, float x, float startMadra) => new()
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = name,
+            CoreAspect = AuraAspects.Fire,
+            MadraCurrent = startMadra,
+            MadraMax = 100f,
+            MadraRegenRate = 1.4f,
+            ZoneId = "StartingValley_Center",
+            X = x,
+            Y = 302f
+        };
+
+        engine.EnterWorld("c-bal", MakeArtist("Balanced", 302f, 20f));
+        engine.EnterWorld("c-well", MakeArtist("Wellspring", 342f, 20f));
+        engine.EnterWorld("c-wheel", MakeArtist("PurifWheel", 382f, 102f)); // Overcharging to compare MadraMax growth
+        engine.EnterWorld("c-bal-oc", MakeArtist("BalancedOC", 302f, 102f));
+        engine.EnterWorld("c-rav", MakeArtist("Ravenous", 422f, 20f));
+        engine.EnterWorld("c-still", MakeArtist("StillWater", 462f, 20f));
+
+        Assert.True(engine.TrySetCyclingTechnique("c-well", CyclingTechniques.Wellspring, null, out _));
+        Assert.True(engine.TrySetCyclingTechnique("c-wheel", CyclingTechniques.PurificationWheel, null, out _));
+        Assert.True(engine.TrySetCyclingTechnique("c-rav", CyclingTechniques.RavenousDraw, null, out _));
+        Assert.True(engine.TrySetCyclingTechnique("c-still", CyclingTechniques.StillWater, null, out _));
+
+        foreach (var conn in new[] { "c-bal", "c-well", "c-wheel", "c-bal-oc", "c-rav", "c-still" })
+        {
+            engine.SetCoreAction(conn, CoreAction.Cycle);
+        }
+
+        for (var i = 0; i < 45; i++) engine.StepOnce(); // 1.5 seconds
+
+        engine.TryGetCharacterState("c-bal", out var bal);
+        engine.TryGetCharacterState("c-well", out var well);
+        engine.TryGetCharacterState("c-wheel", out var wheel);
+        engine.TryGetCharacterState("c-bal-oc", out var balOc);
+        engine.TryGetCharacterState("c-rav", out var rav);
+        engine.TryGetCharacterState("c-still", out var still);
+
+        // 1. Wellspring permanently boosts passive MadraRegenRate.
+        Assert.True(well!.MadraRegenRate > 1.55f, $"Expected Wellspring to grow MadraRegenRate, got {well.MadraRegenRate}");
+
+        // 2. Purification Wheel expands MadraMax faster than Balanced, at higher Channel Strain.
+        Assert.True((wheel!.MadraMax - 100f) > (balOc!.MadraMax - 100f) * 1.8f);
+        Assert.True(wheel.ChannelHeat > balOc.ChannelHeat * 1.4f);
+
+        // 3. Ravenous Draw fills Madra faster while depleting ambient aura much faster than Balanced.
+        Assert.True(rav!.MadraCurrent > bal!.MadraCurrent * 1.25f);
+        var ravCellRemaining = engine.SampleAuraAt("StartingValley_Center", 422f, 302f).Amount;
+        var stillCellRemaining = engine.SampleAuraAt("StartingValley_Center", 462f, 302f).Amount;
+        Assert.True(ravCellRemaining < stillCellRemaining - 30f,
+            $"Expected Ravenous Draw to drain area aura much faster (rav={ravCellRemaining}, still={stillCellRemaining}).");
+
+        // 4. Still Water causes far less Channel Strain while filling slower than Balanced.
+        Assert.True(still!.ChannelHeat < bal.ChannelHeat * 0.55f);
+        Assert.True(still.MadraCurrent < bal.MadraCurrent);
+    }
+
+    [Fact]
+    public void RefiningFilter_PurifiesMixedCore_AndIsolatesSingleAspectFromMixedAura()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        // Spawn a mixed Fire + Sword Vital Aura field (60% Fire / 40% Sword).
+        var spawned = engine.SpawnAdminAuraField(
+            "StartingValley_Center",
+            x: 502f,
+            y: 502f,
+            aspect: AuraAspects.Fire,
+            radius: 4f,
+            amountPerCell: 400f,
+            density: 1.5f,
+            secondaryAspect: AuraAspects.Sword,
+            secondaryRatio: 0.40f);
+        Assert.Equal(AuraAspects.Sword, spawned.SecondaryAspect);
+
+        // 1. Pure core cycling in mixed Fire+Sword field with RefiningFilter(Fire) absorbs ONLY Fire (0% Sword).
+        var filterPure = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "PureFilter",
+            CoreAspect = AuraAspects.Pure,
+            ZoneId = "StartingValley_Center",
+            X = 502f,
+            Y = 502f
+        };
+
+        // 2. Pure core cycling in the same mixed field with AspectImprint absorbs BOTH Fire and Sword into a hybrid mix.
+        var imprintPure = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "PureImprint",
+            CoreAspect = AuraAspects.Pure,
+            ZoneId = "StartingValley_Center",
+            X = 502f,
+            Y = 502f
+        };
+
+        // 3. Already-mixed 60% Fire / 40% Sword core using RefiningFilter(Fire) purifies toward 100% Fire.
+        var mixedCoreId = Guid.NewGuid();
+        var mixedArtist = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "HybridPurifier",
+            ActiveCoreId = mixedCoreId,
+            ZoneId = "StartingValley_Center",
+            X = 502f,
+            Y = 502f,
+            Cores =
+            [
+                new PlayerCore
+                {
+                    Id = mixedCoreId,
+                    Name = "Primary Core",
+                    AspectCompositionJson = """{"Fire":0.6,"Sword":0.4}""",
+                    ActiveCyclingTechnique = CyclingTechniques.RefiningFilter,
+                    TargetPurifyAspect = AuraAspects.Fire,
+                    MadraCurrent = 40f,
+                    MadraMax = 100f
+                }
+            ]
+        };
+
+        engine.EnterWorld("conn-fp", filterPure);
+        engine.EnterWorld("conn-ip", imprintPure);
+        engine.EnterWorld("conn-mp", mixedArtist);
+
+        Assert.True(engine.TrySetCyclingTechnique("conn-fp", CyclingTechniques.RefiningFilter, AuraAspects.Fire, out _));
+        Assert.True(engine.TrySetCyclingTechnique("conn-ip", CyclingTechniques.AspectImprint, null, out _));
+
+        engine.SetCoreAction("conn-fp", CoreAction.Cycle);
+        engine.SetCoreAction("conn-ip", CoreAction.Cycle);
+        engine.SetCoreAction("conn-mp", CoreAction.Cycle);
+
+        for (var i = 0; i < 60; i++) engine.StepOnce(); // 2 seconds
+
+        engine.TryGetCharacterState("conn-fp", out var fpState);
+        engine.TryGetCharacterState("conn-ip", out var ipState);
+        engine.TryGetCharacterState("conn-mp", out var mpState);
+
+        var fpMix = CoreAspectMix.Parse(fpState!.EnsureActiveCore().AspectCompositionJson);
+        var ipMix = CoreAspectMix.Parse(ipState!.EnsureActiveCore().AspectCompositionJson);
+        var mpMix = CoreAspectMix.Parse(mpState!.EnsureActiveCore().AspectCompositionJson);
+
+        Assert.True(CoreAspectMix.GetWeight(fpMix, AuraAspects.Fire) > 0.15f, "Expected RefiningFilter to draw Fire.");
+        Assert.Equal(0f, CoreAspectMix.GetWeight(fpMix, AuraAspects.Sword));
+
+        Assert.True(CoreAspectMix.GetWeight(ipMix, AuraAspects.Fire) > 0.25f, "Expected AspectImprint to rapidly absorb Fire.");
+        Assert.True(CoreAspectMix.GetWeight(ipMix, AuraAspects.Sword) > 0.15f, "Expected AspectImprint to also blend Sword from mixed aura.");
+
+        Assert.True(CoreAspectMix.GetWeight(mpMix, AuraAspects.Fire) > 0.85f,
+            $"Expected RefiningFilter to purify mixed core toward Fire, got {mpState.EnsureActiveCore().GetAspectSummary()}");
+    }
+
+    [Fact]
+    public void NoPureVitalAura_ExistsInWorld_PureCoresGenerateInternally_AndDilutedMixActsLikeWater()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        // 1. Admin spawn rejects Pure Vital Aura (does not exist in the world).
+        Assert.Throws<ArgumentException>(() =>
+            engine.SpawnAdminAuraField("StartingValley_Center", 0f, 0f, AuraAspects.Pure, 6f, 200f, 1.0f));
+
+        // 2. Pure Striker cast releases ZERO Vital Aura into the world (Pure dissipates cleanly).
+        var pureArtist = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "PureInternal",
+            CoreAspect = AuraAspects.Pure,
+            MadraCurrent = 100f,
+            MadraMax = 100f,
+            ZoneId = "StartingValley_Center",
+            X = -2f,
+            Y = 2f // Dry ground
+        };
+        engine.EnterWorld("conn-pi", pureArtist);
+        Assert.True(engine.TryCastStriker("conn-pi", out _, out _));
+        Assert.Equal(0f, engine.SampleAuraAt("StartingValley_Center", -2f, 2f).Amount);
+        Assert.Equal(0f, engine.SampleAuraAt("StartingValley_Center", -2f, 5.5f).Amount);
+
+        // 3. Pure core on dry ground generates Pure Madra internally & expands capacity via Purification Wheel.
+        var pureWheel = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "PureWheel",
+            CoreAspect = AuraAspects.Pure,
+            MadraCurrent = 102f,
+            MadraMax = 100f,
+            ZoneId = "StartingValley_Center",
+            X = -2f,
+            Y = 2f
+        };
+        engine.EnterWorld("conn-pw", pureWheel);
+        Assert.True(engine.TrySetCyclingTechnique("conn-pw", CyclingTechniques.PurificationWheel, null, out _));
+        engine.SetCoreAction("conn-pw", CoreAction.Cycle);
+        for (var i = 0; i < 45; i++) engine.StepOnce();
+
+        var wheelSnap = engine.BuildWorldSnapshotForConnection("conn-pw")!.SelfCore!;
+        Assert.Equal("Internal", wheelSnap.AuraResonanceStatus);
+        Assert.True(wheelSnap.MadraMax > 102f, "Expected Pure core to stretch capacity internally with Purification Wheel.");
+
+        // 4. Inside a mixed core (60% Fire / 40% Pure), Pure acts like water: effective aspect is Fire,
+        // potency is diluted (< 100%), and Fire Flame range scales with potency.
+        var dilutedCoreId = Guid.NewGuid();
+        var dilutedFire = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "DilutedFire",
+            ActiveCoreId = dilutedCoreId,
+            ZoneId = "StartingValley_Center",
+            X = -2f,
+            Y = 2f,
+            Cores =
+            [
+                new PlayerCore
+                {
+                    Id = dilutedCoreId,
+                    Name = "Primary Core",
+                    AspectCompositionJson = """{"Fire":0.6,"Pure":0.4}""",
+                    MadraCurrent = 60f,
+                    MadraMax = 100f
+                }
+            ]
+        };
+        var fullFire = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "FullFire",
+            CoreAspect = AuraAspects.Fire,
+            MadraCurrent = 60f,
+            MadraMax = 100f,
+            ZoneId = "StartingValley_Center",
+            X = -2f,
+            Y = 2f
+        };
+        engine.EnterWorld("conn-df", dilutedFire);
+        engine.EnterWorld("conn-ff", fullFire);
+
+        var dfSnap = engine.BuildWorldSnapshotForConnection("conn-df")!.SelfCore!;
+        Assert.Equal(AuraAspects.Fire, dfSnap.CoreAspect);
+        Assert.True(dfSnap.AspectPotency < 90f, $"Expected 40% Pure dilution to reduce potency, got {dfSnap.AspectPotency}%");
+
+        Assert.True(engine.TryCastStriker("conn-df", out var dilutedFx, out _));
+        Assert.True(engine.TryCastStriker("conn-ff", out var fullFx, out _));
+        Assert.Equal(AuraAspects.Fire, dilutedFx!.Aspect);
+        Assert.Equal("Flame", dilutedFx.Style);
+        Assert.True(dilutedFx.Range < fullFx!.Range);
+    }
+
+    [Fact]
+    public void TargetAspectRatio_SpeedsUpMovingTowardGoal_AndSlowsMovingAway_WhileStillAllowingOverride()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        // Spawn two ample Fire fields.
+        engine.SpawnAdminAuraField("StartingValley_Center", 702f, 702f, AuraAspects.Fire, 3f, 500f, 1.2f);
+        engine.SpawnAdminAuraField("StartingValley_Center", 742f, 702f, AuraAspects.Fire, 3f, 500f, 1.2f);
+
+        // 1. Validate opposite target ratio rejection (Fire + Water).
+        var validationChar = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "GoalValidator",
+            ZoneId = "StartingValley_Center"
+        };
+        engine.EnterWorld("conn-val", validationChar);
+        Assert.False(engine.TrySetCoreTargetRatio("conn-val", new Dictionary<string, float>
+        {
+            [AuraAspects.Fire] = 0.5f,
+            [AuraAspects.Water] = 0.5f
+        }, out _));
+
+        // 2. Moving TOWARD goal: Pure core with goal 60% Fire / 40% Sword climbs toward Fire faster than freeform Pure core.
+        var goalClimber = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "GoalClimber",
+            CoreAspect = AuraAspects.Pure,
+            ZoneId = "StartingValley_Center",
+            X = 702f,
+            Y = 702f
+        };
+        var freeClimber = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "FreeClimber",
+            CoreAspect = AuraAspects.Pure,
+            ZoneId = "StartingValley_Center",
+            X = 742f,
+            Y = 702f
+        };
+
+        engine.EnterWorld("conn-gc", goalClimber);
+        engine.EnterWorld("conn-fc", freeClimber);
+        Assert.True(engine.TrySetCoreTargetRatio("conn-gc", new Dictionary<string, float>
+        {
+            [AuraAspects.Fire] = 0.60f,
+            [AuraAspects.Sword] = 0.40f
+        }, out _));
+
+        engine.SetCoreAction("conn-gc", CoreAction.Cycle);
+        engine.SetCoreAction("conn-fc", CoreAction.Cycle);
+        for (var i = 0; i < 45; i++) engine.StepOnce(); // 1.5s
+
+        engine.TryGetCharacterState("conn-gc", out var gcAfter);
+        engine.TryGetCharacterState("conn-fc", out var fcAfter);
+        var gcFire = CoreAspectMix.GetWeight(CoreAspectMix.Parse(gcAfter!.EnsureActiveCore().AspectCompositionJson), AuraAspects.Fire);
+        var fcFire = CoreAspectMix.GetWeight(CoreAspectMix.Parse(fcAfter!.EnsureActiveCore().AspectCompositionJson), AuraAspects.Fire);
+        Assert.True(gcFire > fcFire * 1.4f,
+            $"Expected core moving toward its Fire goal ({gcFire:F3}) to blend faster than freeform ({fcFire:F3}).");
+
+        // 3. Moving AWAY / overshooting goal: already at 60% Fire / 40% Sword, cycling Fire resists overshooting
+        //    (much slower than freeform), YET still moves past 60% (doable!).
+        var goalAnchorCoreId = Guid.NewGuid();
+        var goalAnchor = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "GoalAnchor",
+            ActiveCoreId = goalAnchorCoreId,
+            ZoneId = "StartingValley_Center",
+            X = 702f,
+            Y = 702f,
+            Cores =
+            [
+                new PlayerCore
+                {
+                    Id = goalAnchorCoreId,
+                    AspectCompositionJson = """{"Fire":0.6,"Sword":0.4}""",
+                    TargetAspectRatioJson = """{"Fire":0.6,"Sword":0.4}""",
+                    MadraCurrent = 20f,
+                    MadraMax = 100f
+                }
+            ]
+        };
+        var freeAnchorCoreId = Guid.NewGuid();
+        var freeAnchor = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "FreeAnchor",
+            ActiveCoreId = freeAnchorCoreId,
+            ZoneId = "StartingValley_Center",
+            X = 742f,
+            Y = 702f,
+            Cores =
+            [
+                new PlayerCore
+                {
+                    Id = freeAnchorCoreId,
+                    AspectCompositionJson = """{"Fire":0.6,"Sword":0.4}""",
+                    MadraCurrent = 20f,
+                    MadraMax = 100f
+                }
+            ]
+        };
+
+        engine.EnterWorld("conn-ga", goalAnchor);
+        engine.EnterWorld("conn-fa", freeAnchor);
+        engine.SetCoreAction("conn-ga", CoreAction.Cycle);
+        engine.SetCoreAction("conn-fa", CoreAction.Cycle);
+        for (var i = 0; i < 60; i++) engine.StepOnce(); // 2s
+
+        engine.TryGetCharacterState("conn-ga", out var gaAfter);
+        engine.TryGetCharacterState("conn-fa", out var faAfter);
+        var gaFire = CoreAspectMix.GetWeight(CoreAspectMix.Parse(gaAfter!.EnsureActiveCore().AspectCompositionJson), AuraAspects.Fire);
+        var faFire = CoreAspectMix.GetWeight(CoreAspectMix.Parse(faAfter!.EnsureActiveCore().AspectCompositionJson), AuraAspects.Fire);
+
+        Assert.True(gaFire > 0.605f, $"Expected deliberate cycling to still be able to push past goal (got {gaFire:F3}).");
+        Assert.True((gaFire - 0.60f) < (faFire - 0.60f) * 0.45f,
+            $"Expected overshooting target ratio ({gaFire - 0.60f:F3}) to be much slower than freeform ({faFire - 0.60f:F3}).");
     }
 }

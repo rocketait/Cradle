@@ -17,6 +17,8 @@ public sealed class GameDbContext : DbContext
 
     public DbSet<PlayerCharacter> Characters => Set<PlayerCharacter>();
 
+    public DbSet<PlayerCore> PlayerCores => Set<PlayerCore>();
+
     public DbSet<ServerConfig> ServerConfigs => Set<ServerConfig>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -81,6 +83,39 @@ public sealed class GameDbContext : DbContext
                 .HasForeignKey(c => c.AccountId)
                 .OnDelete(DeleteBehavior.Cascade)
                 .IsRequired();
+
+            entity.HasMany(c => c.Cores)
+                .WithOne()
+                .HasForeignKey(core => core.CharacterId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+        });
+
+        modelBuilder.Entity<PlayerCore>(entity =>
+        {
+            entity.ToTable("PlayerCores");
+            entity.HasKey(c => c.Id);
+
+            entity.Property(c => c.Name)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.Property(c => c.AspectCompositionJson)
+                .IsRequired()
+                .HasMaxLength(512);
+
+            entity.Property(c => c.ActiveCyclingTechnique)
+                .IsRequired()
+                .HasMaxLength(32);
+
+            entity.Property(c => c.TargetPurifyAspect)
+                .HasMaxLength(32);
+
+            entity.Property(c => c.TargetAspectRatioJson)
+                .HasMaxLength(512);
+
+            entity.HasIndex(c => new { c.CharacterId, c.CoreIndex })
+                .IsUnique();
         });
 
         modelBuilder.Entity<ServerConfig>(entity =>

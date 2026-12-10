@@ -1,7 +1,9 @@
+using Game.Core.Models;
+
 namespace Game.Persistence.WriteBehind;
 
 /// <summary>
-/// Immutable snapshot of mutable character fields captured at the <see cref="System.Threading.Channels.Channel{T}"/>
+/// Immutable snapshot of mutable character and core fields captured at the <see cref="System.Threading.Channels.Channel{T}"/>
 /// boundary so the background flush worker never reads live mutable simulation state.
 /// </summary>
 public sealed record CharacterStateSnapshot(
@@ -28,5 +30,9 @@ public sealed record CharacterStateSnapshot(
     float CoreGrowthMultiplier,
     float OverchargeFatigue,
     float UnderchargeFatigue,
+    Guid? ActiveCoreId,
+    float CoreSplitRetentionRatio,
+    float CoreSwitchStrainCost,
+    IReadOnlyList<PlayerCore> Cores,
     DateTime LastSeenAt,
     int NextVersion);

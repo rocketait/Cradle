@@ -35,6 +35,9 @@ export interface PlayerCharacterDto {
     coreGrowthMultiplier: number;
     overchargeFatigue: number;
     underchargeFatigue: number;
+    activeCoreId?: string | null;
+    coreSplitRetentionRatio?: number;
+    coreSwitchStrainCost?: number;
     version: number;
     createdAt: string;
     lastSeenAt: string;
@@ -60,6 +63,13 @@ export interface AuraFieldSpawnResult {
     amountPerCell: number;
     density: number;
     cellsInfused: number;
+    secondaryAspect?: string | null;
+}
+
+export interface CoreOperationResult {
+    success: boolean;
+    message: string;
+    character: PlayerCharacterDto | null;
 }
 
 export interface ServerStatusSnapshot {
@@ -113,10 +123,29 @@ export interface VitalAuraCell {
     aspect: string;
     density: number;
     amount: number;
+    secondaryAspect?: string | null;
+    secondaryRatio?: number;
+}
+
+export interface PlayerCoreSummarySnapshot {
+    coreId: string;
+    coreIndex: number;
+    name: string;
+    dominantAspect: string;
+    aspectSummary: string;
+    madraCurrent: number;
+    madraMax: number;
+    coreDensity: number;
+    coreDensityStagePercent: number;
+    madraRegenRate: number;
+    activeCyclingTechnique: string;
+    isActive: boolean;
 }
 
 export interface PlayerCoreSnapshot {
     coreAspect: string;
+    aspectSummary: string;
+    aspectPotency: number;
     attunementAspect: string | null;
     attunementProgress: number;
     madraCurrent: number;
@@ -129,17 +158,29 @@ export interface PlayerCoreSnapshot {
     coreDensity: number;
     coreDensityStagePercent: number;
     coreDensityTier: number;
+    madraRegenRate: number;
     channelStrain: number;
     isBurned: boolean;
     canFocus: boolean;
     canBreakthrough: boolean;
     canCastStriker: boolean;
+    canSplitCore: boolean;
+    coreSplitRetentionRatio: number;
+    coreSwitchStrainCost: number;
     strikerLabel: string;
     activeAction: string;
+    activeCyclingTechnique: string;
+    targetPurifyAspect: string | null;
+    targetAspectRatioJson: string | null;
+    targetAspectRatioSummary: string | null;
     auraResonanceStatus: string;
     perceivedAmbientAspect: string | null;
+    perceivedAmbientSecondaryAspect: string | null;
     perceivedAmbientDensity: number | null;
     perceivedAmbientAmount: number | null;
+    activeCoreId: string;
+    activeCoreName: string;
+    cores: PlayerCoreSummarySnapshot[];
 }
 
 export interface WorldEntitySnapshot {

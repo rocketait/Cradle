@@ -1,4 +1,5 @@
 using Game.Core.Exceptions;
+using Game.Core.Models;
 using Game.Persistence;
 using Game.Persistence.Repositories;
 using Game.Persistence.WriteBehind;
@@ -154,6 +155,54 @@ public sealed class PersistenceTests
             playerRepo.CreateCharacterAsync(firstAccount.Id, "orthos"));
         await Assert.ThrowsAsync<DuplicateNameException>(() =>
             playerRepo.CreateCharacterAsync(secondAccount.Id, "  ORTHOS "));
+    }
+
+    [Fact]
+    public async Task WriteBehindBuffer_PersistsSplitPlayerCoresAndMixedAffinities()
+    {
+        var factory = new InMemoryGameDbContextFactory();
+        var buffer = new CharacterWriteBehindBuffer(factory, NullLogger<CharacterWriteBehindBuffer>.Instance);
+        var accountRepo = new AccountRepository(factory, buffer);
+        var playerRepo = new PlayerRepository(factory, buffer);
+
+        var account = await accountRepo.CreateAccountAsync("TwinStarOwner");
+        var created = await playerRepo.CreateCharacterAsync(account.Id, "WeiShiLindon");
+        Assert.Single(created.Cores);
+        Assert.Equal(created.Cores[0].Id, created.ActiveCoreId);
+
+        // Add a second split core with mixed affinity and Wellspring technique, flush, then reload from a fresh buffer.
+        var twinCore = new PlayerCore
+        {
+            Id = Guid.NewGuid(),
+            CharacterId = created.Id,
+            CoreIndex = 1,
+            Name = "Twin Core",
+            AspectCompositionJson = """{"Fire":0.65,"Sword":0.35}""",
+            TargetAspectRatioJson = """{"Fire":0.6,"Sword":0.4}""",
+            ActiveCyclingTechnique = CyclingTechniques.Wellspring,
+            MadraCurrent = 40f,
+            MadraMax = 40f,
+            CoreDensity = 120f,
+            MadraRegenRate = 2.1f
+        };
+        created.Cores[0].MadraMax = 40f;
+        created.Cores.Add(twinCore);
+        created.ActiveCoreId = twinCore.Id;
+
+        playerRepo.MarkStateUpdated(created);
+        await playerRepo.FlushCharacterAsync(created.Id);
+
+        var freshBuffer = new CharacterWriteBehindBuffer(factory, NullLogger<CharacterWriteBehindBuffer>.Instance);
+        var freshRepo = new PlayerRepository(factory, freshBuffer);
+        var reloaded = await freshRepo.GetByIdAsync(created.Id);
+
+        Assert.NotNull(reloaded);
+        Assert.Equal(2, reloaded!.Cores.Count);
+        Assert.Equal(twinCore.Id, reloaded.ActiveCoreId);
+        Assert.Equal(CyclingTechniques.Wellspring, reloaded.Cores[1].ActiveCyclingTechnique);
+        Assert.Equal(2.1f, reloaded.Cores[1].MadraRegenRate, 2);
+        Assert.Equal("65% Fire / 35% Sword", reloaded.Cores[1].GetAspectSummary());
+        Assert.Equal("60% Fire / 40% Sword", reloaded.Cores[1].GetTargetRatioSummary());
     }
 
     private sealed class InMemoryGameDbContextFactory : IDbContextFactory<GameDbContext>

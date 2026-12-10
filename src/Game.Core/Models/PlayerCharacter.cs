@@ -121,6 +121,98 @@ public sealed class PlayerCharacter
     /// </summary>
     public float UnderchargeFatigue { get; set; } = 0f;
 
+    // --- Multi-Core Splitting & Rapid-Switch Stats ---
+
+    /// <summary>
+    /// Currently selected active <see cref="PlayerCore.Id"/> for cycling, focusing, and casting.
+    /// </summary>
+    public Guid? ActiveCoreId { get; set; }
+
+    /// <summary>
+    /// Fraction of <see cref="PlayerCore.MadraMax"/> retained by EACH half when splitting a core
+    /// (default 0.40 = 40% / 40% split with 20% lost; improvable with core-splitting mastery).
+    /// </summary>
+    public float CoreSplitRetentionRatio { get; set; } = 0.40f;
+
+    /// <summary>
+    /// Base Channel Strain inflicted when rapidly switching between split cores in quick succession.
+    /// </summary>
+    public float CoreSwitchStrainCost { get; set; } = 14.0f;
+
+    /// <summary>
+    /// All Madra cores owned by this character (1 by default; up to 3 via Core Splitting).
+    /// </summary>
+    public List<PlayerCore> Cores { get; set; } = new();
+
+    /// <summary>
+    /// Ensures this character has at least one <see cref="PlayerCore"/> and returns the currently active core.
+    /// </summary>
+    public PlayerCore EnsureActiveCore()
+    {
+        if (Cores.Count == 0)
+        {
+            var primary = new PlayerCore
+            {
+                Id = ActiveCoreId ?? Guid.NewGuid(),
+                CharacterId = Id,
+                CoreIndex = 0,
+                Name = "Primary Core",
+                AspectCompositionJson = CoreAspectMix.SingleAspectJson(CoreAspect),
+                ActiveCyclingTechnique = CyclingTechniques.Balanced,
+                MadraCurrent = MadraCurrent,
+                MadraMax = MadraMax,
+                CoreDensity = CoreDensity,
+                CoreSwingThreshold = CoreSwingThreshold,
+                OverchargeLimitRatio = OverchargeLimitRatio,
+                UnderchargeLimitRatio = UnderchargeLimitRatio,
+                MadraRegenRate = MadraRegenRate,
+                CycleEfficiencyMultiplier = CycleEfficiencyMultiplier,
+                FocusEfficiencyMultiplier = FocusEfficiencyMultiplier,
+                CoreGrowthMultiplier = CoreGrowthMultiplier,
+                OverchargeFatigue = OverchargeFatigue,
+                UnderchargeFatigue = UnderchargeFatigue,
+                CreatedAt = CreatedAt
+            };
+
+            Cores.Add(primary);
+            ActiveCoreId = primary.Id;
+            return primary;
+        }
+
+        var active = ActiveCoreId.HasValue
+            ? Cores.FirstOrDefault(c => c.Id == ActiveCoreId.Value)
+            : null;
+
+        if (active is null)
+        {
+            active = Cores.OrderBy(c => c.CoreIndex).First();
+            ActiveCoreId = active.Id;
+        }
+
+        return active;
+    }
+
+    /// <summary>
+    /// Mirrors the active core's values onto top-level character fields for backward-compatible summaries and SQL views.
+    /// </summary>
+    public void SyncMirrorsFromActiveCore()
+    {
+        var active = EnsureActiveCore();
+        CoreAspect = active.GetDominantAspect();
+        MadraCurrent = active.MadraCurrent;
+        MadraMax = active.MadraMax;
+        CoreDensity = active.CoreDensity;
+        CoreSwingThreshold = active.CoreSwingThreshold;
+        OverchargeLimitRatio = active.OverchargeLimitRatio;
+        UnderchargeLimitRatio = active.UnderchargeLimitRatio;
+        MadraRegenRate = active.MadraRegenRate;
+        CycleEfficiencyMultiplier = active.CycleEfficiencyMultiplier;
+        FocusEfficiencyMultiplier = active.FocusEfficiencyMultiplier;
+        CoreGrowthMultiplier = active.CoreGrowthMultiplier;
+        OverchargeFatigue = active.OverchargeFatigue;
+        UnderchargeFatigue = active.UnderchargeFatigue;
+    }
+
     /// <summary>
     /// Monotonically incremented optimistic concurrency token persisted to SQL.
     /// </summary>
@@ -164,6 +256,10 @@ public sealed class PlayerCharacter
         CoreGrowthMultiplier = CoreGrowthMultiplier,
         OverchargeFatigue = OverchargeFatigue,
         UnderchargeFatigue = UnderchargeFatigue,
+        ActiveCoreId = ActiveCoreId,
+        CoreSplitRetentionRatio = CoreSplitRetentionRatio,
+        CoreSwitchStrainCost = CoreSwitchStrainCost,
+        Cores = Cores.Select(c => c.Clone()).ToList(),
         Version = Version,
         CreatedAt = CreatedAt,
         LastSeenAt = LastSeenAt

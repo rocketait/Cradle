@@ -29,10 +29,17 @@ public sealed class PlayerRepository : IPlayerRepository
         await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var rows = await db.Characters
             .AsNoTracking()
+            .Include(c => c.Cores)
             .Where(c => c.AccountId == accountId)
             .OrderByDescending(c => c.CreatedAt)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        foreach (var row in rows)
+        {
+            row.Cores = row.Cores.OrderBy(c => c.CoreIndex).ToList();
+            row.EnsureActiveCore();
+        }
 
         return rows.Select(_writeBehindBuffer.CacheFromDatabase).ToList();
     }
@@ -47,10 +54,18 @@ public sealed class PlayerRepository : IPlayerRepository
         await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var entity = await db.Characters
             .AsNoTracking()
+            .Include(c => c.Cores)
             .FirstOrDefaultAsync(c => c.Id == characterId, ct)
             .ConfigureAwait(false);
 
-        return entity is null ? null : _writeBehindBuffer.CacheFromDatabase(entity);
+        if (entity is null)
+        {
+            return null;
+        }
+
+        entity.Cores = entity.Cores.OrderBy(c => c.CoreIndex).ToList();
+        entity.EnsureActiveCore();
+        return _writeBehindBuffer.CacheFromDatabase(entity);
     }
 
     public async Task<PlayerCharacter?> GetByNameAsync(string name, CancellationToken ct = default)
@@ -65,10 +80,18 @@ public sealed class PlayerRepository : IPlayerRepository
         await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var entity = await db.Characters
             .AsNoTracking()
+            .Include(c => c.Cores)
             .FirstOrDefaultAsync(c => c.Name.ToLower() == normalized, ct)
             .ConfigureAwait(false);
 
-        return entity is null ? null : _writeBehindBuffer.CacheFromDatabase(entity);
+        if (entity is null)
+        {
+            return null;
+        }
+
+        entity.Cores = entity.Cores.OrderBy(c => c.CoreIndex).ToList();
+        entity.EnsureActiveCore();
+        return _writeBehindBuffer.CacheFromDatabase(entity);
     }
 
     public async Task<PlayerCharacter> CreateCharacterAsync(
@@ -92,9 +115,34 @@ public sealed class PlayerRepository : IPlayerRepository
         }
 
         var now = DateTime.UtcNow;
+        var characterId = Guid.NewGuid();
+        var primaryCoreId = Guid.NewGuid();
+        var primaryCore = new PlayerCore
+        {
+            Id = primaryCoreId,
+            CharacterId = characterId,
+            CoreIndex = 0,
+            Name = "Primary Core",
+            AspectCompositionJson = CoreAspectMix.SingleAspectJson(AuraAspects.Pure),
+            ActiveCyclingTechnique = CyclingTechniques.Balanced,
+            MadraCurrent = 50f,
+            MadraMax = 100f,
+            CoreDensity = 0f,
+            CoreSwingThreshold = 0.50f,
+            OverchargeLimitRatio = 1.25f,
+            UnderchargeLimitRatio = 0.25f,
+            MadraRegenRate = 1.4f,
+            CycleEfficiencyMultiplier = 1.0f,
+            FocusEfficiencyMultiplier = 1.0f,
+            CoreGrowthMultiplier = 1.0f,
+            OverchargeFatigue = 0f,
+            UnderchargeFatigue = 0f,
+            CreatedAt = now
+        };
+
         var character = new PlayerCharacter
         {
-            Id = Guid.NewGuid(),
+            Id = characterId,
             AccountId = accountId,
             Name = trimmedName,
             Stage = "Foundation",
@@ -118,6 +166,10 @@ public sealed class PlayerRepository : IPlayerRepository
             CoreGrowthMultiplier = 1.0f,
             OverchargeFatigue = 0f,
             UnderchargeFatigue = 0f,
+            ActiveCoreId = primaryCoreId,
+            CoreSplitRetentionRatio = 0.40f,
+            CoreSwitchStrainCost = 14.0f,
+            Cores = [primaryCore],
             Version = 1,
             CreatedAt = now,
             LastSeenAt = now

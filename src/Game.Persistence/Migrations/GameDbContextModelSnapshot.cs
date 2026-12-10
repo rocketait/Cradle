@@ -61,6 +61,9 @@ namespace Game.Persistence.Migrations
                     b.Property<Guid>("AccountId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("ActiveCoreId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("AttunementAspect")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
@@ -88,7 +91,13 @@ namespace Game.Persistence.Migrations
                     b.Property<float>("CoreGrowthMultiplier")
                         .HasColumnType("real");
 
+                    b.Property<float>("CoreSplitRetentionRatio")
+                        .HasColumnType("real");
+
                     b.Property<float>("CoreSwingThreshold")
+                        .HasColumnType("real");
+
+                    b.Property<float>("CoreSwitchStrainCost")
                         .HasColumnType("real");
 
                     b.Property<DateTime>("CreatedAt")
@@ -162,6 +171,88 @@ namespace Game.Persistence.Migrations
                     b.ToTable("Characters", (string)null);
                 });
 
+            modelBuilder.Entity("Game.Core.Models.PlayerCore", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActiveCyclingTechnique")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("AspectCompositionJson")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<float>("CoreDensity")
+                        .HasColumnType("real");
+
+                    b.Property<float>("CoreGrowthMultiplier")
+                        .HasColumnType("real");
+
+                    b.Property<int>("CoreIndex")
+                        .HasColumnType("int");
+
+                    b.Property<float>("CoreSwingThreshold")
+                        .HasColumnType("real");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<float>("CycleEfficiencyMultiplier")
+                        .HasColumnType("real");
+
+                    b.Property<float>("FocusEfficiencyMultiplier")
+                        .HasColumnType("real");
+
+                    b.Property<float>("MadraCurrent")
+                        .HasColumnType("real");
+
+                    b.Property<float>("MadraMax")
+                        .HasColumnType("real");
+
+                    b.Property<float>("MadraRegenRate")
+                        .HasColumnType("real");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<float>("OverchargeFatigue")
+                        .HasColumnType("real");
+
+                    b.Property<float>("OverchargeLimitRatio")
+                        .HasColumnType("real");
+
+                    b.Property<string>("TargetAspectRatioJson")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<string>("TargetPurifyAspect")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<float>("UnderchargeFatigue")
+                        .HasColumnType("real");
+
+                    b.Property<float>("UnderchargeLimitRatio")
+                        .HasColumnType("real");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CharacterId", "CoreIndex")
+                        .IsUnique();
+
+                    b.ToTable("PlayerCores", (string)null);
+                });
+
             modelBuilder.Entity("Game.Core.Models.ServerConfig", b =>
                 {
                     b.Property<string>("Key")
@@ -188,6 +279,20 @@ namespace Game.Persistence.Migrations
                         .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Game.Core.Models.PlayerCore", b =>
+                {
+                    b.HasOne("Game.Core.Models.PlayerCharacter", null)
+                        .WithMany("Cores")
+                        .HasForeignKey("CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Game.Core.Models.PlayerCharacter", b =>
+                {
+                    b.Navigation("Cores");
                 });
 #pragma warning restore 612, 618
         }

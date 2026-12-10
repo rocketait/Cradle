@@ -168,6 +168,13 @@
         </div>
 
         <div class="hud-overlay hud-bottom-bar">
+            <div class="core-switcher-row">
+                <div id="hud-core-switcher" class="core-switcher"></div>
+                <button type="button" id="btn-split-core" class="btn-split-core hidden" title="Split active core (Foundation/Copper only: 40%/40% Max Madra, 20% lost, keeps Density)">
+                    Split Core
+                </button>
+            </div>
+
             <div class="core-bars">
                 <div class="core-bar-row">
                     <div class="core-bar-label">
@@ -212,6 +219,68 @@
                 </div>
             </div>
 
+            <div class="hud-cycling-row">
+                <select id="hud-cycling-select" class="compact-select hud-cycling-select" aria-label="Cycling Technique">
+                    <option value="Balanced">Cycle: Balanced</option>
+                    <option value="Wellspring">Cycle: Core Wellspring (+Regen)</option>
+                    <option value="PurificationWheel">Cycle: Purification Wheel (+Cap / +Strain)</option>
+                    <option value="RavenousDraw">Cycle: Ravenous Draw (+Speed / Burns Aura)</option>
+                    <option value="StillWater">Cycle: Still Water (-Strain / Slow)</option>
+                    <option value="AspectImprint">Cycle: Aspect Imprint (+Affinity Shift)</option>
+                    <option value="RefiningFilter">Cycle: Refining Filter (Purify / Isolate)</option>
+                </select>
+                <select id="hud-purify-aspect-select" class="compact-select hud-purify-select hidden" aria-label="Filter Target Aspect">
+                    <option value="Pure">Pure</option>
+                    <option value="Fire">Fire</option>
+                    <option value="Water">Water</option>
+                    <option value="Wind">Wind</option>
+                    <option value="Earth">Earth</option>
+                    <option value="Life">Life</option>
+                    <option value="Sword">Sword</option>
+                    <option value="Force">Force</option>
+                </select>
+            </div>
+            <div id="hud-cycling-desc" class="hud-swing">Regen: 1.40/s &bull; Balanced all-around cycling</div>
+
+            <div class="hud-goal-row">
+                <span id="hud-goal-text" class="hud-swing">Path Goal: None</span>
+                <button type="button" id="btn-toggle-goal" class="btn-goal-toggle">Set Goal</button>
+            </div>
+            <div id="hud-goal-editor" class="hud-goal-editor hidden">
+                <div class="hud-goal-inputs">
+                    <select id="goal-primary-select" class="compact-select hud-purify-select" aria-label="Goal Primary Aspect">
+                        <option value="Fire">Fire</option>
+                        <option value="Water">Water</option>
+                        <option value="Wind">Wind</option>
+                        <option value="Earth">Earth</option>
+                        <option value="Life">Life</option>
+                        <option value="Sword">Sword</option>
+                        <option value="Force">Force</option>
+                        <option value="Pure">Pure</option>
+                    </select>
+                    <select id="goal-secondary-select" class="compact-select hud-purify-select" aria-label="Goal Secondary Aspect">
+                        <option value="">Single (100%)</option>
+                        <option value="Fire">Fire</option>
+                        <option value="Water">Water</option>
+                        <option value="Wind">Wind</option>
+                        <option value="Earth">Earth</option>
+                        <option value="Life">Life</option>
+                        <option value="Sword">Sword</option>
+                        <option value="Force">Force</option>
+                        <option value="Pure">Pure</option>
+                    </select>
+                </div>
+                <div id="goal-ratio-slider-row" class="hud-goal-slider-row hidden">
+                    <input id="goal-ratio-slider" type="range" min="50" max="95" step="5" value="60" />
+                    <span id="goal-ratio-preview" class="hud-swing">60% / 40%</span>
+                </div>
+                <div class="hud-goal-actions">
+                    <button type="button" id="btn-save-goal" class="btn-goal-save">Save Goal</button>
+                    <button type="button" id="btn-clear-goal" class="btn-goal-toggle">Clear</button>
+                </div>
+                <div id="goal-error-text" class="hud-goal-error hidden"></div>
+            </div>
+
             <div id="hud-resonance-text" class="hud-resonance">Resonance: Neutral</div>
             <div id="hud-swing-text" class="hud-swing">Core Stretch: Over 100% &bull; Deficit 100% (Swing @ 50%)</div>
 
@@ -222,7 +291,7 @@
                 <span id="hud-fps-label" class="hud-fps">-- fps</span>
             </div>
             <div class="hud-hint">
-                <strong>WASD / Stick</strong> Move &bull; <strong>Space</strong> Cycle &bull; <strong>F</strong> Focus &bull; <strong>E</strong> Strike
+                <strong>WASD / Stick</strong> Move &bull; <strong>Space</strong> Cycle &bull; <strong>F</strong> Focus &bull; <strong>E</strong> Strike &bull; <strong>Q</strong> Swap Core
             </div>
         </div>
 

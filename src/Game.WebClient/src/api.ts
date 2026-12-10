@@ -212,6 +212,7 @@ export async function adminSpawnAuraField(
     payload: {
         zoneId?: string;
         aspect: string;
+        secondaryAspect?: string | null;
         x: number;
         y: number;
         radius: number;

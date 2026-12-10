@@ -40,6 +40,13 @@ public sealed class TickEngine
     private const float StrikerCooldownSeconds = 0.65f;
     private const float StrikerEffectDurationSeconds = 0.45f;
 
+    // Multi-core splitting & rapid-switch constants
+    public const int MaxCoresPerCharacter = 3;
+    public const float MinMadraMaxToSplit = 60f;
+    private const float CoreSwitchWindowSeconds = 3.5f;       // Rapid-switch strain decays across this window
+    private const float CoreSplitStrainCost = 25f;
+    private const float PurifyProgressPerSecond = 0.22f;      // Core purification rate when using Refining Filter
+
     private readonly object _simLock = new();
     private readonly Dictionary<string, SimulatedPlayer> _players = new(StringComparer.Ordinal);
     private readonly List<ActiveStrikerEffect> _activeEffects = new();
@@ -232,14 +239,305 @@ public sealed class TickEngine
                 return false;
             }
 
-            // Cannot Focus/compress when Madra is depleted or negative.
-            if (action == CoreAction.Focus && player.Character.MadraCurrent <= 0.05f)
+            var activeCore = player.Character.EnsureActiveCore();
+
+            // Cannot Focus/compress when active core's Madra is depleted or negative.
+            if (action == CoreAction.Focus && activeCore.MadraCurrent <= 0.05f)
             {
                 player.ActiveAction = CoreAction.None;
                 return false;
             }
 
             player.ActiveAction = action;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Switches the player's currently active core. Switching rapidly after using another core
+    /// applies adjustable Channel Strain scaled by <see cref="PlayerCharacter.CoreSwitchStrainCost"/>.
+    /// </summary>
+    public bool TrySelectCore(string connectionId, Guid coreId, out string message)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            message = "Invalid connection.";
+            return false;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                message = "No active character session.";
+                return false;
+            }
+
+            var ch = player.Character;
+            var current = ch.EnsureActiveCore();
+            var target = ch.Cores.FirstOrDefault(c => c.Id == coreId);
+            if (target is null)
+            {
+                message = "Target core not found.";
+                return false;
+            }
+
+            if (target.Id == current.Id)
+            {
+                message = $"{target.Name} is already active.";
+                return true;
+            }
+
+            if (player.BurnSecondsRemaining > 0f)
+            {
+                message = "Cannot switch cores while suffering Channel Burn.";
+                return false;
+            }
+
+            // Apply adjustable rapid-switch Channel Strain when switching cores in rapid succession.
+            var strainApplied = 0f;
+            if (player.CoreSwitchStressWindow > 0f)
+            {
+                var intensity = Math.Clamp(player.CoreSwitchStressWindow / CoreSwitchWindowSeconds, 0.30f, 1.0f);
+                strainApplied = ch.CoreSwitchStrainCost * intensity * ch.ChannelStrainMultiplier;
+                ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainApplied);
+            }
+
+            ch.ActiveCoreId = target.Id;
+            ch.AttunementAspect = null;
+            ch.AttunementProgress = 0f;
+            ch.SyncMirrorsFromActiveCore();
+            ch.LastSeenAt = DateTime.UtcNow;
+
+            player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
+            player.IsDirtyForPersistence = true;
+
+            if (player.ActiveAction == CoreAction.Focus && target.MadraCurrent <= 0.05f)
+            {
+                player.ActiveAction = CoreAction.None;
+            }
+
+            if (ch.ChannelHeat >= 100f)
+            {
+                player.BurnSecondsRemaining = BurnLockoutSeconds;
+                player.ActiveAction = CoreAction.None;
+            }
+
+            message = strainApplied > 0.5f
+                ? $"Switched to {target.Name} ({target.GetAspectSummary()}) (+{strainApplied:F0}% rapid-switch strain)."
+                : $"Switched to {target.Name} ({target.GetAspectSummary()}).";
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Selects the cycling technique (and optional purify target aspect) for the character's currently active core.
+    /// </summary>
+    public bool TrySetCyclingTechnique(
+        string connectionId,
+        string techniqueId,
+        string? targetPurifyAspect,
+        out string message)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            message = "Invalid connection.";
+            return false;
+        }
+
+        if (!CyclingTechniques.IsValid(techniqueId))
+        {
+            message = $"Unknown cycling technique '{techniqueId}'.";
+            return false;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                message = "No active character session.";
+                return false;
+            }
+
+            var ch = player.Character;
+            var core = ch.EnsureActiveCore();
+            var normalized = CyclingTechniques.Normalize(techniqueId);
+            var def = CyclingTechniques.Get(normalized);
+
+            core.ActiveCyclingTechnique = normalized;
+
+            if (!string.IsNullOrWhiteSpace(targetPurifyAspect) && AuraAspects.IsValid(targetPurifyAspect))
+            {
+                core.TargetPurifyAspect = AuraAspects.Normalize(targetPurifyAspect);
+            }
+            else if (def.IsPurifier && string.IsNullOrWhiteSpace(core.TargetPurifyAspect))
+            {
+                core.TargetPurifyAspect = core.GetDominantAspect();
+            }
+
+            ch.LastSeenAt = DateTime.UtcNow;
+            player.IsDirtyForPersistence = true;
+
+            message = def.IsPurifier
+                ? $"{core.Name} cycling set to {def.DisplayName} (Target: {core.TargetPurifyAspect})."
+                : $"{core.Name} cycling set to {def.DisplayName}.";
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Sets (or clears, when null/empty) the player's desired target aspect ratio on the active core.
+    /// Cycling moves faster toward the configured ratio (1.65x) and resists drifting away from it (0.30x).
+    /// </summary>
+    public bool TrySetCoreTargetRatio(
+        string connectionId,
+        IReadOnlyDictionary<string, float>? targetMix,
+        out string message)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            message = "Invalid connection.";
+            return false;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                message = "No active character session.";
+                return false;
+            }
+
+            var ch = player.Character;
+            var core = ch.EnsureActiveCore();
+
+            if (targetMix is null || targetMix.Count == 0)
+            {
+                core.TargetAspectRatioJson = null;
+                ch.LastSeenAt = DateTime.UtcNow;
+                player.IsDirtyForPersistence = true;
+                message = $"Cleared Path goal for {core.Name}.";
+                return true;
+            }
+
+            if (!CoreAspectMix.TryValidateTargetMix(targetMix, out var normalizedJson, out var error) ||
+                string.IsNullOrWhiteSpace(normalizedJson))
+            {
+                message = error;
+                return false;
+            }
+
+            core.TargetAspectRatioJson = normalizedJson;
+            ch.LastSeenAt = DateTime.UtcNow;
+            player.IsDirtyForPersistence = true;
+            message = $"Set {core.Name} Path goal to {core.GetTargetRatioSummary()}.";
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Splits the active core into two independent cores (locked to Foundation or Copper stage).
+    /// Retains <see cref="PlayerCharacter.CoreSplitRetentionRatio"/> (default 40%) of MadraMax & MadraCurrent
+    /// in each half (20% lost), while preserving full continuous CoreDensity on both halves.
+    /// </summary>
+    public bool TrySplitActiveCore(
+        string connectionId,
+        out PlayerCharacter? updatedCharacter,
+        out string message)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                updatedCharacter = null;
+                message = "No active character session.";
+                return false;
+            }
+
+            if (player.BurnSecondsRemaining > 0f)
+            {
+                updatedCharacter = null;
+                message = "Cannot split a core while suffering Channel Burn.";
+                return false;
+            }
+
+            var ch = player.Character;
+            if (!CanStageSplitCore(ch.Stage))
+            {
+                updatedCharacter = null;
+                message = $"Core splitting is locked to Foundation and Copper stages (currently {ch.Stage}).";
+                return false;
+            }
+
+            if (ch.Cores.Count >= MaxCoresPerCharacter)
+            {
+                updatedCharacter = null;
+                message = $"Maximum of {MaxCoresPerCharacter} cores reached.";
+                return false;
+            }
+
+            var source = ch.EnsureActiveCore();
+            if (source.MadraMax < MinMadraMaxToSplit)
+            {
+                updatedCharacter = null;
+                message = $"Active core needs at least {MinMadraMaxToSplit:F0} Max Madra to split (currently {source.MadraMax:F0}).";
+                return false;
+            }
+
+            var retention = Math.Clamp(ch.CoreSplitRetentionRatio, 0.25f, 0.50f);
+            var splitMax = MathF.Max(20f, MathF.Round(source.MadraMax * retention, 1));
+            var splitCurrent = MathF.Round(source.MadraCurrent * retention, 1);
+
+            // Original core retains 40% (default) capacity & fullness while preserving full CoreDensity.
+            source.MadraMax = splitMax;
+            source.MadraCurrent = Math.Clamp(splitCurrent, -splitMax * source.UnderchargeLimitRatio, splitMax * source.OverchargeLimitRatio);
+            source.OverchargeFatigue = 0f;
+            source.UnderchargeFatigue = 0f;
+
+            var nextIndex = ch.Cores.Count;
+            var twinCore = new PlayerCore
+            {
+                Id = Guid.NewGuid(),
+                CharacterId = ch.Id,
+                CoreIndex = nextIndex,
+                Name = nextIndex == 1 ? "Twin Core" : $"Core {nextIndex + 1}",
+                AspectCompositionJson = source.AspectCompositionJson,
+                ActiveCyclingTechnique = CyclingTechniques.Balanced,
+                TargetPurifyAspect = source.TargetPurifyAspect,
+                TargetAspectRatioJson = source.TargetAspectRatioJson,
+                MadraCurrent = source.MadraCurrent,
+                MadraMax = splitMax,
+                CoreDensity = source.CoreDensity, // Density preserved on both halves!
+                CoreSwingThreshold = source.CoreSwingThreshold,
+                OverchargeLimitRatio = source.OverchargeLimitRatio,
+                UnderchargeLimitRatio = source.UnderchargeLimitRatio,
+                MadraRegenRate = source.MadraRegenRate,
+                CycleEfficiencyMultiplier = source.CycleEfficiencyMultiplier,
+                FocusEfficiencyMultiplier = source.FocusEfficiencyMultiplier,
+                CoreGrowthMultiplier = source.CoreGrowthMultiplier,
+                OverchargeFatigue = 0f,
+                UnderchargeFatigue = 0f,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            ch.Cores.Add(twinCore);
+            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + CoreSplitStrainCost * ch.ChannelStrainMultiplier);
+            ch.LastSeenAt = DateTime.UtcNow;
+            ch.SyncMirrorsFromActiveCore();
+
+            player.ActiveAction = CoreAction.None;
+            player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
+            player.IsDirtyForPersistence = true;
+
+            if (ch.ChannelHeat >= 100f)
+            {
+                player.BurnSecondsRemaining = BurnLockoutSeconds;
+            }
+
+            var retainedPct = MathF.Round(retention * 100f);
+            var lostPct = MathF.Round((1f - retention * 2f) * 100f);
+            updatedCharacter = ch.Clone();
+            message = $"Split {source.Name} into {twinCore.Name}! Both halves kept {retainedPct:F0}% Max Madra ({lostPct:F0}% lost) and full Core Density.";
             return true;
         }
     }
@@ -278,46 +576,52 @@ public sealed class TickEngine
             }
 
             var ch = player.Character;
-            var negativeFloor = -ch.MadraMax * ch.UnderchargeLimitRatio;
-            if (ch.MadraCurrent - StrikerMadraCost < negativeFloor)
+            var core = ch.EnsureActiveCore();
+            var coreMix = CoreAspectMix.Parse(core.AspectCompositionJson);
+            var negativeFloor = -core.MadraMax * core.UnderchargeLimitRatio;
+            if (core.MadraCurrent - StrikerMadraCost < negativeFloor)
             {
                 spawnedEffect = null;
-                message = "Core is too depleted even for a deficit cast.";
+                message = "Active core is too depleted even for a deficit cast.";
                 return false;
             }
 
-            var trait = AuraAspects.GetTrait(ch.CoreAspect);
+            var dominantAspect = CoreAspectMix.GetDominantAspect(coreMix);
+            var aspectPotency = CoreAspectMix.GetAspectPotency(coreMix);
+            var trait = AuraAspects.GetTrait(dominantAspect);
             var dirLen = MathF.Sqrt(player.FacingX * player.FacingX + player.FacingY * player.FacingY);
             var dirX = dirLen > 0.0001f ? player.FacingX / dirLen : 0f;
             var dirY = dirLen > 0.0001f ? player.FacingY / dirLen : 1f;
 
-            var entersOrDeepensDeficit = ch.MadraCurrent - StrikerMadraCost < 0f;
+            var entersOrDeepensDeficit = core.MadraCurrent - StrikerMadraCost < 0f;
             var baseStrain = entersOrDeepensDeficit ? StrikerDeficitStrainCost : StrikerBaseStrainCost;
 
-            ch.MadraCurrent = MathF.Max(negativeFloor, ch.MadraCurrent - StrikerMadraCost);
+            core.MadraCurrent = MathF.Max(negativeFloor, core.MadraCurrent - StrikerMadraCost);
             ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + baseStrain * ch.ChannelStrainMultiplier);
             ch.LastSeenAt = DateTime.UtcNow;
             player.StrikerCooldownRemaining = StrikerCooldownSeconds;
+            player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
             player.IsDirtyForPersistence = true;
 
-            // Dropping below the character's swing threshold resets Overcharge growth fatigue.
-            UpdateSwingFatigueResets(ch);
+            // Dropping below the core's swing threshold resets Overcharge growth fatigue.
+            UpdateSwingFatigueResets(core);
 
             // Plunging into negative Madra stretches MadraMax (diminished by UnderchargeFatigue).
-            if (entersOrDeepensDeficit && ch.MadraMax < MaxCoreCapacityCap)
+            if (entersOrDeepensDeficit && core.MadraMax < MaxCoreCapacityCap)
             {
-                var eff = GetFatigueEfficiency(ch.UnderchargeFatigue);
+                var tech = CyclingTechniques.Get(core.ActiveCyclingTechnique);
+                var eff = GetFatigueEfficiency(core.UnderchargeFatigue);
                 if (eff > 0.001f)
                 {
-                    ch.MadraMax = MathF.Min(
+                    core.MadraMax = MathF.Min(
                         MaxCoreCapacityCap,
-                        ch.MadraMax + UnderchargeCastGrowthBurst * eff * ch.CoreGrowthMultiplier);
-                    ch.UnderchargeFatigue = MathF.Min(1f, ch.UnderchargeFatigue + UnderchargeCastFatigueBurst);
+                        core.MadraMax + UnderchargeCastGrowthBurst * eff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier);
+                    core.UnderchargeFatigue = MathF.Min(1f, core.UnderchargeFatigue + UnderchargeCastFatigueBurst * tech.FatigueBuildMultiplier);
                 }
             }
 
             // Stop Focus immediately if Madra dropped to <= 0.
-            if (ch.MadraCurrent <= 0f && player.ActiveAction == CoreAction.Focus)
+            if (core.MadraCurrent <= 0.05f && player.ActiveAction == CoreAction.Focus)
             {
                 player.ActiveAction = CoreAction.None;
             }
@@ -329,15 +633,28 @@ public sealed class TickEngine
             }
 
             // Release dissipated Madra into the surrounding area as Vital Aura (strictly less than Madra spent).
-            var castAuraDensity = CoreDensityScale.ToDensityRating(ch.CoreDensity);
-            _auraField.ReleaseAura(ch.ZoneId, ch.X, ch.Y, trait.Name, StrikerAuraReleaseAmount * 0.40f, castAuraDensity);
-            _auraField.ReleaseAura(
-                ch.ZoneId,
-                ch.X + dirX * 3.5f,
-                ch.Y + dirY * 3.5f,
-                trait.Name,
-                StrikerAuraReleaseAmount * 0.60f,
-                castAuraDensity);
+            // Mixed cores release proportional aura for their top aspects!
+            var castAuraDensity = CoreDensityScale.ToDensityRating(core.CoreDensity);
+            var orderedMix = coreMix
+                .OrderByDescending(kv => kv.Value)
+                .Take(2)
+                .ToList();
+            var mixTotal = orderedMix.Sum(kv => kv.Value);
+            foreach (var (aspect, weight) in orderedMix)
+            {
+                var share = mixTotal > 0f ? weight / mixTotal : 1f;
+                var releaseAmt = StrikerAuraReleaseAmount * share;
+                _auraField.ReleaseAura(ch.ZoneId, ch.X, ch.Y, aspect, releaseAmt * 0.40f, castAuraDensity);
+                _auraField.ReleaseAura(
+                    ch.ZoneId,
+                    ch.X + dirX * 3.5f,
+                    ch.Y + dirY * 3.5f,
+                    aspect,
+                    releaseAmt * 0.60f,
+                    castAuraDensity);
+            }
+
+            ch.SyncMirrorsFromActiveCore();
 
             var effect = new ActiveStrikerEffect(
                 EffectId: Guid.NewGuid(),
@@ -350,12 +667,15 @@ public sealed class TickEngine
                 OriginY: ch.Y,
                 DirX: dirX,
                 DirY: dirY,
-                Range: trait.StrikerRange,
+                Range: MathF.Round(trait.StrikerRange * aspectPotency, 2),
                 DurationSeconds: StrikerEffectDurationSeconds);
 
             _activeEffects.Add(effect);
             spawnedEffect = effect.ToSnapshot();
-            message = $"Cast {trait.StrikerLabel} ({trait.Name} {trait.StrikerStyle}).";
+            var potencyPct = MathF.Round(aspectPotency * 100f);
+            message = potencyPct < 99f
+                ? $"Cast {trait.StrikerLabel} ({core.GetAspectSummary()}, {potencyPct:F0}% potency)."
+                : $"Cast {trait.StrikerLabel} ({core.GetAspectSummary()} {trait.StrikerStyle}).";
             return true;
         }
     }
@@ -378,30 +698,33 @@ public sealed class TickEngine
                 return false;
             }
 
-            var (_, stageCeiling) = CoreDensityScale.GetStageRange(player.Character.Stage);
-            if (player.Character.CoreDensity < stageCeiling)
+            var ch = player.Character;
+            var activeCore = ch.EnsureActiveCore();
+            var (_, stageCeiling) = CoreDensityScale.GetStageRange(ch.Stage);
+            if (activeCore.CoreDensity < stageCeiling)
             {
-                var pct = CoreDensityScale.GetStageProgressPercent(player.Character.Stage, player.Character.CoreDensity);
+                var pct = CoreDensityScale.GetStageProgressPercent(ch.Stage, activeCore.CoreDensity);
                 updatedCharacter = null;
                 message = $"Core Density must reach 100% ({stageCeiling:F0}) before breaking through (currently {pct:F0}%).";
                 return false;
             }
 
-            player.Character.Stage = "Copper";
+            ch.Stage = "Copper";
             // Keep CoreDensity continuous across stages (Copper starts at the 100 breakpoint).
-            player.Character.CoreDensity = MathF.Max(CoreDensityScale.CopperBreakpoint, player.Character.CoreDensity);
-            player.Character.MadraMax = MathF.Min(MaxCoreCapacityCap, player.Character.MadraMax + 30f);
-            player.Character.MadraCurrent = player.Character.MadraMax;
-            player.Character.ChannelHeat = 0f;
-            player.Character.OverchargeFatigue = 0f;
-            player.Character.UnderchargeFatigue = 0f;
+            activeCore.CoreDensity = MathF.Max(CoreDensityScale.CopperBreakpoint, activeCore.CoreDensity);
+            activeCore.MadraMax = MathF.Min(MaxCoreCapacityCap, activeCore.MadraMax + 30f);
+            activeCore.MadraCurrent = activeCore.MadraMax;
+            activeCore.OverchargeFatigue = 0f;
+            activeCore.UnderchargeFatigue = 0f;
+            ch.ChannelHeat = 0f;
             player.BurnSecondsRemaining = 0f;
             player.ActiveAction = CoreAction.None;
-            player.Character.LastSeenAt = DateTime.UtcNow;
+            ch.LastSeenAt = DateTime.UtcNow;
+            ch.SyncMirrorsFromActiveCore();
             player.IsDirtyForPersistence = true;
 
-            updatedCharacter = player.Character.Clone();
-            message = $"{player.Character.Name} broke through to Copper! Copper Sight is now active.";
+            updatedCharacter = ch.Clone();
+            message = $"{ch.Name} broke through to Copper! Copper Sight is now active.";
             return true;
         }
     }
@@ -421,31 +744,31 @@ public sealed class TickEngine
                     continue;
                 }
 
+                var ch = player.Character;
+                var core = ch.EnsureActiveCore();
+
                 if (!string.IsNullOrWhiteSpace(stage))
                 {
-                    player.Character.Stage = stage.Trim();
+                    ch.Stage = stage.Trim();
                     if (!coreDensity.HasValue)
                     {
-                        player.Character.CoreDensity = CoreDensityScale.AlignToStage(
-                            player.Character.Stage,
-                            player.Character.CoreDensity);
+                        core.CoreDensity = CoreDensityScale.AlignToStage(ch.Stage, core.CoreDensity);
                     }
                 }
 
                 if (!string.IsNullOrWhiteSpace(coreAspect))
                 {
-                    player.Character.CoreAspect = AuraAspects.Normalize(coreAspect);
-                    player.Character.AttunementAspect = null;
-                    player.Character.AttunementProgress = 0f;
+                    core.AspectCompositionJson = CoreAspectMix.SingleAspectJson(coreAspect);
+                    ch.AttunementAspect = null;
+                    ch.AttunementProgress = 0f;
                 }
 
                 if (coreDensity.HasValue)
                 {
-                    player.Character.CoreDensity = CoreDensityScale.AlignToStage(
-                        player.Character.Stage,
-                        coreDensity.Value);
+                    core.CoreDensity = CoreDensityScale.AlignToStage(ch.Stage, coreDensity.Value);
                 }
 
+                ch.SyncMirrorsFromActiveCore();
                 player.IsDirtyForPersistence = true;
                 return true;
             }
@@ -464,11 +787,22 @@ public sealed class TickEngine
         string aspect,
         float radius,
         float amountPerCell,
-        float density)
+        float density,
+        string? secondaryAspect = null,
+        float secondaryRatio = 0.40f)
     {
         lock (_simLock)
         {
-            return _auraField.SpawnField(zoneId, x, y, aspect, radius, amountPerCell, density);
+            return _auraField.SpawnField(
+                zoneId,
+                x,
+                y,
+                aspect,
+                radius,
+                amountPerCell,
+                density,
+                secondaryAspect,
+                secondaryRatio);
         }
     }
 
@@ -693,42 +1027,95 @@ public sealed class TickEngine
     private void StepSacredArtsCore(SimulatedPlayer player, float dt, DateTime now)
     {
         var ch = player.Character;
+        var core = ch.EnsureActiveCore();
+
         if (player.StrikerCooldownRemaining > 0f)
         {
             player.StrikerCooldownRemaining = MathF.Max(0f, player.StrikerCooldownRemaining - dt);
         }
 
+        if (player.CoreSwitchStressWindow > 0f)
+        {
+            player.CoreSwitchStressWindow = MathF.Max(0f, player.CoreSwitchStressWindow - dt);
+        }
+
         var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y);
         player.LastAmbientAspect = ambient.Aspect;
+        player.LastAmbientSecondaryAspect = ambient.SecondaryAspect;
         player.LastAmbientDensity = ambient.Density;
         player.LastAmbientAmount = ambient.Amount;
 
         var hasUsableAura =
             ambient.Amount > VitalAuraField.MinUsableAmount &&
             ambient.Density >= VitalAuraField.MinVisibleDensity;
-        var isAspectMatch = string.Equals(ch.CoreAspect, ambient.Aspect, StringComparison.OrdinalIgnoreCase);
-        var isOpposite = hasUsableAura && !isAspectMatch && AuraAspects.AreOpposites(ch.CoreAspect, ambient.Aspect);
-        var isCompatibleShift = hasUsableAura && !isAspectMatch && !isOpposite;
+
+        var coreMix = CoreAspectMix.Parse(core.AspectCompositionJson);
+        Dictionary<string, float>? targetMix = string.IsNullOrWhiteSpace(core.TargetAspectRatioJson)
+            ? null
+            : CoreAspectMix.Parse(core.TargetAspectRatioJson);
+        var tech = CyclingTechniques.Get(core.ActiveCyclingTechnique);
+
+        // Determine effective incoming aspect (Refining Filter isolates a chosen aspect from mixed ambient aura).
+        var purifyTarget = !string.IsNullOrWhiteSpace(core.TargetPurifyAspect)
+            ? AuraAspects.Normalize(core.TargetPurifyAspect)
+            : CoreAspectMix.GetDominantAspect(coreMix);
+
+        string effectiveAspect = ambient.Aspect;
+        string? effectiveSecondary = ambient.SecondaryAspect;
+        float effectiveSecondaryRatio = ambient.SecondaryRatio;
+        float filterYieldShare = 1f;
+        bool purifierFoundTarget = false;
+
+        if (tech.IsPurifier && hasUsableAura)
+        {
+            if (string.Equals(ambient.Aspect, purifyTarget, StringComparison.OrdinalIgnoreCase))
+            {
+                effectiveAspect = purifyTarget;
+                effectiveSecondary = null;
+                effectiveSecondaryRatio = 0f;
+                filterYieldShare = 1f - ambient.SecondaryRatio;
+                purifierFoundTarget = true;
+            }
+            else if (!string.IsNullOrWhiteSpace(ambient.SecondaryAspect) &&
+                     string.Equals(ambient.SecondaryAspect, purifyTarget, StringComparison.OrdinalIgnoreCase))
+            {
+                effectiveAspect = purifyTarget;
+                effectiveSecondary = null;
+                effectiveSecondaryRatio = 0f;
+                filterYieldShare = Math.Clamp(ambient.SecondaryRatio, 0.15f, 0.50f);
+                purifierFoundTarget = true;
+            }
+        }
+
+        var isOpposite = hasUsableAura && CoreAspectMix.HasOppositeTo(coreMix, effectiveAspect);
+        var matchWeight = CoreAspectMix.GetWeight(coreMix, effectiveAspect);
+        var coreIsPure = CoreAspectMix.IsPure(coreMix);
+        var isHarmonious = hasUsableAura && !isOpposite && matchWeight >= 0.60f;
+        var isCompatibleShift = hasUsableAura && !isOpposite && matchWeight < 0.98f;
 
         if (!hasUsableAura)
         {
-            player.AuraResonanceStatus = "Depleted";
+            player.AuraResonanceStatus = coreIsPure ? "Internal" : "Depleted";
         }
-        else if (isAspectMatch)
+        else if (tech.IsPurifier && purifierFoundTarget)
         {
-            player.AuraResonanceStatus = "Harmonious";
+            player.AuraResonanceStatus = "Filtering";
         }
         else if (isOpposite)
         {
             player.AuraResonanceStatus = "Opposed";
+        }
+        else if (isHarmonious && string.IsNullOrWhiteSpace(effectiveSecondary))
+        {
+            player.AuraResonanceStatus = "Harmonious";
         }
         else
         {
             player.AuraResonanceStatus = "Attuning";
         }
 
-        // Enforce Focus guard: cannot Focus when Madra is <= 0.
-        if (player.ActiveAction == CoreAction.Focus && ch.MadraCurrent <= 0f)
+        // Enforce Focus guard: cannot Focus when active core's Madra is <= 0.
+        if (player.ActiveAction == CoreAction.Focus && core.MadraCurrent <= 0.05f)
         {
             player.ActiveAction = CoreAction.None;
         }
@@ -739,51 +1126,59 @@ public sealed class TickEngine
             player.BurnSecondsRemaining = MathF.Max(0f, player.BurnSecondsRemaining - dt);
             player.ActiveAction = CoreAction.None;
             ch.ChannelHeat = MathF.Max(0f, ch.ChannelHeat - ch.ChannelRecoveryRate * 1.15f * dt);
+            ch.SyncMirrorsFromActiveCore();
             player.IsDirtyForPersistence = true;
             return;
         }
 
-        // Passive core Madra trickle using character's MadraRegenRate (never overcharges past MadraMax).
-        if (player.ActiveAction != CoreAction.Focus && ch.MadraCurrent < ch.MadraMax)
+        // Passive core Madra trickle runs independently for EVERY core owned by the character
+        // (never overcharges past each core's MadraMax).
+        foreach (var c in ch.Cores)
         {
-            var passiveRegen = (ch.MadraRegenRate + ch.MadraMax * CoreRegenCapacityRatio) * dt;
-            ch.MadraCurrent = MathF.Min(ch.MadraMax, ch.MadraCurrent + passiveRegen);
-            player.IsDirtyForPersistence = true;
+            var isFocusingThisCore = c.Id == core.Id && player.ActiveAction == CoreAction.Focus;
+            if (!isFocusingThisCore && c.MadraCurrent < c.MadraMax)
+            {
+                var passiveRegen = (c.MadraRegenRate + c.MadraMax * CoreRegenCapacityRatio) * dt;
+                c.MadraCurrent = MathF.Min(c.MadraMax, c.MadraCurrent + passiveRegen);
+                UpdateSwingFatigueResets(c);
+                player.IsDirtyForPersistence = true;
+            }
         }
 
-        // Negative Madra continuously stretches the core slightly (subject to UnderchargeFatigue)
+        // Negative Madra on the active core stretches MadraMax slightly (subject to UnderchargeFatigue)
         // while inflicting heavier Channel Strain than anything else if pushed.
-        var isNegative = ch.MadraCurrent < 0f;
-        if (isNegative && ch.MadraMax < MaxCoreCapacityCap)
+        var isNegative = core.MadraCurrent < 0f;
+        if (isNegative && core.MadraMax < MaxCoreCapacityCap)
         {
-            var underEff = GetFatigueEfficiency(ch.UnderchargeFatigue);
+            var underEff = GetFatigueEfficiency(core.UnderchargeFatigue);
             if (underEff > 0.001f)
             {
-                ch.MadraMax = MathF.Min(
+                core.MadraMax = MathF.Min(
                     MaxCoreCapacityCap,
-                    ch.MadraMax + UnderchargeBaseGrowthPerSecond * underEff * ch.CoreGrowthMultiplier * dt);
-                ch.UnderchargeFatigue = MathF.Min(1f, ch.UnderchargeFatigue + UnderchargeFatiguePerSecond * dt);
+                    core.MadraMax + UnderchargeBaseGrowthPerSecond * underEff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * dt);
+                core.UnderchargeFatigue = MathF.Min(1f, core.UnderchargeFatigue + UnderchargeFatiguePerSecond * tech.FatigueBuildMultiplier * dt);
                 player.IsDirtyForPersistence = true;
             }
         }
 
         if (player.ActiveAction == CoreAction.Cycle)
         {
-            var fullnessRatio = ch.MadraMax > 0f ? ch.MadraCurrent / ch.MadraMax : 0f;
-            var isOvercharging = ch.MadraCurrent >= ch.MadraMax;
+            player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
+            var fullnessRatio = core.MadraMax > 0f ? core.MadraCurrent / core.MadraMax : 0f;
+            var isOvercharging = core.MadraCurrent >= core.MadraMax;
 
-            // Strain curve uses character's CoreSwingThreshold: gentle below threshold, moderate above,
+            // Strain curve uses core's CoreSwingThreshold: gentle below threshold, moderate above,
             // steep while overcharging, and severest when pulling out of negative Madra.
             float baseCycleStrain = isNegative
                 ? 36f
-                : fullnessRatio < ch.CoreSwingThreshold
+                : fullnessRatio < core.CoreSwingThreshold
                     ? 4.5f
                     : isOvercharging
                         ? 26f
                         : 11f;
 
             float madraGain = 0f;
-            float strainGainRate = baseCycleStrain;
+            float strainGainRate = baseCycleStrain * tech.StrainMultiplier;
             float relativeDensity = 0f;
             float consumedAura = 0f;
 
@@ -791,7 +1186,7 @@ public sealed class TickEngine
             {
                 var requestedAura = (isOpposite
                     ? OpposedAuraDrawPerSecond
-                    : BaseCycleAuraDrawPerSecond * ch.CycleEfficiencyMultiplier) * dt;
+                    : BaseCycleAuraDrawPerSecond * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier) * dt;
 
                 var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, requestedAura);
                 consumedAura = drawn.ConsumedAmount;
@@ -799,132 +1194,182 @@ public sealed class TickEngine
                 if (drawn.RemainingAmount <= VitalAuraField.MinUsableAmount)
                 {
                     player.LastAmbientDensity = 0f;
+                    player.LastAmbientSecondaryAspect = null;
                 }
 
-                // Compare ambient aura density directly against the character's single continuous CoreDensity rating.
-                var charDensityRating = CoreDensityScale.ToDensityRating(ch.CoreDensity);
-                relativeDensity = Math.Clamp(drawn.Density / MathF.Max(0.1f, charDensityRating), 0.20f, 3.5f);
+                // Compare ambient aura density directly against this core's continuous CoreDensity rating.
+                var coreDensityRating = CoreDensityScale.ToDensityRating(core.CoreDensity);
+                relativeDensity = Math.Clamp(drawn.Density / MathF.Max(0.1f, coreDensityRating), 0.20f, 3.5f);
+                var effectiveConsumed = consumedAura * tech.AuraToMadraEfficiency * filterYieldShare;
 
-                if (isAspectMatch)
-                {
-                    madraGain = consumedAura * relativeDensity;
-
-                    if (ch.AttunementProgress > 0f)
-                    {
-                        ch.AttunementProgress = MathF.Max(0f, ch.AttunementProgress - AttunementDecayPerSecond * dt);
-                        if (ch.AttunementProgress <= 0f)
-                        {
-                            ch.AttunementAspect = null;
-                        }
-                    }
-                }
-                else if (isOpposite)
+                if (isOpposite)
                 {
                     madraGain = consumedAura * 0.15f;
-                    strainGainRate = MathF.Max(baseCycleStrain, 38f);
+                    strainGainRate = MathF.Max(strainGainRate, 38f * tech.StrainMultiplier);
                 }
-                else if (isCompatibleShift)
+                else
                 {
-                    var fromPure = string.Equals(ch.CoreAspect, AuraAspects.Pure, StringComparison.OrdinalIgnoreCase);
-                    madraGain = consumedAura * relativeDensity * (fromPure ? 0.65f : 0.42f);
-                    strainGainRate = baseCycleStrain + (fromPure ? 3f : 9f);
+                    // Harmonious vs foreign-aspect intake yield
+                    var hasPure = CoreAspectMix.GetWeight(coreMix, AuraAspects.Pure) > 0.05f;
+                    var aspectYieldFactor = isHarmonious
+                        ? 1.0f
+                        : hasPure
+                            ? 0.65f
+                            : 0.48f;
+                    madraGain = effectiveConsumed * relativeDensity * aspectYieldFactor;
 
-                    // Higher continuous CoreDensity resists affinity change (covers both stage and within-stage density).
-                    var densityResistance = CoreDensityScale.GetAffinityShiftResistance(ch.CoreDensity);
-                    var shiftBaseRate = fromPure ? PureShiftPerSecond : AspectShiftPerSecond;
-                    var drawFraction = requestedAura > 0f ? Math.Clamp(consumedAura / requestedAura, 0f, 1f) : 0f;
-                    var shiftGain = (shiftBaseRate * (0.5f + MathF.Min(2.5f, drawn.Density)) * drawFraction /
-                        densityResistance) * dt;
-
-                    if (string.Equals(ch.AttunementAspect, drawn.Aspect, StringComparison.OrdinalIgnoreCase))
+                    if (!isHarmonious)
                     {
-                        ch.AttunementProgress = MathF.Min(100f, ch.AttunementProgress + shiftGain);
+                        strainGainRate += (hasPure ? 3f : 9f) * tech.StrainMultiplier;
                     }
-                    else if (ch.AttunementProgress > 0f)
+
+                    // Refining Filter purifies a mixed core toward the target aspect (and rejects unwanted secondary aura).
+                    if (tech.IsPurifier)
                     {
-                        ch.AttunementProgress = MathF.Max(0f, ch.AttunementProgress - shiftGain * 1.5f);
-                        if (ch.AttunementProgress <= 0f)
+                        var purifyResistance = CoreDensityScale.GetAffinityShiftResistance(core.CoreDensity);
+                        CoreAspectMix.PurifyToward(coreMix, purifyTarget, (PurifyProgressPerSecond / purifyResistance) * dt);
+
+                        if (purifierFoundTarget && CoreAspectMix.GetWeight(coreMix, purifyTarget) < 0.98f)
                         {
-                            ch.AttunementAspect = drawn.Aspect;
+                            var targetRatioMult = CoreAspectMix.GetTargetRatioSpeedMultiplier(coreMix, targetMix, purifyTarget);
+                            var shiftBase = hasPure ? PureShiftPerSecond : AspectShiftPerSecond;
+                            var drawFrac = requestedAura > 0f ? Math.Clamp(consumedAura / requestedAura, 0f, 1f) : 0f;
+                            var blendDelta = ((shiftBase * tech.AffinityShiftMultiplier * targetRatioMult *
+                                (0.5f + MathF.Min(2.5f, drawn.Density)) * drawFrac) /
+                                (purifyResistance * 100f)) * dt;
+                            CoreAspectMix.BlendIn(coreMix, purifyTarget, blendDelta);
                         }
                     }
                     else
                     {
-                        ch.AttunementAspect = drawn.Aspect;
-                        ch.AttunementProgress = MathF.Min(100f, shiftGain);
+                        // Standard/Imprint/etc.: blend primary (and optional compatible secondary) ambient aspect into the core mix.
+                        // If a TargetAspectRatio is set, moving toward the goal is easier (1.65x) and drifting away/overshooting is harder (0.30x).
+                        var densityResistance = CoreDensityScale.GetAffinityShiftResistance(core.CoreDensity);
+                        var shiftBase = hasPure ? PureShiftPerSecond : AspectShiftPerSecond;
+                        var drawFrac = requestedAura > 0f ? Math.Clamp(consumedAura / requestedAura, 0f, 1f) : 0f;
+                        var primaryShare = 1f - effectiveSecondaryRatio;
+
+                        if (isCompatibleShift)
+                        {
+                            var primaryRatioMult = CoreAspectMix.GetTargetRatioSpeedMultiplier(coreMix, targetMix, effectiveAspect);
+                            var blendDelta = ((shiftBase * tech.AffinityShiftMultiplier * primaryRatioMult * primaryShare *
+                                (0.5f + MathF.Min(2.5f, drawn.Density)) * drawFrac) /
+                                (densityResistance * 100f)) * dt;
+                            CoreAspectMix.BlendIn(coreMix, effectiveAspect, blendDelta);
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(effectiveSecondary) &&
+                            effectiveSecondaryRatio > 0.05f &&
+                            !CoreAspectMix.HasOppositeTo(coreMix, effectiveSecondary))
+                        {
+                            var secondaryRatioMult = CoreAspectMix.GetTargetRatioSpeedMultiplier(coreMix, targetMix, effectiveSecondary);
+                            var secDelta = ((shiftBase * tech.AffinityShiftMultiplier * secondaryRatioMult * effectiveSecondaryRatio *
+                                (0.5f + MathF.Min(2.5f, drawn.Density)) * drawFrac) /
+                                (densityResistance * 100f)) * dt;
+                            CoreAspectMix.BlendIn(coreMix, effectiveSecondary, secDelta);
+                        }
                     }
 
-                    if (ch.AttunementProgress >= 100f && !string.IsNullOrWhiteSpace(ch.AttunementAspect))
+                    // Wellspring cycling invests effort into permanently growing this core's passive MadraRegenRate.
+                    if (tech.PassiveRegenGrowthPerSecond > 0f && core.MadraRegenRate < CyclingTechniques.MaxPassiveRegenRate)
                     {
-                        ch.CoreAspect = AuraAspects.Normalize(ch.AttunementAspect);
-                        ch.AttunementAspect = null;
-                        ch.AttunementProgress = 0f;
-                        player.AuraResonanceStatus = "Harmonious";
+                        var regenDiminish = MathF.Max(0.15f, 1f - (core.MadraRegenRate / (CyclingTechniques.MaxPassiveRegenRate + 2f)));
+                        core.MadraRegenRate = MathF.Min(
+                            CyclingTechniques.MaxPassiveRegenRate,
+                            core.MadraRegenRate + tech.PassiveRegenGrowthPerSecond * regenDiminish * dt);
                     }
                 }
             }
             else
             {
-                // Dry/depleted area: only trace ambient trickle, never enough to overcharge or shift affinity.
-                madraGain = DepletedGroundCycleMadraPerSec * ch.CycleEfficiencyMultiplier * dt;
+                // No ambient Vital Aura here: Pure cores circulate & overcharge internally (there is no Pure aura in the world),
+                // while aspected cores receive only minimal trickle unless using Wellspring/RefiningFilter internally.
+                madraGain = coreIsPure
+                    ? (core.MadraRegenRate * 1.4f + 2.0f) * core.CycleEfficiencyMultiplier * tech.AuraToMadraEfficiency * dt
+                    : DepletedGroundCycleMadraPerSec * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier * dt;
+
+                if (tech.IsPurifier)
+                {
+                    var purifyResistance = CoreDensityScale.GetAffinityShiftResistance(core.CoreDensity);
+                    CoreAspectMix.PurifyToward(coreMix, purifyTarget, (PurifyProgressPerSecond * 0.75f / purifyResistance) * dt);
+                }
+
+                if (tech.PassiveRegenGrowthPerSecond > 0f && core.MadraRegenRate < CyclingTechniques.MaxPassiveRegenRate)
+                {
+                    var regenDiminish = MathF.Max(0.15f, 1f - (core.MadraRegenRate / (CyclingTechniques.MaxPassiveRegenRate + 2f)));
+                    var internalBonus = coreIsPure ? 1.0f : 0.55f;
+                    core.MadraRegenRate = MathF.Min(
+                        CyclingTechniques.MaxPassiveRegenRate,
+                        core.MadraRegenRate + tech.PassiveRegenGrowthPerSecond * internalBonus * regenDiminish * dt);
+                }
             }
 
+            // Persist updated aspect composition & sync attunement progress readout cleanly from the mix.
+            core.AspectCompositionJson = CoreAspectMix.Serialize(coreMix);
+            SyncAttunementReadout(ch, coreMix, effectiveAspect, isOpposite);
+
             // Overcharging expands MadraMax with diminishing returns (OverchargeFatigue) until core swings below threshold.
-            if (isOvercharging && !isOpposite && consumedAura > 0f)
+            // Pure cores can overcharge internally via circulation (e.g., Purification Wheel); aspected cores need real aura.
+            var canOverchargeHere = !isOpposite && (consumedAura > 0f || coreIsPure);
+            if (isOvercharging && canOverchargeHere)
             {
                 madraGain *= 0.55f;
-                if (ch.MadraMax < MaxCoreCapacityCap)
+                if (core.MadraMax < MaxCoreCapacityCap)
                 {
-                    var overEff = GetFatigueEfficiency(ch.OverchargeFatigue);
+                    var overEff = GetFatigueEfficiency(core.OverchargeFatigue);
                     if (overEff > 0.001f)
                     {
-                        var auraBonus = isAspectMatch ? Math.Clamp(relativeDensity, 0.4f, 2.2f) : 0.65f;
-                        ch.MadraMax = MathF.Min(
+                        var auraBonus = consumedAura > 0f
+                            ? (isHarmonious ? Math.Clamp(relativeDensity, 0.4f, 2.2f) : 0.65f)
+                            : 0.90f; // Internal Pure core circulation (e.g., Heaven & Earth Purification Wheel)
+                        core.MadraMax = MathF.Min(
                             MaxCoreCapacityCap,
-                            ch.MadraMax + OverchargeBaseGrowthPerSecond * auraBonus * overEff * ch.CoreGrowthMultiplier * dt);
-                        ch.OverchargeFatigue = MathF.Min(1f, ch.OverchargeFatigue + OverchargeFatiguePerSecond * dt);
+                            core.MadraMax + OverchargeBaseGrowthPerSecond * auraBonus * overEff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * dt);
+                        core.OverchargeFatigue = MathF.Min(1f, core.OverchargeFatigue + OverchargeFatiguePerSecond * tech.FatigueBuildMultiplier * dt);
                     }
                 }
             }
 
-            var overfillMax = ch.MadraMax * ch.OverchargeLimitRatio;
-            var cap = (isOpposite || !hasUsableAura) ? ch.MadraMax : overfillMax;
-            if (ch.MadraCurrent < cap)
+            var overfillMax = core.MadraMax * core.OverchargeLimitRatio;
+            var cap = canOverchargeHere ? overfillMax : core.MadraMax;
+            if (core.MadraCurrent < cap)
             {
-                ch.MadraCurrent = MathF.Min(cap, ch.MadraCurrent + madraGain);
+                core.MadraCurrent = MathF.Min(cap, core.MadraCurrent + madraGain);
             }
+
             ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainGainRate * ch.ChannelStrainMultiplier * dt);
             ch.LastSeenAt = now;
             player.IsDirtyForPersistence = true;
         }
         else if (player.ActiveAction == CoreAction.Focus)
         {
+            player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
             var (_, stageCeiling) = CoreDensityScale.GetStageRange(ch.Stage);
 
             // Focus requires positive Madra and compresses up to the current stage's density breakpoint.
-            if (ch.MadraCurrent > 0.05f && ch.CoreDensity < stageCeiling)
+            if (core.MadraCurrent > 0.05f && core.CoreDensity < stageCeiling)
             {
-                var madraSpent = MathF.Min(ch.MadraCurrent, FocusMadraCostPerSecond * dt);
+                var madraSpent = MathF.Min(core.MadraCurrent, FocusMadraCostPerSecond * dt);
                 var spendRatio = madraSpent / (FocusMadraCostPerSecond * dt);
-                var pressureBonus = ch.MadraCurrent >= ch.MadraMax ? 1.3f : 1.0f;
-                var focusStrainRate = ch.MadraCurrent >= ch.MadraMax ? 30f : 24f;
+                var pressureBonus = core.MadraCurrent >= core.MadraMax ? 1.3f : 1.0f;
+                var focusStrainRate = core.MadraCurrent >= core.MadraMax ? 30f : 24f;
 
-                ch.MadraCurrent = MathF.Max(0f, ch.MadraCurrent - madraSpent);
-                ch.CoreDensity = MathF.Min(
+                core.MadraCurrent = MathF.Max(0f, core.MadraCurrent - madraSpent);
+                core.CoreDensity = MathF.Min(
                     stageCeiling,
-                    ch.CoreDensity + FocusDensityGainPerSecond * spendRatio * pressureBonus * ch.FocusEfficiencyMultiplier * dt);
+                    core.CoreDensity + FocusDensityGainPerSecond * spendRatio * pressureBonus * core.FocusEfficiencyMultiplier * dt);
                 ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + focusStrainRate * ch.ChannelStrainMultiplier * dt);
                 ch.LastSeenAt = now;
                 player.IsDirtyForPersistence = true;
 
-                if (ch.MadraCurrent <= 0.05f)
+                if (core.MadraCurrent <= 0.05f)
                 {
                     player.ActiveAction = CoreAction.None;
                 }
             }
             else
             {
-                if (ch.MadraCurrent <= 0.05f)
+                if (core.MadraCurrent <= 0.05f)
                 {
                     player.ActiveAction = CoreAction.None;
                 }
@@ -947,7 +1392,8 @@ public sealed class TickEngine
             }
         }
 
-        UpdateSwingFatigueResets(ch);
+        UpdateSwingFatigueResets(core);
+        ch.SyncMirrorsFromActiveCore();
 
         if (ch.ChannelHeat >= 100f)
         {
@@ -957,21 +1403,51 @@ public sealed class TickEngine
         }
     }
 
-    /// <summary>
-    /// Resets overcharge growth fatigue once Madra drops below the character's <see cref="PlayerCharacter.CoreSwingThreshold"/>,
-    /// and resets undercharge growth fatigue once Madra rises above that same threshold.
-    /// </summary>
-    private static void UpdateSwingFatigueResets(PlayerCharacter ch)
+    private static void SyncAttunementReadout(
+        PlayerCharacter ch,
+        IReadOnlyDictionary<string, float> coreMix,
+        string incomingAspect,
+        bool isOpposite)
     {
-        var swingPoint = ch.MadraMax * ch.CoreSwingThreshold;
-        if (ch.MadraCurrent < swingPoint && ch.OverchargeFatigue > 0f)
+        if (isOpposite)
         {
-            ch.OverchargeFatigue = 0f;
+            ch.AttunementAspect = null;
+            ch.AttunementProgress = 0f;
+            return;
         }
 
-        if (ch.MadraCurrent > swingPoint && ch.UnderchargeFatigue > 0f)
+        var incomingWeight = CoreAspectMix.GetWeight(coreMix, incomingAspect);
+        if (incomingWeight >= 0.001f && incomingWeight < 0.98f)
         {
-            ch.UnderchargeFatigue = 0f;
+            ch.AttunementAspect = AuraAspects.Normalize(incomingAspect);
+            ch.AttunementProgress = MathF.Round(incomingWeight * 100f, 1);
+        }
+        else
+        {
+            ch.AttunementAspect = null;
+            ch.AttunementProgress = 0f;
+        }
+    }
+
+    private static bool CanStageSplitCore(string? stage) =>
+        string.Equals(stage, "Foundation", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(stage, "Copper", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Resets overcharge growth fatigue once Madra drops below the core's <see cref="PlayerCore.CoreSwingThreshold"/>,
+    /// and resets undercharge growth fatigue once Madra rises above that same threshold.
+    /// </summary>
+    private static void UpdateSwingFatigueResets(PlayerCore core)
+    {
+        var swingPoint = core.MadraMax * core.CoreSwingThreshold;
+        if (core.MadraCurrent < swingPoint && core.OverchargeFatigue > 0f)
+        {
+            core.OverchargeFatigue = 0f;
+        }
+
+        if (core.MadraCurrent > swingPoint && core.UnderchargeFatigue > 0f)
+        {
+            core.UnderchargeFatigue = 0f;
         }
     }
 
@@ -983,20 +1459,44 @@ public sealed class TickEngine
 
     private static void SanitizeCharacterStats(PlayerCharacter ch)
     {
-        ch.CoreAspect = AuraAspects.Normalize(ch.CoreAspect);
-        ch.CoreDensity = CoreDensityScale.AlignToStage(ch.Stage, ch.CoreDensity);
-        if (ch.MadraMax < 50f) ch.MadraMax = 100f;
-        if (ch.CoreSwingThreshold <= 0.05f || ch.CoreSwingThreshold >= 0.95f) ch.CoreSwingThreshold = 0.50f;
-        if (ch.OverchargeLimitRatio <= 1.0f) ch.OverchargeLimitRatio = 1.25f;
-        if (ch.UnderchargeLimitRatio <= 0f) ch.UnderchargeLimitRatio = 0.25f;
-        if (ch.MadraRegenRate <= 0f) ch.MadraRegenRate = 1.4f;
-        if (ch.CycleEfficiencyMultiplier <= 0f) ch.CycleEfficiencyMultiplier = 1.0f;
-        if (ch.FocusEfficiencyMultiplier <= 0f) ch.FocusEfficiencyMultiplier = 1.0f;
         if (ch.ChannelStrainMultiplier <= 0f) ch.ChannelStrainMultiplier = 1.0f;
         if (ch.ChannelRecoveryRate <= 0f) ch.ChannelRecoveryRate = 22.0f;
-        if (ch.CoreGrowthMultiplier <= 0f) ch.CoreGrowthMultiplier = 1.0f;
-        ch.OverchargeFatigue = Math.Clamp(ch.OverchargeFatigue, 0f, 1f);
-        ch.UnderchargeFatigue = Math.Clamp(ch.UnderchargeFatigue, 0f, 1f);
+        if (ch.CoreSplitRetentionRatio < 0.25f || ch.CoreSplitRetentionRatio > 0.50f) ch.CoreSplitRetentionRatio = 0.40f;
+        if (ch.CoreSwitchStrainCost < 0f || ch.CoreSwitchStrainCost > 60f) ch.CoreSwitchStrainCost = 14.0f;
+
+        ch.EnsureActiveCore();
+        for (var i = 0; i < ch.Cores.Count; i++)
+        {
+            var core = ch.Cores[i];
+            core.CharacterId = ch.Id;
+            core.CoreIndex = i;
+            if (string.IsNullOrWhiteSpace(core.Name))
+            {
+                core.Name = i == 0 ? "Primary Core" : i == 1 ? "Twin Core" : $"Core {i + 1}";
+            }
+
+            var parsedMix = CoreAspectMix.Parse(core.AspectCompositionJson, ch.CoreAspect);
+            core.AspectCompositionJson = CoreAspectMix.Serialize(parsedMix);
+            core.ActiveCyclingTechnique = CyclingTechniques.Normalize(core.ActiveCyclingTechnique);
+            if (!string.IsNullOrWhiteSpace(core.TargetPurifyAspect) && !AuraAspects.IsValid(core.TargetPurifyAspect))
+            {
+                core.TargetPurifyAspect = null;
+            }
+
+            core.CoreDensity = CoreDensityScale.AlignToStage(ch.Stage, core.CoreDensity);
+            if (core.MadraMax < 20f) core.MadraMax = 100f;
+            if (core.CoreSwingThreshold <= 0.05f || core.CoreSwingThreshold >= 0.95f) core.CoreSwingThreshold = 0.50f;
+            if (core.OverchargeLimitRatio <= 1.0f) core.OverchargeLimitRatio = 1.25f;
+            if (core.UnderchargeLimitRatio <= 0f) core.UnderchargeLimitRatio = 0.25f;
+            if (core.MadraRegenRate <= 0f) core.MadraRegenRate = 1.4f;
+            if (core.CycleEfficiencyMultiplier <= 0f) core.CycleEfficiencyMultiplier = 1.0f;
+            if (core.FocusEfficiencyMultiplier <= 0f) core.FocusEfficiencyMultiplier = 1.0f;
+            if (core.CoreGrowthMultiplier <= 0f) core.CoreGrowthMultiplier = 1.0f;
+            core.OverchargeFatigue = Math.Clamp(core.OverchargeFatigue, 0f, 1f);
+            core.UnderchargeFatigue = Math.Clamp(core.UnderchargeFatigue, 0f, 1f);
+        }
+
+        ch.SyncMirrorsFromActiveCore();
     }
 
     private void StepActiveEffects(float dt)
@@ -1044,47 +1544,92 @@ public sealed class TickEngine
         }
 
         var ch = viewer.Character;
-        var trait = AuraAspects.GetTrait(ch.CoreAspect);
-        var negativeFloor = -ch.MadraMax * ch.UnderchargeLimitRatio;
+        var activeCore = ch.EnsureActiveCore();
+        var activeMix = CoreAspectMix.Parse(activeCore.AspectCompositionJson);
+        var dominantAspect = CoreAspectMix.GetDominantAspect(activeMix);
+        var aspectSummary = CoreAspectMix.FormatSummary(activeMix);
+        var trait = AuraAspects.GetTrait(dominantAspect);
+        var negativeFloor = -activeCore.MadraMax * activeCore.UnderchargeLimitRatio;
         var (_, stageCeiling) = CoreDensityScale.GetStageRange(ch.Stage);
-        var stageProgressPct = CoreDensityScale.GetStageProgressPercent(ch.Stage, ch.CoreDensity);
+        var stageProgressPct = CoreDensityScale.GetStageProgressPercent(ch.Stage, activeCore.CoreDensity);
+
         var canBreakthrough =
             string.Equals(ch.Stage, "Foundation", StringComparison.OrdinalIgnoreCase) &&
-            ch.CoreDensity >= CoreDensityScale.CopperBreakpoint;
+            activeCore.CoreDensity >= CoreDensityScale.CopperBreakpoint;
         var canFocus =
             viewer.BurnSecondsRemaining <= 0f &&
-            ch.MadraCurrent > 0.05f &&
-            ch.CoreDensity < stageCeiling;
+            activeCore.MadraCurrent > 0.05f &&
+            activeCore.CoreDensity < stageCeiling;
         var canCastStriker =
             viewer.BurnSecondsRemaining <= 0f &&
             viewer.StrikerCooldownRemaining <= 0f &&
-            ch.MadraCurrent - StrikerMadraCost >= negativeFloor;
+            activeCore.MadraCurrent - StrikerMadraCost >= negativeFloor;
+        var canSplitCore =
+            viewer.BurnSecondsRemaining <= 0f &&
+            CanStageSplitCore(ch.Stage) &&
+            ch.Cores.Count < MaxCoresPerCharacter &&
+            activeCore.MadraMax >= MinMadraMaxToSplit;
+
+        var coreSummaries = ch.Cores
+            .OrderBy(c => c.CoreIndex)
+            .Select(c =>
+            {
+                var mix = CoreAspectMix.Parse(c.AspectCompositionJson);
+                return new PlayerCoreSummarySnapshot(
+                    CoreId: c.Id,
+                    CoreIndex: c.CoreIndex,
+                    Name: c.Name,
+                    DominantAspect: CoreAspectMix.GetDominantAspect(mix),
+                    AspectSummary: CoreAspectMix.FormatSummary(mix),
+                    MadraCurrent: MathF.Round(c.MadraCurrent, 1),
+                    MadraMax: MathF.Round(c.MadraMax, 1),
+                    CoreDensity: MathF.Round(c.CoreDensity, 1),
+                    CoreDensityStagePercent: MathF.Round(CoreDensityScale.GetStageProgressPercent(ch.Stage, c.CoreDensity), 1),
+                    MadraRegenRate: MathF.Round(c.MadraRegenRate, 2),
+                    ActiveCyclingTechnique: c.ActiveCyclingTechnique,
+                    IsActive: c.Id == activeCore.Id);
+            })
+            .ToArray();
 
         var selfCore = new PlayerCoreSnapshot(
-            CoreAspect: ch.CoreAspect,
+            CoreAspect: dominantAspect,
+            AspectSummary: aspectSummary,
+            AspectPotency: MathF.Round(CoreAspectMix.GetAspectPotency(activeMix) * 100f, 0),
             AttunementAspect: ch.AttunementAspect,
             AttunementProgress: MathF.Round(ch.AttunementProgress, 1),
-            MadraCurrent: MathF.Round(ch.MadraCurrent, 1),
-            MadraMax: MathF.Round(ch.MadraMax, 1),
-            OverfillMax: MathF.Round(ch.MadraMax * ch.OverchargeLimitRatio, 1),
+            MadraCurrent: MathF.Round(activeCore.MadraCurrent, 1),
+            MadraMax: MathF.Round(activeCore.MadraMax, 1),
+            OverfillMax: MathF.Round(activeCore.MadraMax * activeCore.OverchargeLimitRatio, 1),
             NegativeMadraFloor: MathF.Round(negativeFloor, 1),
-            CoreSwingThreshold: MathF.Round(ch.CoreSwingThreshold, 2),
-            OverchargeGrowthEfficiency: MathF.Round(GetFatigueEfficiency(ch.OverchargeFatigue) * 100f, 0),
-            UnderchargeGrowthEfficiency: MathF.Round(GetFatigueEfficiency(ch.UnderchargeFatigue) * 100f, 0),
-            CoreDensity: MathF.Round(ch.CoreDensity, 1),
+            CoreSwingThreshold: MathF.Round(activeCore.CoreSwingThreshold, 2),
+            OverchargeGrowthEfficiency: MathF.Round(GetFatigueEfficiency(activeCore.OverchargeFatigue) * 100f, 0),
+            UnderchargeGrowthEfficiency: MathF.Round(GetFatigueEfficiency(activeCore.UnderchargeFatigue) * 100f, 0),
+            CoreDensity: MathF.Round(activeCore.CoreDensity, 1),
             CoreDensityStagePercent: MathF.Round(stageProgressPct, 1),
-            CoreDensityTier: MathF.Round(CoreDensityScale.ToDensityRating(ch.CoreDensity), 2),
+            CoreDensityTier: MathF.Round(CoreDensityScale.ToDensityRating(activeCore.CoreDensity), 2),
+            MadraRegenRate: MathF.Round(activeCore.MadraRegenRate, 2),
             ChannelStrain: MathF.Round(ch.ChannelHeat, 1),
             IsBurned: viewer.BurnSecondsRemaining > 0f,
             CanFocus: canFocus,
             CanBreakthrough: canBreakthrough,
             CanCastStriker: canCastStriker,
+            CanSplitCore: canSplitCore,
+            CoreSplitRetentionRatio: MathF.Round(ch.CoreSplitRetentionRatio, 2),
+            CoreSwitchStrainCost: MathF.Round(ch.CoreSwitchStrainCost, 1),
             StrikerLabel: trait.StrikerLabel,
             ActiveAction: viewer.ActiveAction.ToString(),
+            ActiveCyclingTechnique: activeCore.ActiveCyclingTechnique,
+            TargetPurifyAspect: activeCore.TargetPurifyAspect,
+            TargetAspectRatioJson: activeCore.TargetAspectRatioJson,
+            TargetAspectRatioSummary: activeCore.GetTargetRatioSummary(),
             AuraResonanceStatus: viewer.AuraResonanceStatus,
             PerceivedAmbientAspect: viewer.LastAmbientAmount > VitalAuraField.MinUsableAmount ? viewer.LastAmbientAspect : null,
+            PerceivedAmbientSecondaryAspect: viewer.LastAmbientAmount > VitalAuraField.MinUsableAmount ? viewer.LastAmbientSecondaryAspect : null,
             PerceivedAmbientDensity: MathF.Round(viewer.LastAmbientDensity, 2),
-            PerceivedAmbientAmount: MathF.Round(viewer.LastAmbientAmount, 1));
+            PerceivedAmbientAmount: MathF.Round(viewer.LastAmbientAmount, 1),
+            ActiveCoreId: activeCore.Id,
+            ActiveCoreName: activeCore.Name,
+            Cores: coreSummaries);
 
         IReadOnlyList<VitalAuraCell>? auraCells = ruleSet.CanPerceiveVitalAura
             ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius)
@@ -1149,8 +1694,10 @@ public sealed class TickEngine
         public CoreAction ActiveAction { get; set; } = CoreAction.None;
         public float BurnSecondsRemaining { get; set; }
         public float StrikerCooldownRemaining { get; set; }
+        public float CoreSwitchStressWindow { get; set; }
         public string AuraResonanceStatus { get; set; } = "Neutral";
         public string LastAmbientAspect { get; set; } = AuraAspects.Pure;
+        public string? LastAmbientSecondaryAspect { get; set; }
         public float LastAmbientDensity { get; set; }
         public float LastAmbientAmount { get; set; }
         public float FacingX { get; set; }

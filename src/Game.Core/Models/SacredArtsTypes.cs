@@ -63,8 +63,19 @@ public static class AuraAspects
         Pure, Fire, Earth, Wind, Water, Force, Life, Sword
     ];
 
+    /// <summary>
+    /// Aspects that exist naturally as ambient Vital Aura in the world (Pure Madra only comes from internal core regeneration).
+    /// </summary>
+    public static readonly IReadOnlyList<string> WorldAuraAspects =
+    [
+        Fire, Earth, Wind, Water, Force, Life, Sword
+    ];
+
     public static bool IsValid(string? aspect) =>
         !string.IsNullOrWhiteSpace(aspect) && TraitMap.ContainsKey(aspect.Trim());
+
+    public static bool IsValidWorldAura(string? aspect) =>
+        IsValid(aspect) && !string.Equals(aspect!.Trim(), Pure, StringComparison.OrdinalIgnoreCase);
 
     public static string Normalize(string? aspect) =>
         !string.IsNullOrWhiteSpace(aspect) && TraitMap.TryGetValue(aspect.Trim(), out var trait)

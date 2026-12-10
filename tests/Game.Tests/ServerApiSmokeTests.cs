@@ -300,21 +300,21 @@ public sealed class ServerApiSmokeTests : IClassFixture<ServerApiSmokeTests.Game
             Assert.Equal(2.0f, spawned.Density);
         }
 
-        // 2. Invalid aspect returns 400 BadRequest.
-        using (var badReq = new HttpRequestMessage(HttpMethod.Post, "/api/admin/aura/spawn"))
+        // 2. Pure and unknown aspects return 400 BadRequest (Pure does not exist as Vital Aura in the world).
+        using (var pureReq = new HttpRequestMessage(HttpMethod.Post, "/api/admin/aura/spawn"))
         {
-            badReq.Headers.Add("X-Account-Id", testAdmin!.Id.ToString());
-            badReq.Content = JsonContent.Create(new SpawnAuraFieldRequest(
+            pureReq.Headers.Add("X-Account-Id", testAdmin!.Id.ToString());
+            pureReq.Content = JsonContent.Create(new SpawnAuraFieldRequest(
                 ZoneId: "StartingValley_Center",
-                Aspect: "NotAnAspect",
+                Aspect: "Pure",
                 X: 0f,
                 Y: 0f,
                 Radius: 8f,
                 AmountPerCell: 200f,
                 Density: 1.5f));
 
-            var badRes = await _client.SendAsync(badReq);
-            Assert.Equal(HttpStatusCode.BadRequest, badRes.StatusCode);
+            var pureRes = await _client.SendAsync(pureReq);
+            Assert.Equal(HttpStatusCode.BadRequest, pureRes.StatusCode);
         }
 
         // 3. Regular non-admin account gets 403 Forbidden.
@@ -323,7 +323,7 @@ public sealed class ServerApiSmokeTests : IClassFixture<ServerApiSmokeTests.Game
             forbiddenReq.Headers.Add("X-Account-Id", regularPlayer!.Id.ToString());
             forbiddenReq.Content = JsonContent.Create(new SpawnAuraFieldRequest(
                 ZoneId: "StartingValley_Center",
-                Aspect: "Pure",
+                Aspect: "Fire",
                 X: 0f,
                 Y: 0f,
                 Radius: 8f,

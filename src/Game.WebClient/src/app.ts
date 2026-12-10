@@ -9,6 +9,7 @@ import {
 import {
     AccountDto,
     BreakthroughResult,
+    CoreOperationResult,
     EnterWorldResult,
     PlayerCharacterDto,
     ServerStatusSnapshot,
@@ -126,6 +127,57 @@ function castStriker(): void {
     });
 }
 
+function selectCore(coreId: string): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+
+    void hubConnection.invoke<CoreOperationResult>("SelectCore", coreId).catch(() => {
+        // Ignore transient send errors.
+    });
+}
+
+function setCyclingTechnique(techniqueId: string, targetPurifyAspect: string | null): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+
+    void hubConnection
+        .invoke<CoreOperationResult>("SetCyclingTechnique", techniqueId, targetPurifyAspect)
+        .catch(() => {
+            // Ignore transient send errors.
+        });
+}
+
+function splitCore(): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+
+    void hubConnection
+        .invoke<CoreOperationResult>("SplitCore")
+        .then((result) => {
+            if (result.success && result.character) {
+                state.activeCharacter = result.character;
+            }
+        })
+        .catch(() => {
+            // Ignore transient send errors.
+        });
+}
+
+async function setCoreTargetRatio(targetMix: Record<string, number> | null): Promise<CoreOperationResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", character: null };
+    }
+
+    try {
+        return await hubConnection.invoke<CoreOperationResult>("SetCoreTargetRatio", targetMix);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, character: null };
+    }
+}
+
 const worldCanvas = new WorldCanvasRenderer(
     byId<HTMLCanvasElement>("world-canvas"),
     {
@@ -134,6 +186,8 @@ const worldCanvas = new WorldCanvasRenderer(
         copperSightBadge: byId<HTMLElement>("hud-copper-sight-badge"),
         zoneLabel: byId<HTMLElement>("hud-zone-label"),
         stagePips: byId<HTMLElement>("hud-stage-pips"),
+        coreSwitcher: byId<HTMLElement>("hud-core-switcher"),
+        splitCoreButton: byId<HTMLButtonElement>("btn-split-core"),
         madraText: byId<HTMLElement>("hud-madra-text"),
         madraFill: byId<HTMLElement>("hud-madra-fill"),
         madraSwingMark: byId<HTMLElement>("hud-madra-swing-mark"),
@@ -146,6 +200,20 @@ const worldCanvas = new WorldCanvasRenderer(
         attunementLabel: byId<HTMLElement>("hud-attunement-label"),
         attunementText: byId<HTMLElement>("hud-attunement-text"),
         attunementFill: byId<HTMLElement>("hud-attunement-fill"),
+        cyclingSelect: byId<HTMLSelectElement>("hud-cycling-select"),
+        purifyAspectSelect: byId<HTMLSelectElement>("hud-purify-aspect-select"),
+        cyclingDesc: byId<HTMLElement>("hud-cycling-desc"),
+        goalText: byId<HTMLElement>("hud-goal-text"),
+        toggleGoalButton: byId<HTMLButtonElement>("btn-toggle-goal"),
+        goalEditor: byId<HTMLElement>("hud-goal-editor"),
+        goalPrimarySelect: byId<HTMLSelectElement>("goal-primary-select"),
+        goalSecondarySelect: byId<HTMLSelectElement>("goal-secondary-select"),
+        goalRatioSliderRow: byId<HTMLElement>("goal-ratio-slider-row"),
+        goalRatioSlider: byId<HTMLInputElement>("goal-ratio-slider"),
+        goalRatioPreview: byId<HTMLElement>("goal-ratio-preview"),
+        saveGoalButton: byId<HTMLButtonElement>("btn-save-goal"),
+        clearGoalButton: byId<HTMLButtonElement>("btn-clear-goal"),
+        goalErrorText: byId<HTMLElement>("goal-error-text"),
         resonanceText: byId<HTMLElement>("hud-resonance-text"),
         swingText: byId<HTMLElement>("hud-swing-text"),
         coordsLabel: byId<HTMLElement>("hud-coords-label"),
@@ -162,7 +230,11 @@ const worldCanvas = new WorldCanvasRenderer(
     sendMovementInput,
     sendCoreAction,
     triggerBreakthrough,
-    castStriker
+    castStriker,
+    selectCore,
+    setCyclingTechnique,
+    splitCore,
+    setCoreTargetRatio
 );
 const worldLeaveButton = byId<HTMLButtonElement>("world-leave-btn");
 const hudTickRateBadge = byId<HTMLSpanElement>("hud-tick-rate-badge");

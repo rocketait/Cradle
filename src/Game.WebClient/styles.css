@@ -1292,3 +1292,130 @@ button:disabled {
         width: 100%;
     }
 }
+
+/* Multi-Core Switcher, Split Core Button, & Cycling Technique Selector */
+.core-switcher-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    margin-bottom: 0.2rem;
+}
+
+.core-switcher {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.core-pill {
+    padding: 0.22rem 0.52rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+}
+
+.core-pill.active {
+    background: rgba(56, 189, 248, 0.22);
+    border-color: var(--accent);
+    color: var(--text);
+}
+
+.btn-split-core {
+    padding: 0.22rem 0.55rem;
+    border-radius: 999px;
+    border: 1px solid rgba(168, 85, 247, 0.65);
+    background: rgba(168, 85, 247, 0.18);
+    color: #d8b4fe;
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.btn-split-core:hover:not(:disabled) {
+    background: rgba(168, 85, 247, 0.32);
+}
+
+.hud-cycling-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.15rem;
+}
+
+.hud-cycling-select {
+    flex: 1 1 170px;
+    padding: 0.3rem 0.45rem;
+    font-size: 0.76rem;
+    background: rgba(15, 20, 25, 0.92);
+}
+
+.hud-purify-select {
+    flex: 0 0 auto;
+    padding: 0.3rem 0.45rem;
+    font-size: 0.76rem;
+    background: rgba(15, 20, 25, 0.92);
+}
+
+/* Compact Core Path Goal Editor in HUD */
+.hud-goal-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+}
+
+.btn-goal-toggle,
+.btn-goal-save {
+    padding: 0.18rem 0.5rem;
+    border-radius: 6px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+}
+
+.btn-goal-save {
+    border-color: rgba(56, 189, 248, 0.6);
+    background: rgba(56, 189, 248, 0.2);
+}
+
+.hud-goal-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: rgba(11, 17, 23, 0.92);
+}
+
+.hud-goal-inputs,
+.hud-goal-slider-row,
+.hud-goal-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.hud-goal-inputs select {
+    flex: 1 1 0;
+}
+
+.hud-goal-slider-row input[type="range"] {
+    flex: 1 1 auto;
+    accent-color: var(--accent);
+}
+
+.hud-goal-error {
+    font-size: 0.7rem;
+    color: var(--danger);
+}

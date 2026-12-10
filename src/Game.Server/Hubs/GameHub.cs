@@ -124,6 +124,95 @@ public sealed class GameHub : Hub
     }
 
     /// <summary>
+    /// Switches which split core is currently active (incurs adjustable rapid-switch strain if swapped rapidly).
+    /// </summary>
+    public async Task<CoreOperationResult> SelectCore(Guid coreId)
+    {
+        var success = _tickEngine.TrySelectCore(Context.ConnectionId, coreId, out var message);
+        if (success)
+        {
+            var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+            if (snap is not null)
+            {
+                await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+            }
+        }
+
+        return new CoreOperationResult(success, message);
+    }
+
+    /// <summary>
+    /// Changes the active core's cycling technique (and optional target aspect for Refining Filter).
+    /// </summary>
+    public async Task<CoreOperationResult> SetCyclingTechnique(string techniqueId, string? targetPurifyAspect = null)
+    {
+        var success = _tickEngine.TrySetCyclingTechnique(
+            Context.ConnectionId,
+            techniqueId,
+            targetPurifyAspect,
+            out var message);
+        if (success)
+        {
+            var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+            if (snap is not null)
+            {
+                await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+            }
+        }
+
+        return new CoreOperationResult(success, message);
+    }
+
+    /// <summary>
+    /// Sets or clears the active core's desired target aspect ratio (makes cycling faster toward the goal
+    /// and harder to drift away from it).
+    /// </summary>
+    public async Task<CoreOperationResult> SetCoreTargetRatio(Dictionary<string, float>? targetMix)
+    {
+        var success = _tickEngine.TrySetCoreTargetRatio(Context.ConnectionId, targetMix, out var message);
+        if (success)
+        {
+            var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+            if (snap is not null)
+            {
+                await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+            }
+        }
+
+        return new CoreOperationResult(success, message);
+    }
+
+    /// <summary>
+    /// Splits the active core (Foundation/Copper only, 40%/40% MadraMax with 20% lost, full CoreDensity preserved)
+    /// and immediately flushes the newly created <see cref="PlayerCore"/> row to SQL.
+    /// </summary>
+    public async Task<CoreOperationResult> SplitCore()
+    {
+        if (!_tickEngine.TrySplitActiveCore(Context.ConnectionId, out var updated, out var message) ||
+            updated is null)
+        {
+            return new CoreOperationResult(false, message);
+        }
+
+        _playerRepository.MarkStateUpdated(updated);
+        await _playerRepository.FlushCharacterAsync(updated.Id).ConfigureAwait(false);
+
+        var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+        if (snap is not null)
+        {
+            await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+        }
+
+        _logger.LogInformation(
+            "Character {CharacterName} ({CharacterId}) split core; now owns {CoreCount} cores.",
+            updated.Name,
+            updated.Id,
+            updated.Cores.Count);
+
+        return new CoreOperationResult(true, message, updated);
+    }
+
+    /// <summary>
     /// Advances a Foundation character with 100% CoreDensity to Copper stage, unlocking Copper Sight.
     /// </summary>
     public async Task<BreakthroughResult> TriggerBreakthrough()

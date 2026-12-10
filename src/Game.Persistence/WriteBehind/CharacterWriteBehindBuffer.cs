@@ -109,6 +109,8 @@ public sealed class CharacterWriteBehindBuffer
 
             var nextVersion = currentVersion + 1;
             var cachedCopy = updated.Clone();
+            cachedCopy.EnsureActiveCore();
+            cachedCopy.SyncMirrorsFromActiveCore();
             cachedCopy.Version = nextVersion;
 
             _cache[cachedCopy.Id] = cachedCopy;
@@ -138,6 +140,10 @@ public sealed class CharacterWriteBehindBuffer
                 CoreGrowthMultiplier: cachedCopy.CoreGrowthMultiplier,
                 OverchargeFatigue: cachedCopy.OverchargeFatigue,
                 UnderchargeFatigue: cachedCopy.UnderchargeFatigue,
+                ActiveCoreId: cachedCopy.ActiveCoreId,
+                CoreSplitRetentionRatio: cachedCopy.CoreSplitRetentionRatio,
+                CoreSwitchStrainCost: cachedCopy.CoreSwitchStrainCost,
+                Cores: cachedCopy.Cores.Select(c => c.Clone()).ToArray(),
                 LastSeenAt: cachedCopy.LastSeenAt,
                 NextVersion: nextVersion);
 
@@ -229,6 +235,7 @@ public sealed class CharacterWriteBehindBuffer
 
             await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
             var entities = await db.Characters
+                .Include(c => c.Cores)
                 .Where(c => targetIds.Contains(c.Id))
                 .ToDictionaryAsync(c => c.Id, ct)
                 .ConfigureAwait(false);
@@ -270,8 +277,44 @@ public sealed class CharacterWriteBehindBuffer
                 entity.CoreGrowthMultiplier = snapshot.CoreGrowthMultiplier;
                 entity.OverchargeFatigue = snapshot.OverchargeFatigue;
                 entity.UnderchargeFatigue = snapshot.UnderchargeFatigue;
+                entity.ActiveCoreId = snapshot.ActiveCoreId;
+                entity.CoreSplitRetentionRatio = snapshot.CoreSplitRetentionRatio;
+                entity.CoreSwitchStrainCost = snapshot.CoreSwitchStrainCost;
                 entity.LastSeenAt = snapshot.LastSeenAt;
                 entity.Version = snapshot.NextVersion;
+
+                // Upsert each PlayerCore row (updating existing cores and inserting newly split cores).
+                var existingCoresById = entity.Cores.ToDictionary(c => c.Id);
+                foreach (var coreSnap in snapshot.Cores)
+                {
+                    if (existingCoresById.TryGetValue(coreSnap.Id, out var existingCore))
+                    {
+                        existingCore.CoreIndex = coreSnap.CoreIndex;
+                        existingCore.Name = coreSnap.Name;
+                        existingCore.AspectCompositionJson = coreSnap.AspectCompositionJson;
+                        existingCore.ActiveCyclingTechnique = coreSnap.ActiveCyclingTechnique;
+                        existingCore.TargetPurifyAspect = coreSnap.TargetPurifyAspect;
+                        existingCore.TargetAspectRatioJson = coreSnap.TargetAspectRatioJson;
+                        existingCore.MadraCurrent = coreSnap.MadraCurrent;
+                        existingCore.MadraMax = coreSnap.MadraMax;
+                        existingCore.CoreDensity = coreSnap.CoreDensity;
+                        existingCore.CoreSwingThreshold = coreSnap.CoreSwingThreshold;
+                        existingCore.OverchargeLimitRatio = coreSnap.OverchargeLimitRatio;
+                        existingCore.UnderchargeLimitRatio = coreSnap.UnderchargeLimitRatio;
+                        existingCore.MadraRegenRate = coreSnap.MadraRegenRate;
+                        existingCore.CycleEfficiencyMultiplier = coreSnap.CycleEfficiencyMultiplier;
+                        existingCore.FocusEfficiencyMultiplier = coreSnap.FocusEfficiencyMultiplier;
+                        existingCore.CoreGrowthMultiplier = coreSnap.CoreGrowthMultiplier;
+                        existingCore.OverchargeFatigue = coreSnap.OverchargeFatigue;
+                        existingCore.UnderchargeFatigue = coreSnap.UnderchargeFatigue;
+                    }
+                    else
+                    {
+                        var addedCore = coreSnap.Clone();
+                        addedCore.CharacterId = entity.Id;
+                        db.PlayerCores.Add(addedCore);
+                    }
+                }
 
                 flushedSnapshots.Add(snapshot);
             }

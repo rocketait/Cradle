@@ -23,6 +23,7 @@ public sealed class FoundationRuleSet : IStageRuleSet
             : rawSnapshot.SelfCore with
             {
                 PerceivedAmbientAspect = null,
+                PerceivedAmbientSecondaryAspect = null,
                 PerceivedAmbientDensity = null,
                 PerceivedAmbientAmount = null
             };

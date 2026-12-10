@@ -35,10 +35,29 @@ public sealed record StrikerEffectSnapshot(
     float Progress);
 
 /// <summary>
+/// Compact per-core summary included in <see cref="PlayerCoreSnapshot"/> so players can view and switch split cores.
+/// </summary>
+public sealed record PlayerCoreSummarySnapshot(
+    Guid CoreId,
+    int CoreIndex,
+    string Name,
+    string DominantAspect,
+    string AspectSummary,
+    float MadraCurrent,
+    float MadraMax,
+    float CoreDensity,
+    float CoreDensityStagePercent,
+    float MadraRegenRate,
+    string ActiveCyclingTechnique,
+    bool IsActive);
+
+/// <summary>
 /// Private internal Sacred Arts core telemetry sent only to the owning player.
 /// </summary>
 public sealed record PlayerCoreSnapshot(
     string CoreAspect,
+    string AspectSummary,
+    float AspectPotency,
     string? AttunementAspect,
     float AttunementProgress,
     float MadraCurrent,
@@ -51,17 +70,29 @@ public sealed record PlayerCoreSnapshot(
     float CoreDensity,
     float CoreDensityStagePercent,
     float CoreDensityTier,
+    float MadraRegenRate,
     float ChannelStrain,
     bool IsBurned,
     bool CanFocus,
     bool CanBreakthrough,
     bool CanCastStriker,
+    bool CanSplitCore,
+    float CoreSplitRetentionRatio,
+    float CoreSwitchStrainCost,
     string StrikerLabel,
     string ActiveAction,
+    string ActiveCyclingTechnique,
+    string? TargetPurifyAspect,
+    string? TargetAspectRatioJson,
+    string? TargetAspectRatioSummary,
     string AuraResonanceStatus,
     string? PerceivedAmbientAspect,
+    string? PerceivedAmbientSecondaryAspect,
     float? PerceivedAmbientDensity,
-    float? PerceivedAmbientAmount);
+    float? PerceivedAmbientAmount,
+    Guid ActiveCoreId,
+    string ActiveCoreName,
+    IReadOnlyList<PlayerCoreSummarySnapshot> Cores);
 
 /// <summary>
 /// Stage-filtered world snapshot scoped to a specific player's zone and spatial chunk neighborhood.

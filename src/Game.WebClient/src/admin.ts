@@ -81,6 +81,7 @@ const adminSettingsMessage = byId<HTMLParagraphElement>("admin-settings-message"
 // Vital Aura Field Spawner elements
 const adminAuraSpawnForm = byId<HTMLFormElement>("admin-aura-spawn-form");
 const auraAspectSelect = byId<HTMLSelectElement>("aura-aspect-select");
+const auraSecondaryAspectSelect = byId<HTMLSelectElement>("aura-secondary-aspect-select");
 const auraXInput = byId<HTMLInputElement>("aura-x-input");
 const auraYInput = byId<HTMLInputElement>("aura-y-input");
 const auraRadiusInput = byId<HTMLInputElement>("aura-radius-input");
@@ -707,6 +708,7 @@ adminAuraSpawnForm.addEventListener("submit", async (event) => {
     }
 
     const aspect = auraAspectSelect.value;
+    const secondaryAspect = auraSecondaryAspectSelect.value || null;
     const x = Number.parseFloat(auraXInput.value);
     const y = Number.parseFloat(auraYInput.value);
     const radius = Number.parseFloat(auraRadiusInput.value);
@@ -723,15 +725,17 @@ adminAuraSpawnForm.addEventListener("submit", async (event) => {
         const res = await adminSpawnAuraField(state.adminAccount.id, {
             zoneId,
             aspect,
+            secondaryAspect,
             x,
             y,
             radius,
             amountPerCell,
             density
         });
+        const aspectLabel = res.secondaryAspect ? `${res.aspect} + ${res.secondaryAspect}` : res.aspect;
         setFeedback(
             adminAuraMessage,
-            `Spawned ${res.aspect} Aura field (${res.cellsInfused} cells, Density ${res.density}x, Amt ${res.amountPerCell}/cell) at (${res.x}, ${res.y}) in ${res.zoneId}.`
+            `Spawned ${aspectLabel} Aura field (${res.cellsInfused} cells, Density ${res.density}x, Amt ${res.amountPerCell}/cell) at (${res.x}, ${res.y}) in ${res.zoneId}.`
         );
     } catch (error) {
         setFeedback(adminAuraMessage, (error as Error).message, true);
