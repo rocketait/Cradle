@@ -31,8 +31,10 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<GameLoop>());
 
 var app = builder.Build();
 
-// Auto-apply pending EF Core migrations on startup (or EnsureCreated for non-relational test providers),
-// and ensure at least one admin account ("TestAdmin") exists for initial testing.
+// Auto-apply pending EF Core migrations on startup when enabled (set Database:AutoMigrateOnStartup=false
+// in production when deploying schema via Game.Database.dacpac / SqlPackage), and ensure an admin exists.
+var autoMigrateOnStartup = app.Configuration.GetValue("Database:AutoMigrateOnStartup", true);
+
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<GameDbContext>>();
@@ -40,7 +42,10 @@ await using (var scope = app.Services.CreateAsyncScope())
 
     if (db.Database.IsRelational())
     {
-        await db.Database.MigrateAsync();
+        if (autoMigrateOnStartup)
+        {
+            await db.Database.MigrateAsync();
+        }
     }
     else
     {

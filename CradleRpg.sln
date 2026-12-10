@@ -12,6 +12,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.WebClient", "src\Game.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Tests", "tests\Game.Tests\Game.Tests.csproj", "{11A4E8F1-5B21-4E93-9A40-100000000005}"
 EndProject
+Project("{42EA0DBD-9CF1-443E-919E-BE9C484E4577}") = "Game.Database", "src\Game.Database\Game.Database.sqlproj", "{11A4E8F1-5B21-4E93-9A40-100000000006}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -38,6 +40,12 @@ Global
 		{11A4E8F1-5B21-4E93-9A40-100000000005}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{11A4E8F1-5B21-4E93-9A40-100000000005}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{11A4E8F1-5B21-4E93-9A40-100000000005}.Release|Any CPU.Build.0 = Release|Any CPU
+		{11A4E8F1-5B21-4E93-9A40-100000000006}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{11A4E8F1-5B21-4E93-9A40-100000000006}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{11A4E8F1-5B21-4E93-9A40-100000000006}.Debug|Any CPU.Deploy.0 = Debug|Any CPU
+		{11A4E8F1-5B21-4E93-9A40-100000000006}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{11A4E8F1-5B21-4E93-9A40-100000000006}.Release|Any CPU.Build.0 = Release|Any CPU
+		{11A4E8F1-5B21-4E93-9A40-100000000006}.Release|Any CPU.Deploy.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
