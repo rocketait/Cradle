@@ -1,0 +1,35 @@
+// Client-side DTOs matching Game.Core / Game.Server JSON contracts (camelCase).
+
+export interface AccountDto {
+    id: string;
+    displayName: string;
+    highestStageReached: string;
+    createdAt: string;
+}
+
+export interface PlayerCharacterDto {
+    id: string;
+    accountId: string;
+    name: string;
+    stage: string;
+    zoneId: string;
+    x: number;
+    y: number;
+    version: number;
+    createdAt: string;
+    lastSeenAt: string;
+}
+
+export interface ServerStatusSnapshot {
+    currentTick: number;
+    tickRate: number;
+    activePlayerCount: number;
+    serverUptimeSeconds: number;
+    databaseConnected: boolean;
+}
+
+export interface EnterWorldResult {
+    success: boolean;
+    message: string;
+    character: PlayerCharacterDto | null;
+}

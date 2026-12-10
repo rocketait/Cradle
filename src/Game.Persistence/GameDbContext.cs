@@ -1,0 +1,86 @@
+using Game.Core.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace Game.Persistence;
+
+/// <summary>
+/// EF Core database context targeting SQL Server LocalDB (or In-Memory in automated tests).
+/// </summary>
+public sealed class GameDbContext : DbContext
+{
+    public GameDbContext(DbContextOptions<GameDbContext> options)
+        : base(options)
+    {
+    }
+
+    public DbSet<Account> Accounts => Set<Account>();
+
+    public DbSet<PlayerCharacter> Characters => Set<PlayerCharacter>();
+
+    public DbSet<ServerConfig> ServerConfigs => Set<ServerConfig>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<Account>(entity =>
+        {
+            entity.ToTable("Accounts");
+            entity.HasKey(a => a.Id);
+
+            entity.Property(a => a.DisplayName)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.Property(a => a.HighestStageReached)
+                .IsRequired()
+                .HasMaxLength(32);
+
+            entity.Property(a => a.CreatedAt)
+                .IsRequired();
+        });
+
+        modelBuilder.Entity<PlayerCharacter>(entity =>
+        {
+            entity.ToTable("Characters");
+            entity.HasKey(c => c.Id);
+
+            entity.Property(c => c.Name)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.Property(c => c.Stage)
+                .IsRequired()
+                .HasMaxLength(32);
+
+            entity.Property(c => c.ZoneId)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            // Optimistic concurrency token prevents silent overwrites during write-behind flushes.
+            entity.Property(c => c.Version)
+                .IsConcurrencyToken();
+
+            entity.HasIndex(c => c.AccountId);
+
+            entity.HasOne<Account>()
+                .WithMany()
+                .HasForeignKey(c => c.AccountId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+        });
+
+        modelBuilder.Entity<ServerConfig>(entity =>
+        {
+            entity.ToTable("ServerConfigs");
+            entity.HasKey(s => s.Key);
+
+            entity.Property(s => s.Key)
+                .HasMaxLength(100);
+
+            entity.Property(s => s.Value)
+                .IsRequired()
+                .HasMaxLength(1000);
+        });
+    }
+}

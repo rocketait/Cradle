@@ -361,3 +361,9 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+
+# TypeScript build outputs synced from Game.WebClient to Game.Server/wwwroot
+src/Game.Server/wwwroot/js/
+src/Game.Server/wwwroot/index.html
+src/Game.Server/wwwroot/styles.css

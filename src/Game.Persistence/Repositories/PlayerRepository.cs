@@ -1,0 +1,98 @@
+using Game.Core.Models;
+using Game.Core.Repositories;
+using Game.Persistence.WriteBehind;
+using Microsoft.EntityFrameworkCore;
+
+namespace Game.Persistence.Repositories;
+
+/// <summary>
+/// EF Core implementation of <see cref="IPlayerRepository"/> combining synchronous character
+/// creation with memory-first write-behind flushing for in-world state updates.
+/// </summary>
+public sealed class PlayerRepository : IPlayerRepository
+{
+    private readonly IDbContextFactory<GameDbContext> _dbContextFactory;
+    private readonly CharacterWriteBehindBuffer _writeBehindBuffer;
+
+    public PlayerRepository(
+        IDbContextFactory<GameDbContext> dbContextFactory,
+        CharacterWriteBehindBuffer writeBehindBuffer)
+    {
+        _dbContextFactory = dbContextFactory;
+        _writeBehindBuffer = writeBehindBuffer;
+    }
+
+    public async Task<IReadOnlyList<PlayerCharacter>> GetByAccountIdAsync(Guid accountId, CancellationToken ct = default)
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var rows = await db.Characters
+            .AsNoTracking()
+            .Where(c => c.AccountId == accountId)
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows.Select(_writeBehindBuffer.CacheFromDatabase).ToList();
+    }
+
+    public async Task<PlayerCharacter?> GetByIdAsync(Guid characterId, CancellationToken ct = default)
+    {
+        if (_writeBehindBuffer.TryGetCached(characterId, out var cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var entity = await db.Characters
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == characterId, ct)
+            .ConfigureAwait(false);
+
+        return entity is null ? null : _writeBehindBuffer.CacheFromDatabase(entity);
+    }
+
+    public async Task<PlayerCharacter> CreateCharacterAsync(
+        Guid accountId,
+        string name,
+        string startingZoneId = "StartingValley_Center",
+        CancellationToken ct = default)
+    {
+        var trimmedName = name?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmedName))
+        {
+            throw new ArgumentException("Character name is required.", nameof(name));
+        }
+
+        var now = DateTime.UtcNow;
+        var character = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = accountId,
+            Name = trimmedName,
+            Stage = "Foundation",
+            ZoneId = string.IsNullOrWhiteSpace(startingZoneId) ? "StartingValley_Center" : startingZoneId,
+            X = 0f,
+            Y = 0f,
+            Version = 1,
+            CreatedAt = now,
+            LastSeenAt = now
+        };
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        db.Characters.Add(character);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        return _writeBehindBuffer.CacheFromDatabase(character);
+    }
+
+    public void MarkStateUpdated(PlayerCharacter character)
+    {
+        _writeBehindBuffer.EnqueueUpdate(character);
+    }
+
+    public Task FlushCharacterAsync(Guid characterId, CancellationToken ct = default) =>
+        _writeBehindBuffer.FlushCharacterAsync(characterId, ct);
+
+    public Task FlushAllAsync(CancellationToken ct = default) =>
+        _writeBehindBuffer.FlushAllAsync(ct);
+}
