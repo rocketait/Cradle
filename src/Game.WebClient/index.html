@@ -154,6 +154,8 @@
             <div class="hud-overlay hud-identity">
                 <div class="hud-title-row">
                     <strong id="hud-character-name">---</strong>
+                    <span id="hud-core-aspect-badge" class="badge badge-ok">Core: Pure</span>
+                    <span id="hud-copper-sight-badge" class="badge badge-admin hidden">Copper Sight</span>
                     <span id="hud-zone-label" class="hud-zone">StartingValley_Center</span>
                 </div>
                 <div id="hud-stage-pips" class="stage-pips"></div>
@@ -166,13 +168,79 @@
         </div>
 
         <div class="hud-overlay hud-bottom-bar">
+            <div class="core-bars">
+                <div class="core-bar-row">
+                    <div class="core-bar-label">
+                        <span>Core Madra</span>
+                        <strong id="hud-madra-text">50 / 100</strong>
+                    </div>
+                    <div class="bar-track bar-track-madra">
+                        <div id="hud-madra-fill" class="bar-fill bar-fill-madra"></div>
+                        <div class="bar-overfill-mark" title="100% Base Core Capacity (Overfill stretches core max)"></div>
+                    </div>
+                </div>
+
+                <div class="core-bar-row">
+                    <div class="core-bar-label">
+                        <span>Core Density</span>
+                        <strong id="hud-density-text">0%</strong>
+                    </div>
+                    <div class="bar-track">
+                        <div id="hud-density-fill" class="bar-fill bar-fill-density"></div>
+                    </div>
+                </div>
+
+                <div class="core-bar-row">
+                    <div class="core-bar-label">
+                        <span>Channel Heat</span>
+                        <strong id="hud-heat-text">0%</strong>
+                    </div>
+                    <div class="bar-track">
+                        <div id="hud-heat-fill" class="bar-fill bar-fill-heat"></div>
+                    </div>
+                </div>
+
+                <div id="hud-attunement-row" class="core-bar-row hidden">
+                    <div class="core-bar-label">
+                        <span id="hud-attunement-label">Attuning Core</span>
+                        <strong id="hud-attunement-text">0%</strong>
+                    </div>
+                    <div class="bar-track">
+                        <div id="hud-attunement-fill" class="bar-fill bar-fill-attune"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="hud-resonance-text" class="hud-resonance">Resonance: Neutral</div>
+
             <div class="hud-stats">
                 <span>Pos <strong id="hud-coords-label">(0.00, 0.00)</strong></span>
                 <span>Chunk <strong id="hud-chunk-label">(0, 0)</strong></span>
                 <span>Nearby <strong id="hud-nearby-label">1</strong></span>
                 <span id="hud-fps-label" class="hud-fps">-- fps</span>
             </div>
-            <div class="hud-hint">Move with <strong>WASD / Arrows</strong> or the <strong>Touch Joystick</strong></div>
+            <div class="hud-hint">
+                <strong>WASD / Stick</strong> Move &bull; <strong>Space</strong> Cycle &bull; <strong>F</strong> Focus &bull; <strong>E</strong> Strike
+            </div>
+        </div>
+
+        <!-- Sacred Arts Touch & Mouse Action Controls -->
+        <div class="action-pad">
+            <button type="button" id="btn-breakthrough" class="btn-breakthrough hidden">Breakthrough (B)</button>
+            <div class="action-pad-row">
+                <button type="button" id="btn-strike" class="action-btn action-btn-strike">
+                    <span>Strike</span>
+                    <small>E</small>
+                </button>
+                <button type="button" id="btn-cycle" class="action-btn action-btn-cycle">
+                    <span>Cycle</span>
+                    <small>Space</small>
+                </button>
+                <button type="button" id="btn-focus" class="action-btn action-btn-focus">
+                    <span>Focus</span>
+                    <small>F</small>
+                </button>
+            </div>
         </div>
 
         <!-- Mobile / Touch Virtual Analog Joystick -->

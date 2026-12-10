@@ -7,6 +7,7 @@ import {
     adminGetSessions,
     adminGetSettings,
     adminSetAdminStatus,
+    adminUpdateCultivation,
     adminUpdateTickRate,
     getAccountById,
     loginAccount
@@ -358,6 +359,8 @@ async function inspectAccount(accountId: string): Promise<void> {
     }
 }
 
+const AURA_ASPECTS = ["Pure", "Fire", "Earth", "Wind", "Water", "Force", "Life", "Sword"] as const;
+
 function renderInspectedCharacters(): void {
     adminCharactersList.innerHTML = "";
 
@@ -374,21 +377,34 @@ function renderInspectedCharacters(): void {
     }
 
     for (const character of state.inspectedCharacters) {
+        const aspectOptions = AURA_ASPECTS.map(
+            (a) => `<option value="${a}" ${a === character.coreAspect ? "selected" : ""}>${a}</option>`
+        ).join("");
+
         const li = document.createElement("li");
-        li.className = "list-item";
+        li.className = "list-item list-item-column";
         li.innerHTML = `
-            <div class="item-main">
-                <strong>${escapeHtml(character.name)}</strong>
-                <span class="meta">
-                    Stage: ${escapeHtml(character.stage)} &bull;
-                    Zone: ${escapeHtml(character.zoneId)} &bull;
-                    Pos: (${character.x.toFixed(1)}, ${character.y.toFixed(1)}) &bull;
-                    v${character.version} &bull;
-                    Seen: ${escapeHtml(formatTimestamp(character.lastSeenAt))}
-                </span>
-            </div>
-            <div class="item-actions">
+            <div class="char-inspect-top">
+                <div class="item-main">
+                    <strong>${escapeHtml(character.name)}</strong>
+                    <span class="meta">
+                        Stage: ${escapeHtml(character.stage)} &bull;
+                        Core: ${escapeHtml(character.coreAspect)} (${character.madraCurrent.toFixed(0)}/${character.madraMax.toFixed(0)}, ${character.coreDensity.toFixed(0)}% density) &bull;
+                        Zone: ${escapeHtml(character.zoneId)} (${character.x.toFixed(1)}, ${character.y.toFixed(1)})
+                    </span>
+                </div>
                 <button type="button" class="btn-danger-outline" data-action="delete-char">Delete</button>
+            </div>
+            <div class="cultivation-controls">
+                <select class="compact-select" data-field="stage" aria-label="Stage">
+                    <option value="Foundation" ${character.stage === "Foundation" ? "selected" : ""}>Foundation</option>
+                    <option value="Copper" ${character.stage === "Copper" ? "selected" : ""}>Copper (Copper Sight)</option>
+                </select>
+                <select class="compact-select" data-field="aspect" aria-label="Core Aspect">
+                    ${aspectOptions}
+                </select>
+                <button type="button" class="btn-secondary" data-action="fill-density">100% Density</button>
+                <button type="button" class="btn-primary" data-action="apply-cultivation">Apply</button>
             </div>
         `;
 
@@ -396,7 +412,39 @@ function renderInspectedCharacters(): void {
             void handleDeleteCharacter(character);
         });
 
+        li.querySelector<HTMLButtonElement>('[data-action="apply-cultivation"]')?.addEventListener("click", () => {
+            const stage = li.querySelector<HTMLSelectElement>('[data-field="stage"]')?.value;
+            const coreAspect = li.querySelector<HTMLSelectElement>('[data-field="aspect"]')?.value;
+            void handleUpdateCultivation(character, { stage, coreAspect });
+        });
+
+        li.querySelector<HTMLButtonElement>('[data-action="fill-density"]')?.addEventListener("click", () => {
+            void handleUpdateCultivation(character, { coreDensity: 100 });
+        });
+
         adminCharactersList.appendChild(li);
+    }
+}
+
+async function handleUpdateCultivation(
+    character: PlayerCharacterDto,
+    payload: { stage?: string; coreAspect?: string; coreDensity?: number }
+): Promise<void> {
+    if (!state.adminAccount) {
+        return;
+    }
+
+    try {
+        const updated = await adminUpdateCultivation(state.adminAccount.id, character.id, payload);
+        setFeedback(
+            adminCharactersMessage,
+            `Updated ${updated.name}: ${updated.stage} / ${updated.coreAspect} Core (${updated.coreDensity.toFixed(0)}% density).`
+        );
+        if (state.inspectedAccountId) {
+            await inspectAccount(state.inspectedAccountId);
+        }
+    } catch (error) {
+        setFeedback(adminCharactersMessage, (error as Error).message, true);
     }
 }
 

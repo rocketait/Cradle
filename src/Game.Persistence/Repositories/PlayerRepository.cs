@@ -101,6 +101,12 @@ public sealed class PlayerRepository : IPlayerRepository
             ZoneId = string.IsNullOrWhiteSpace(startingZoneId) ? "StartingValley_Center" : startingZoneId,
             X = 0f,
             Y = 0f,
+            CoreAspect = AuraAspects.Pure,
+            MadraCurrent = 50f,
+            MadraMax = 100f,
+            CoreDensity = 0f,
+            ChannelHeat = 0f,
+            ResonanceSeed = Random.Shared.Next(1, int.MaxValue),
             Version = 1,
             CreatedAt = now,
             LastSeenAt = now

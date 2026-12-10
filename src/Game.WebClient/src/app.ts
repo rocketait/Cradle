@@ -8,6 +8,7 @@ import {
 } from "./api.js";
 import {
     AccountDto,
+    BreakthroughResult,
     EnterWorldResult,
     PlayerCharacterDto,
     ServerStatusSnapshot,
@@ -88,20 +89,77 @@ function sendMovementInput(moveX: number, moveY: number): void {
     });
 }
 
+function sendCoreAction(action: "None" | "Cycle" | "Focus"): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+
+    void hubConnection.invoke("SetCoreAction", action).catch(() => {
+        // Ignore transient send errors during reconnect/disconnect.
+    });
+}
+
+function triggerBreakthrough(): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+
+    void hubConnection
+        .invoke<BreakthroughResult>("TriggerBreakthrough")
+        .then((result) => {
+            if (result.success && result.character) {
+                state.activeCharacter = result.character;
+            }
+        })
+        .catch(() => {
+            // Ignore transient send errors.
+        });
+}
+
+function castStriker(): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+
+    void hubConnection.invoke("CastStriker").catch(() => {
+        // Ignore transient send errors.
+    });
+}
+
 const worldCanvas = new WorldCanvasRenderer(
     byId<HTMLCanvasElement>("world-canvas"),
     {
         characterName: byId<HTMLElement>("hud-character-name"),
+        coreAspectBadge: byId<HTMLElement>("hud-core-aspect-badge"),
+        copperSightBadge: byId<HTMLElement>("hud-copper-sight-badge"),
         zoneLabel: byId<HTMLElement>("hud-zone-label"),
         stagePips: byId<HTMLElement>("hud-stage-pips"),
+        madraText: byId<HTMLElement>("hud-madra-text"),
+        madraFill: byId<HTMLElement>("hud-madra-fill"),
+        densityText: byId<HTMLElement>("hud-density-text"),
+        densityFill: byId<HTMLElement>("hud-density-fill"),
+        heatText: byId<HTMLElement>("hud-heat-text"),
+        heatFill: byId<HTMLElement>("hud-heat-fill"),
+        attunementRow: byId<HTMLElement>("hud-attunement-row"),
+        attunementLabel: byId<HTMLElement>("hud-attunement-label"),
+        attunementText: byId<HTMLElement>("hud-attunement-text"),
+        attunementFill: byId<HTMLElement>("hud-attunement-fill"),
+        resonanceText: byId<HTMLElement>("hud-resonance-text"),
         coordsLabel: byId<HTMLElement>("hud-coords-label"),
         chunkLabel: byId<HTMLElement>("hud-chunk-label"),
         nearbyLabel: byId<HTMLElement>("hud-nearby-label"),
         fpsLabel: byId<HTMLElement>("hud-fps-label"),
         joystickBase: byId<HTMLElement>("touch-joystick"),
-        joystickKnob: byId<HTMLElement>("touch-joystick-knob")
+        joystickKnob: byId<HTMLElement>("touch-joystick-knob"),
+        strikeButton: byId<HTMLButtonElement>("btn-strike"),
+        cycleButton: byId<HTMLButtonElement>("btn-cycle"),
+        focusButton: byId<HTMLButtonElement>("btn-focus"),
+        breakthroughButton: byId<HTMLButtonElement>("btn-breakthrough")
     },
-    sendMovementInput
+    sendMovementInput,
+    sendCoreAction,
+    triggerBreakthrough,
+    castStriker
 );
 const worldLeaveButton = byId<HTMLButtonElement>("world-leave-btn");
 const hudTickRateBadge = byId<HTMLSpanElement>("hud-tick-rate-badge");
@@ -281,8 +339,8 @@ function renderCharacterRoster(): void {
                     <span class="char-detail-value">${escapeHtml(formatLastSeen(character.lastSeenAt))}</span>
                 </div>
                 <div>
-                    <span class="char-detail-label">Stage</span>
-                    <span class="char-detail-value">${escapeHtml(character.stage)}</span>
+                    <span class="char-detail-label">Core</span>
+                    <span class="char-detail-value">${escapeHtml(character.coreAspect)} (${Math.round(character.coreDensity)}%)</span>
                 </div>
             </div>
 

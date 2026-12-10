@@ -184,3 +184,19 @@ export async function adminUpdateTickRate(
     });
     return parseJsonOrThrow<ServerSettingsDto>(response);
 }
+
+export async function adminUpdateCultivation(
+    adminAccountId: string,
+    characterId: string,
+    payload: { stage?: string; coreAspect?: string; coreDensity?: number }
+): Promise<PlayerCharacterDto> {
+    const response = await fetch(
+        `/api/admin/characters/${encodeURIComponent(characterId)}/cultivation`,
+        {
+            method: "PUT",
+            headers: adminHeaders(adminAccountId, true),
+            body: JSON.stringify(payload)
+        }
+    );
+    return parseJsonOrThrow<PlayerCharacterDto>(response);
+}

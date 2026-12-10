@@ -1,5 +1,8 @@
 import {
     PlayerCharacterDto,
+    PlayerCoreSnapshot,
+    StrikerEffectSnapshot,
+    VitalAuraCell,
     WorldEntityView,
     WorldStateSnapshot
 } from "./models.js";
@@ -9,38 +12,77 @@ import {
  */
 const PIXELS_PER_UNIT = 48;
 const CHUNK_SIZE_UNITS = 16;
-const INTERPOLATION_SPEED = 18; // smooth 60 fps lerp toward 20 tps authoritative server positions
-const SNAP_DISTANCE_SQ = 64;    // snap immediately if server teleports > 8 units
-const INPUT_SEND_MIN_INTERVAL_MS = 45; // cap analog joystick updates to ~22 Hz
+const INTERPOLATION_SPEED = 18;
+const SNAP_DISTANCE_SQ = 64;
+const INPUT_SEND_MIN_INTERVAL_MS = 45;
 
 const VISIBLE_STAGES = ["Foundation", "Copper", "Iron", "Jade"] as const;
 
+const ASPECT_COLORS: Record<string, string> = {
+    Pure: "56, 189, 248",   // sky / ice cyan
+    Fire: "249, 115, 22",   // ember orange
+    Water: "59, 130, 246",  // deep azure
+    Wind: "45, 212, 191",   // pale teal-mint
+    Earth: "217, 119, 6",   // warm ochre
+    Life: "34, 197, 94",    // bright emerald
+    Sword: "226, 232, 240", // steel silver
+    Force: "168, 85, 247"   // deep violet
+};
+
 export interface WorldHudElements {
     characterName: HTMLElement;
+    coreAspectBadge: HTMLElement;
+    copperSightBadge: HTMLElement;
     zoneLabel: HTMLElement;
     stagePips: HTMLElement;
+    madraText: HTMLElement;
+    madraFill: HTMLElement;
+    densityText: HTMLElement;
+    densityFill: HTMLElement;
+    heatText: HTMLElement;
+    heatFill: HTMLElement;
+    attunementRow: HTMLElement;
+    attunementLabel: HTMLElement;
+    attunementText: HTMLElement;
+    attunementFill: HTMLElement;
+    resonanceText: HTMLElement;
     coordsLabel: HTMLElement;
     chunkLabel: HTMLElement;
     nearbyLabel: HTMLElement;
     fpsLabel: HTMLElement;
     joystickBase: HTMLElement;
     joystickKnob: HTMLElement;
+    strikeButton: HTMLButtonElement;
+    cycleButton: HTMLButtonElement;
+    focusButton: HTMLButtonElement;
+    breakthroughButton: HTMLButtonElement;
 }
 
 export type InputChangeCallback = (moveX: number, moveY: number) => void;
+export type CoreActionCallback = (action: "None" | "Cycle" | "Focus") => void;
+export type BreakthroughCallback = () => void;
+export type StrikerCastCallback = () => void;
 
 /**
- * Authoritative multiplayer HTML5 2D Canvas renderer with client-side linear interpolation,
- * 3x3 spatial chunk visualization, keyboard (WASD/Arrows), and mobile touch joystick controls.
+ * Authoritative multiplayer HTML5 2D Canvas renderer with client-side interpolation,
+ * 3x3 spatial chunks, Copper Sight Vital Aura overlays, Sacred Arts Core bars,
+ * keyboard controls, and mobile touch controls.
  */
 export class WorldCanvasRenderer {
     private readonly canvas: HTMLCanvasElement;
     private readonly ctx: CanvasRenderingContext2D;
     private readonly hud: WorldHudElements;
     private readonly onInputChanged: InputChangeCallback;
+    private readonly onCoreActionChanged: CoreActionCallback;
+    private readonly onBreakthroughTriggered: BreakthroughCallback;
+    private readonly onStrikerCast: StrikerCastCallback;
 
     private localCharacterId: string | null = null;
     private readonly entities = new Map<string, WorldEntityView>();
+    private selfCore: PlayerCoreSnapshot | null = null;
+    private auraCells: VitalAuraCell[] | null = null;
+    private activeEffects: StrikerEffectSnapshot[] = [];
+    private lastRenderedStage = "";
 
     private cameraX = 0;
     private cameraY = 0;
@@ -52,6 +94,9 @@ export class WorldCanvasRenderer {
     private touchMoveX = 0;
     private touchMoveY = 0;
 
+    private activeTouchAction: "None" | "Cycle" | "Focus" = "None";
+    private lastSentCoreAction: "None" | "Cycle" | "Focus" = "None";
+
     private lastSentMoveX = 0;
     private lastSentMoveY = 0;
     private lastInputSentAt = 0;
@@ -59,6 +104,7 @@ export class WorldCanvasRenderer {
     private resizeObserver: ResizeObserver | null = null;
     private rafId: number | null = null;
     private lastFrameTime = 0;
+    private animTime = 0;
     private fpsFrames = 0;
     private fpsWindowStart = 0;
     private latestServerTick = 0;
@@ -67,7 +113,10 @@ export class WorldCanvasRenderer {
     constructor(
         canvas: HTMLCanvasElement,
         hud: WorldHudElements,
-        onInputChanged: InputChangeCallback
+        onInputChanged: InputChangeCallback,
+        onCoreActionChanged: CoreActionCallback,
+        onBreakthroughTriggered: BreakthroughCallback,
+        onStrikerCast: StrikerCastCallback
     ) {
         this.canvas = canvas;
         const context = canvas.getContext("2d");
@@ -77,6 +126,9 @@ export class WorldCanvasRenderer {
         this.ctx = context;
         this.hud = hud;
         this.onInputChanged = onInputChanged;
+        this.onCoreActionChanged = onCoreActionChanged;
+        this.onBreakthroughTriggered = onBreakthroughTriggered;
+        this.onStrikerCast = onStrikerCast;
     }
 
     public mount(character: PlayerCharacterDto): void {
@@ -85,6 +137,8 @@ export class WorldCanvasRenderer {
         this.isMounted = true;
         this.localCharacterId = character.id;
         this.entities.clear();
+        this.auraCells = null;
+        this.lastRenderedStage = "";
 
         const chunkX = Math.floor(character.x / CHUNK_SIZE_UNITS);
         const chunkY = Math.floor(character.y / CHUNK_SIZE_UNITS);
@@ -102,8 +156,30 @@ export class WorldCanvasRenderer {
             facingY: 1,
             chunkX,
             chunkY,
+            activeAction: "None",
+            isBurned: false,
             isLocal: true
         });
+
+        this.selfCore = {
+            coreAspect: character.coreAspect || "Pure",
+            attunementAspect: character.attunementAspect ?? null,
+            attunementProgress: character.attunementProgress ?? 0,
+            madraCurrent: character.madraCurrent,
+            madraMax: character.madraMax || 100,
+            overfillMax: (character.madraMax || 100) * 1.25,
+            coreDensity: character.coreDensity,
+            channelHeat: character.channelHeat,
+            isBurned: false,
+            canBreakthrough: character.stage === "Foundation" && character.coreDensity >= 100,
+            canCastStriker: character.madraCurrent >= 18,
+            strikerLabel: "Striker",
+            activeAction: "None",
+            auraResonanceStatus: "Neutral",
+            perceivedAmbientAspect: null,
+            perceivedAmbientDensity: null
+        };
+        this.activeEffects = [];
 
         this.cameraX = character.x;
         this.cameraY = character.y;
@@ -122,6 +198,19 @@ export class WorldCanvasRenderer {
         window.addEventListener("pointerup", this.handleJoystickUp);
         window.addEventListener("pointercancel", this.handleJoystickUp);
 
+        this.hud.cycleButton.addEventListener("pointerdown", this.handleCycleDown);
+        this.hud.cycleButton.addEventListener("pointerup", this.handleActionRelease);
+        this.hud.cycleButton.addEventListener("pointercancel", this.handleActionRelease);
+        this.hud.cycleButton.addEventListener("pointerleave", this.handleActionRelease);
+
+        this.hud.focusButton.addEventListener("pointerdown", this.handleFocusDown);
+        this.hud.focusButton.addEventListener("pointerup", this.handleActionRelease);
+        this.hud.focusButton.addEventListener("pointercancel", this.handleActionRelease);
+        this.hud.focusButton.addEventListener("pointerleave", this.handleActionRelease);
+
+        this.hud.strikeButton.addEventListener("pointerdown", this.handleStrikePress);
+        this.hud.breakthroughButton.addEventListener("click", this.handleBreakthroughClick);
+
         if (typeof ResizeObserver !== "undefined") {
             this.resizeObserver = new ResizeObserver(() => this.handleResize());
             this.resizeObserver.observe(this.canvas);
@@ -139,10 +228,16 @@ export class WorldCanvasRenderer {
             this.rafId = null;
         }
 
-        if (this.isMounted && (this.lastSentMoveX !== 0 || this.lastSentMoveY !== 0)) {
-            this.lastSentMoveX = 0;
-            this.lastSentMoveY = 0;
-            this.onInputChanged(0, 0);
+        if (this.isMounted) {
+            if (this.lastSentMoveX !== 0 || this.lastSentMoveY !== 0) {
+                this.lastSentMoveX = 0;
+                this.lastSentMoveY = 0;
+                this.onInputChanged(0, 0);
+            }
+            if (this.lastSentCoreAction !== "None") {
+                this.lastSentCoreAction = "None";
+                this.onCoreActionChanged("None");
+            }
         }
 
         window.removeEventListener("resize", this.handleResize);
@@ -155,14 +250,31 @@ export class WorldCanvasRenderer {
         window.removeEventListener("pointerup", this.handleJoystickUp);
         window.removeEventListener("pointercancel", this.handleJoystickUp);
 
+        this.hud.cycleButton.removeEventListener("pointerdown", this.handleCycleDown);
+        this.hud.cycleButton.removeEventListener("pointerup", this.handleActionRelease);
+        this.hud.cycleButton.removeEventListener("pointercancel", this.handleActionRelease);
+        this.hud.cycleButton.removeEventListener("pointerleave", this.handleActionRelease);
+
+        this.hud.focusButton.removeEventListener("pointerdown", this.handleFocusDown);
+        this.hud.focusButton.removeEventListener("pointerup", this.handleActionRelease);
+        this.hud.focusButton.removeEventListener("pointercancel", this.handleActionRelease);
+        this.hud.focusButton.removeEventListener("pointerleave", this.handleActionRelease);
+
+        this.hud.strikeButton.removeEventListener("pointerdown", this.handleStrikePress);
+        this.hud.breakthroughButton.removeEventListener("click", this.handleBreakthroughClick);
+
         if (this.resizeObserver) {
             this.resizeObserver.disconnect();
             this.resizeObserver = null;
         }
 
         this.pressedKeys.clear();
+        this.activeTouchAction = "None";
         this.resetTouchStick();
         this.entities.clear();
+        this.selfCore = null;
+        this.auraCells = null;
+        this.activeEffects = [];
         this.localCharacterId = null;
         this.isMounted = false;
     }
@@ -171,10 +283,6 @@ export class WorldCanvasRenderer {
         this.latestServerTick = tick;
     }
 
-    /**
-     * Applies an authoritative 20 tps <see cref="WorldStateSnapshot"/> received over SignalR.
-     * Existing entities smoothly interpolate toward their updated target coordinates.
-     */
     public applyWorldSnapshot(snapshot: WorldStateSnapshot): void {
         if (!this.isMounted) {
             return;
@@ -182,6 +290,9 @@ export class WorldCanvasRenderer {
 
         this.latestServerTick = snapshot.serverTick;
         this.localCharacterId = snapshot.selfCharacterId;
+        this.selfCore = snapshot.selfCore;
+        this.auraCells = snapshot.auraCells;
+        this.activeEffects = snapshot.activeEffects ?? [];
 
         const seenIds = new Set<string>();
 
@@ -207,6 +318,8 @@ export class WorldCanvasRenderer {
                 existing.facingY = incoming.facingY;
                 existing.chunkX = incoming.chunkX;
                 existing.chunkY = incoming.chunkY;
+                existing.activeAction = incoming.activeAction;
+                existing.isBurned = incoming.isBurned;
                 existing.isLocal = isLocal;
             } else {
                 this.entities.set(incoming.characterId, {
@@ -222,12 +335,17 @@ export class WorldCanvasRenderer {
                     facingY: incoming.facingY,
                     chunkX: incoming.chunkX,
                     chunkY: incoming.chunkY,
+                    activeAction: incoming.activeAction,
+                    isBurned: incoming.isBurned,
                     isLocal
                 });
             }
+
+            if (isLocal && incoming.stage !== this.lastRenderedStage) {
+                this.renderStaticHud(incoming.name, incoming.zoneId, incoming.stage);
+            }
         }
 
-        // Remove players who left our 3x3 chunk neighborhood or disconnected.
         for (const existingId of this.entities.keys()) {
             if (!seenIds.has(existingId)) {
                 this.entities.delete(existingId);
@@ -255,7 +373,37 @@ export class WorldCanvasRenderer {
             return;
         }
 
+        if (event.code === "Space") {
+            event.preventDefault();
+            if (!this.pressedKeys.has("space")) {
+                this.pressedKeys.add("space");
+                this.emitCombinedCoreAction();
+            }
+            return;
+        }
+
         const key = event.key.toLowerCase();
+        if (key === "f") {
+            event.preventDefault();
+            if (!this.pressedKeys.has("f")) {
+                this.pressedKeys.add("f");
+                this.emitCombinedCoreAction();
+            }
+            return;
+        }
+
+        if (key === "b" && this.selfCore?.canBreakthrough) {
+            event.preventDefault();
+            this.onBreakthroughTriggered();
+            return;
+        }
+
+        if ((key === "e" || key === "1") && !event.repeat) {
+            event.preventDefault();
+            this.onStrikerCast();
+            return;
+        }
+
         if (this.isMovementKey(key)) {
             event.preventDefault();
             if (!this.pressedKeys.has(key)) {
@@ -266,7 +414,21 @@ export class WorldCanvasRenderer {
     };
 
     private readonly handleKeyUp = (event: KeyboardEvent): void => {
+        if (event.code === "Space") {
+            if (this.pressedKeys.delete("space")) {
+                this.emitCombinedCoreAction();
+            }
+            return;
+        }
+
         const key = event.key.toLowerCase();
+        if (key === "f") {
+            if (this.pressedKeys.delete("f")) {
+                this.emitCombinedCoreAction();
+            }
+            return;
+        }
+
         if (this.pressedKeys.delete(key)) {
             this.emitCombinedInput(true);
         }
@@ -274,9 +436,64 @@ export class WorldCanvasRenderer {
 
     private readonly handleWindowBlur = (): void => {
         this.pressedKeys.clear();
+        this.activeTouchAction = "None";
         this.resetTouchStick();
         this.emitCombinedInput(true);
+        this.emitCombinedCoreAction();
     };
+
+    private readonly handleCycleDown = (event: PointerEvent): void => {
+        event.preventDefault();
+        this.activeTouchAction = "Cycle";
+        this.emitCombinedCoreAction();
+    };
+
+    private readonly handleFocusDown = (event: PointerEvent): void => {
+        event.preventDefault();
+        this.activeTouchAction = "Focus";
+        this.emitCombinedCoreAction();
+    };
+
+    private readonly handleActionRelease = (): void => {
+        if (this.activeTouchAction !== "None") {
+            this.activeTouchAction = "None";
+            this.emitCombinedCoreAction();
+        }
+    };
+
+    private readonly handleBreakthroughClick = (): void => {
+        if (this.selfCore?.canBreakthrough) {
+            this.onBreakthroughTriggered();
+        }
+    };
+
+    private readonly handleStrikePress = (event: PointerEvent): void => {
+        event.preventDefault();
+        this.onStrikerCast();
+    };
+
+    private emitCombinedCoreAction(): void {
+        if (!this.isMounted) {
+            return;
+        }
+
+        let desired: "None" | "Cycle" | "Focus" = "None";
+        if (this.activeTouchAction !== "None") {
+            desired = this.activeTouchAction;
+        } else if (this.pressedKeys.has("f")) {
+            desired = "Focus";
+        } else if (this.pressedKeys.has("space")) {
+            desired = "Cycle";
+        }
+
+        this.hud.cycleButton.classList.toggle("active", desired === "Cycle");
+        this.hud.focusButton.classList.toggle("active", desired === "Focus");
+
+        if (desired !== this.lastSentCoreAction) {
+            this.lastSentCoreAction = desired;
+            this.onCoreActionChanged(desired);
+        }
+    }
 
     private readonly handleJoystickDown = (event: PointerEvent): void => {
         event.preventDefault();
@@ -319,7 +536,6 @@ export class WorldCanvasRenderer {
 
         this.hud.joystickKnob.style.transform = `translate(${knobX.toFixed(1)}px, ${knobY.toFixed(1)}px)`;
 
-        // Apply small center deadzone so resting thumb doesn't drift.
         const normalized = maxRadius > 0 ? clampedDistance / maxRadius : 0;
         if (normalized < 0.14) {
             this.touchMoveX = 0;
@@ -369,7 +585,6 @@ export class WorldCanvasRenderer {
             moveY = this.touchMoveY;
         }
 
-        // Quantize lightly to avoid spamming identical micro-changes from touch jitter.
         const qx = Math.round(moveX * 20) / 20;
         const qy = Math.round(moveY * 20) / 20;
 
@@ -406,6 +621,7 @@ export class WorldCanvasRenderer {
     private readonly frameLoop = (now: number): void => {
         const dt = Math.min(0.05, Math.max(0, (now - this.lastFrameTime) / 1000));
         this.lastFrameTime = now;
+        this.animTime += dt;
 
         this.interpolateEntities(dt);
         this.drawFrame();
@@ -443,9 +659,14 @@ export class WorldCanvasRenderer {
         ctx.fillRect(0, 0, w, h);
 
         this.drawGridAndChunks(ctx, w, h);
+
+        // Copper Sight: render ambient Vital Aura clouds only when the server includes AuraCells.
+        if (this.auraCells && this.auraCells.length > 0) {
+            this.drawVitalAura(ctx, w, h, this.auraCells);
+        }
+
         this.drawOriginMarker(ctx, w, h);
 
-        // Draw remote players first so the local player always renders cleanly on top.
         let localPlayer: WorldEntityView | null = null;
         for (const entity of this.entities.values()) {
             if (entity.isLocal) {
@@ -459,6 +680,10 @@ export class WorldCanvasRenderer {
             this.drawEntity(ctx, w, h, localPlayer);
         }
 
+        if (this.activeEffects.length > 0) {
+            this.drawStrikerEffects(ctx, w, h, this.activeEffects);
+        }
+
         this.drawCornerWatermark(ctx, w, h);
     }
 
@@ -470,6 +695,50 @@ export class WorldCanvasRenderer {
         return height * 0.5 + (worldY - this.cameraY) * PIXELS_PER_UNIT;
     }
 
+    private drawVitalAura(
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        cells: VitalAuraCell[]
+    ): void {
+        const pulse = 0.92 + Math.sin(this.animTime * 2.2) * 0.08;
+        ctx.save();
+
+        for (const cell of cells) {
+            const sx = this.worldToScreenX(cell.centerX, width);
+            const sy = this.worldToScreenY(cell.centerY, height);
+            const radiusPx = cell.cellSize * PIXELS_PER_UNIT * 0.78 * pulse;
+
+            if (sx + radiusPx < 0 || sx - radiusPx > width || sy + radiusPx < 0 || sy - radiusPx > height) {
+                continue;
+            }
+
+            const rgb = ASPECT_COLORS[cell.aspect] ?? ASPECT_COLORS.Pure;
+            const alpha = Math.min(0.42, cell.density * 0.45);
+
+            const grad = ctx.createRadialGradient(sx, sy, 2, sx, sy, radiusPx);
+            grad.addColorStop(0, `rgba(${rgb}, ${alpha.toFixed(3)})`);
+            grad.addColorStop(0.6, `rgba(${rgb}, ${(alpha * 0.4).toFixed(3)})`);
+            grad.addColorStop(1, `rgba(${rgb}, 0)`);
+
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(sx, sy, radiusPx, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Label dense aura centers so players with Copper Sight can read pocket aspects clearly.
+            if (cell.density >= 0.45) {
+                ctx.fillStyle = `rgba(${rgb}, 0.85)`;
+                ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(cell.aspect, sx, sy);
+            }
+        }
+
+        ctx.restore();
+    }
+
     private drawGridAndChunks(ctx: CanvasRenderingContext2D, width: number, height: number): void {
         const halfUnitsX = width / (2 * PIXELS_PER_UNIT) + 1;
         const halfUnitsY = height / (2 * PIXELS_PER_UNIT) + 1;
@@ -479,7 +748,6 @@ export class WorldCanvasRenderer {
         const minY = Math.floor(this.cameraY - halfUnitsY);
         const maxY = Math.ceil(this.cameraY + halfUnitsY);
 
-        // 1. Subtle 1-unit tile grid
         ctx.lineWidth = 1;
         ctx.strokeStyle = "rgba(139, 155, 176, 0.08)";
         ctx.beginPath();
@@ -495,7 +763,6 @@ export class WorldCanvasRenderer {
         }
         ctx.stroke();
 
-        // 2. Highlight active 3x3 spatial chunk neighborhood around the local player
         const localPlayer = this.getLocalPlayer();
         const playerChunkX = localPlayer ? localPlayer.chunkX : 0;
         const playerChunkY = localPlayer ? localPlayer.chunkY : 0;
@@ -516,10 +783,10 @@ export class WorldCanvasRenderer {
                     Math.abs(cx - playerChunkX) <= 1 && Math.abs(cy - playerChunkY) <= 1;
 
                 if (isCurrentChunk) {
-                    ctx.fillStyle = "rgba(56, 189, 248, 0.05)";
+                    ctx.fillStyle = "rgba(56, 189, 248, 0.045)";
                     ctx.fillRect(left, top, sizePx, sizePx);
                 } else if (isNeighborChunk) {
-                    ctx.fillStyle = "rgba(34, 197, 94, 0.02)";
+                    ctx.fillStyle = "rgba(34, 197, 94, 0.018)";
                     ctx.fillRect(left, top, sizePx, sizePx);
                 }
 
@@ -533,7 +800,6 @@ export class WorldCanvasRenderer {
             }
         }
 
-        // 3. Crisp chunk boundary lines
         ctx.lineWidth = 1.5;
         ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
         ctx.beginPath();
@@ -589,7 +855,32 @@ export class WorldCanvasRenderer {
 
         ctx.save();
 
-        // Outer ambient halo
+        // Active cycling / focusing / burn visual rings visible to everyone nearby.
+        if (entity.isBurned) {
+            const pulse = 1 + Math.sin(this.animTime * 16) * 0.14;
+            ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(sx, sy, (radius + 9) * pulse, 0, Math.PI * 2);
+            ctx.stroke();
+        } else if (entity.activeAction === "Cycle") {
+            // Inward-contracting cycling ring
+            const phase = 1 - ((this.animTime * 1.4) % 1);
+            ctx.strokeStyle = `rgba(56, 189, 248, ${(0.25 + phase * 0.65).toFixed(2)})`;
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(sx, sy, radius + 5 + phase * 22, 0, Math.PI * 2);
+            ctx.stroke();
+        } else if (entity.activeAction === "Focus") {
+            // Tight pulsing compression ring
+            const pulse = 0.9 + Math.sin(this.animTime * 7) * 0.12;
+            ctx.strokeStyle = "rgba(34, 197, 94, 0.85)";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(sx, sy, (radius + 6) * pulse, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+
         const glowRgb = entity.isLocal ? "56, 189, 248" : "34, 197, 94";
         const glow = ctx.createRadialGradient(sx, sy, radius * 0.4, sx, sy, radius * 2.1);
         glow.addColorStop(0, `rgba(${glowRgb}, 0.35)`);
@@ -599,7 +890,6 @@ export class WorldCanvasRenderer {
         ctx.arc(sx, sy, radius * 2.1, 0, Math.PI * 2);
         ctx.fill();
 
-        // Facing indicator nub
         const tipX = sx + entity.facingX * (radius + 7);
         const tipY = sy + entity.facingY * (radius + 7);
         ctx.strokeStyle = "#e6edf3";
@@ -609,8 +899,7 @@ export class WorldCanvasRenderer {
         ctx.lineTo(tipX, tipY);
         ctx.stroke();
 
-        // Player body circle
-        ctx.fillStyle = entity.isLocal ? "#38bdf8" : "#22c55e";
+        ctx.fillStyle = entity.isBurned ? "#ef4444" : entity.isLocal ? "#38bdf8" : "#22c55e";
         ctx.strokeStyle = "#e6edf3";
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -618,7 +907,6 @@ export class WorldCanvasRenderer {
         ctx.fill();
         ctx.stroke();
 
-        // Nameplate & stage tag
         ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
@@ -628,6 +916,134 @@ export class WorldCanvasRenderer {
         ctx.font = '500 11px "Segoe UI", system-ui, sans-serif';
         ctx.fillStyle = "#8b9bb0";
         ctx.fillText(entity.stage, sx, sy - radius + 2);
+
+        ctx.restore();
+    }
+
+    private drawStrikerEffects(
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        effects: StrikerEffectSnapshot[]
+    ): void {
+        ctx.save();
+
+        for (const fx of effects) {
+            const rgb = ASPECT_COLORS[fx.aspect] ?? ASPECT_COLORS.Pure;
+            const ox = this.worldToScreenX(fx.originX, width);
+            const oy = this.worldToScreenY(fx.originY, height);
+            const angle = Math.atan2(fx.dirY, fx.dirX);
+            const rangePx = fx.range * PIXELS_PER_UNIT;
+            const t = Math.min(1, Math.max(0, fx.progress));
+            const fade = Math.max(0, 1 - t * t);
+
+            ctx.save();
+            ctx.translate(ox, oy);
+            ctx.rotate(angle);
+
+            if (fx.style === "Flame") {
+                // Expanding roaring flame cone with layered tongues
+                const length = rangePx * Math.min(1, t * 2.2);
+                const halfSpread = length * 0.24;
+
+                const grad = ctx.createLinearGradient(16, 0, length, 0);
+                grad.addColorStop(0, `rgba(255, 245, 200, ${(0.85 * fade).toFixed(2)})`);
+                grad.addColorStop(0.35, `rgba(${rgb}, ${(0.75 * fade).toFixed(2)})`);
+                grad.addColorStop(1, `rgba(220, 38, 38, 0)`);
+
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.moveTo(14, -5);
+                ctx.lineTo(length, -halfSpread);
+                ctx.quadraticCurveTo(length + 18, 0, length, halfSpread);
+                ctx.lineTo(14, 5);
+                ctx.closePath();
+                ctx.fill();
+
+                // Flickering ember sparks
+                for (let i = 0; i < 6; i++) {
+                    const frac = ((i + 0.5) / 6) * Math.min(1, t * 2);
+                    const px = 18 + frac * rangePx * 0.9;
+                    const py = Math.sin(this.animTime * 28 + i * 2.1) * (frac * halfSpread * 0.7);
+                    ctx.fillStyle = `rgba(254, 240, 138, ${(0.8 * fade).toFixed(2)})`;
+                    ctx.beginPath();
+                    ctx.arc(px, py, 3.5 * fade + 1, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            } else if (fx.style === "Slash") {
+                // Fast-moving razor crescent arc
+                const dist = 20 + rangePx * t;
+                const arcRadius = 30 + t * 20;
+
+                ctx.strokeStyle = `rgba(${rgb}, ${(0.45 * fade).toFixed(2)})`;
+                ctx.lineWidth = 10 * fade + 2;
+                ctx.lineCap = "round";
+                ctx.beginPath();
+                ctx.arc(dist - arcRadius * 0.5, 0, arcRadius, -0.75, 0.75);
+                ctx.stroke();
+
+                ctx.strokeStyle = `rgba(255, 255, 255, ${(0.95 * fade).toFixed(2)})`;
+                ctx.lineWidth = 3.5;
+                ctx.beginPath();
+                ctx.arc(dist - arcRadius * 0.45, 0, arcRadius, -0.7, 0.7);
+                ctx.stroke();
+            } else if (fx.style === "Blast") {
+                // High-pressure surging projectile orb + expanding shockwave ring
+                const dist = 18 + rangePx * t;
+                const headRadius = 14 + t * 14;
+
+                const tailGrad = ctx.createLinearGradient(16, 0, dist, 0);
+                tailGrad.addColorStop(0, `rgba(${rgb}, 0)`);
+                tailGrad.addColorStop(1, `rgba(${rgb}, ${(0.75 * fade).toFixed(2)})`);
+                ctx.strokeStyle = tailGrad;
+                ctx.lineWidth = 12 * fade + 2;
+                ctx.lineCap = "round";
+                ctx.beginPath();
+                ctx.moveTo(Math.max(16, dist - 90), 0);
+                ctx.lineTo(dist, 0);
+                ctx.stroke();
+
+                const orbGrad = ctx.createRadialGradient(dist, 0, 2, dist, 0, headRadius);
+                orbGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * fade).toFixed(2)})`);
+                orbGrad.addColorStop(0.5, `rgba(${rgb}, ${(0.8 * fade).toFixed(2)})`);
+                orbGrad.addColorStop(1, `rgba(${rgb}, 0)`);
+                ctx.fillStyle = orbGrad;
+                ctx.beginPath();
+                ctx.arc(dist, 0, headRadius, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.strokeStyle = `rgba(${rgb}, ${(0.6 * fade).toFixed(2)})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(dist, 0, headRadius * 1.25, 0, Math.PI * 2);
+                ctx.stroke();
+            } else {
+                // Focused Beam (Pure, Life, etc.)
+                const length = rangePx * Math.min(1, t * 3.0);
+
+                ctx.strokeStyle = `rgba(${rgb}, ${(0.4 * fade).toFixed(2)})`;
+                ctx.lineWidth = 18 * fade + 4;
+                ctx.lineCap = "round";
+                ctx.beginPath();
+                ctx.moveTo(16, 0);
+                ctx.lineTo(length, 0);
+                ctx.stroke();
+
+                ctx.strokeStyle = `rgba(255, 255, 255, ${(0.95 * fade).toFixed(2)})`;
+                ctx.lineWidth = 5 * fade + 1.5;
+                ctx.beginPath();
+                ctx.moveTo(16, 0);
+                ctx.lineTo(length, 0);
+                ctx.stroke();
+
+                ctx.fillStyle = `rgba(${rgb}, ${(0.7 * fade).toFixed(2)})`;
+                ctx.beginPath();
+                ctx.arc(16, 0, 9 * fade + 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
 
         ctx.restore();
     }
@@ -647,6 +1063,7 @@ export class WorldCanvasRenderer {
     }
 
     private renderStaticHud(name: string, zoneId: string, stage: string): void {
+        this.lastRenderedStage = stage;
         this.hud.characterName.textContent = name;
         this.hud.zoneLabel.textContent = zoneId;
 
@@ -664,14 +1081,84 @@ export class WorldCanvasRenderer {
 
     private updateDynamicHud(): void {
         const localPlayer = this.getLocalPlayer();
-        if (!localPlayer) {
+        if (localPlayer) {
+            this.hud.coordsLabel.textContent =
+                `(${localPlayer.targetX.toFixed(2)}, ${localPlayer.targetY.toFixed(2)})`;
+            this.hud.chunkLabel.textContent = `(${localPlayer.chunkX}, ${localPlayer.chunkY})`;
+            this.hud.nearbyLabel.textContent = this.entities.size.toString();
+        }
+
+        const core = this.selfCore;
+        if (!core) {
             return;
         }
 
-        this.hud.coordsLabel.textContent =
-            `(${localPlayer.targetX.toFixed(2)}, ${localPlayer.targetY.toFixed(2)})`;
-        this.hud.chunkLabel.textContent = `(${localPlayer.chunkX}, ${localPlayer.chunkY})`;
-        this.hud.nearbyLabel.textContent = this.entities.size.toString();
+        this.hud.coreAspectBadge.textContent = `Core: ${core.coreAspect}`;
+        this.hud.copperSightBadge.classList.toggle("hidden", this.auraCells === null);
+
+        // Bar 1: Core Madra Fullness (0 -> OverfillMax = 125% of MadraMax)
+        const isOverfilled = core.madraCurrent > core.madraMax + 0.05;
+        const madraPct = core.overfillMax > 0
+            ? Math.min(100, (core.madraCurrent / core.overfillMax) * 100)
+            : 0;
+        this.hud.madraText.textContent = isOverfilled
+            ? `${core.madraCurrent.toFixed(0)} / ${core.madraMax.toFixed(0)} (Overfill!)`
+            : `${core.madraCurrent.toFixed(0)} / ${core.madraMax.toFixed(0)}`;
+        this.hud.madraFill.style.width = `${madraPct.toFixed(1)}%`;
+        this.hud.madraFill.classList.toggle("overfilled", isOverfilled);
+
+        // Bar 2: Core Density (Advancement 0 -> 100%)
+        const densityPct = Math.min(100, Math.max(0, core.coreDensity));
+        this.hud.densityText.textContent = `${densityPct.toFixed(0)}%`;
+        this.hud.densityFill.style.width = `${densityPct.toFixed(1)}%`;
+
+        // Bar 3: Channel Heat (0 -> 100%)
+        const heatPct = Math.min(100, Math.max(0, core.channelHeat));
+        this.hud.heatText.textContent = core.isBurned ? "MADRA BURN!" : `${heatPct.toFixed(0)}%`;
+        this.hud.heatFill.style.width = `${heatPct.toFixed(1)}%`;
+        this.hud.heatFill.classList.toggle("burned", core.isBurned || heatPct >= 80);
+
+        // Optional Bar 4: Core Affinity Shift Progress (only shown while attuning to a new aspect)
+        const isAttuning = Boolean(core.attunementAspect) && core.attunementProgress > 0.2;
+        this.hud.attunementRow.classList.toggle("hidden", !isAttuning);
+        if (isAttuning) {
+            const targetLabel = core.perceivedAmbientAspect ? core.attunementAspect! : "New Aspect";
+            this.hud.attunementLabel.textContent = `Attuning: ${core.coreAspect} → ${targetLabel}`;
+            this.hud.attunementText.textContent = `${core.attunementProgress.toFixed(0)}%`;
+            this.hud.attunementFill.style.width = `${Math.min(100, core.attunementProgress).toFixed(1)}%`;
+        }
+
+        // Resonance & Copper Sight feedback
+        const statusLabel =
+            core.auraResonanceStatus === "Opposed"
+                ? "Opposed (Rejected!)"
+                : core.auraResonanceStatus === "Attuning"
+                    ? "Attuning (Shifting Core)"
+                    : core.auraResonanceStatus;
+
+        if (core.perceivedAmbientAspect && core.perceivedAmbientDensity !== null) {
+            const pct = Math.round(core.perceivedAmbientDensity * 100);
+            this.hud.resonanceText.textContent =
+                `Copper Sight: ${core.perceivedAmbientAspect} Aura (${pct}%) — ${statusLabel}`;
+        } else {
+            this.hud.resonanceText.textContent = `Aura Resonance: ${statusLabel}`;
+        }
+
+        this.hud.resonanceText.className =
+            core.auraResonanceStatus === "Harmonious"
+                ? "hud-resonance resonance-good"
+                : core.auraResonanceStatus === "Opposed"
+                    ? "hud-resonance resonance-bad"
+                    : core.auraResonanceStatus === "Attuning"
+                        ? "hud-resonance resonance-attune"
+                        : "hud-resonance";
+
+        // Action buttons & Breakthrough state
+        this.hud.breakthroughButton.classList.toggle("hidden", !core.canBreakthrough);
+        this.hud.strikeButton.disabled = !core.canCastStriker;
+        this.hud.strikeButton.title = `${core.strikerLabel} (E)`;
+        this.hud.cycleButton.disabled = core.isBurned;
+        this.hud.focusButton.disabled = core.isBurned;
     }
 
     private updateFps(now: number): void {

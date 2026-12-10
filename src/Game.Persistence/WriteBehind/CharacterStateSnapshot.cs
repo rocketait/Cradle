@@ -10,5 +10,12 @@ public sealed record CharacterStateSnapshot(
     string ZoneId,
     float X,
     float Y,
+    string CoreAspect,
+    string? AttunementAspect,
+    float AttunementProgress,
+    float MadraCurrent,
+    float MadraMax,
+    float CoreDensity,
+    float ChannelHeat,
     DateTime LastSeenAt,
     int NextVersion);

@@ -156,6 +156,37 @@ public sealed class AccountRepository : IAccountRepository
         return seeded;
     }
 
+    private static readonly string[] StageOrder = ["Foundation", "Copper", "Iron", "Jade", "Gold", "Lord"];
+
+    public async Task UpdateHighestStageIfHigherAsync(Guid accountId, string stage, CancellationToken ct = default)
+    {
+        var newRank = Array.FindIndex(StageOrder, s => s.Equals(stage, StringComparison.OrdinalIgnoreCase));
+        if (newRank < 0)
+        {
+            return;
+        }
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var account = await db.Accounts
+            .FirstOrDefaultAsync(a => a.Id == accountId, ct)
+            .ConfigureAwait(false);
+
+        if (account is null)
+        {
+            return;
+        }
+
+        var currentRank = Array.FindIndex(
+            StageOrder,
+            s => s.Equals(account.HighestStageReached, StringComparison.OrdinalIgnoreCase));
+
+        if (newRank > currentRank)
+        {
+            account.HighestStageReached = StageOrder[newRank];
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+    }
+
     public async Task<bool> DeleteAccountAsync(Guid accountId, CancellationToken ct = default)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);

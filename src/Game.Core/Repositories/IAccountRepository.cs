@@ -30,6 +30,11 @@ public interface IAccountRepository
     Task<Account?> EnsureSeedAdminAsync(string displayName, CancellationToken ct = default);
 
     /// <summary>
+    /// Advances the account's HighestStageReached if <paramref name="stage"/> outranks its current stage.
+    /// </summary>
+    Task UpdateHighestStageIfHigherAsync(Guid accountId, string stage, CancellationToken ct = default);
+
+    /// <summary>
     /// Deletes an account and all of its characters synchronously from SQL.
     /// Returns false if the account does not exist.
     /// </summary>

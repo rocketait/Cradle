@@ -18,17 +18,20 @@ public sealed class GameHub : Hub
 
     private readonly TickEngine _tickEngine;
     private readonly IPlayerRepository _playerRepository;
+    private readonly IAccountRepository _accountRepository;
     private readonly GameLoop _gameLoop;
     private readonly ILogger<GameHub> _logger;
 
     public GameHub(
         TickEngine tickEngine,
         IPlayerRepository playerRepository,
+        IAccountRepository accountRepository,
         GameLoop gameLoop,
         ILogger<GameHub> logger)
     {
         _tickEngine = tickEngine;
         _playerRepository = playerRepository;
+        _accountRepository = accountRepository;
         _gameLoop = gameLoop;
         _logger = logger;
     }
@@ -98,6 +101,56 @@ public sealed class GameHub : Hub
     public void SendInput(float moveX, float moveY)
     {
         _tickEngine.SetPlayerInput(Context.ConnectionId, new MovementInput(moveX, moveY));
+    }
+
+    /// <summary>
+    /// Switches the player's active Sacred Arts core mode ("None", "Cycle", or "Focus").
+    /// </summary>
+    public void SetCoreAction(string action)
+    {
+        var parsed = Enum.TryParse<CoreAction>(action, ignoreCase: true, out var result)
+            ? result
+            : CoreAction.None;
+        _tickEngine.SetCoreAction(Context.ConnectionId, parsed);
+    }
+
+    /// <summary>
+    /// Fires the character's placeholder default Striker technique forward in their facing direction.
+    /// </summary>
+    public StrikerCastResult CastStriker()
+    {
+        var success = _tickEngine.TryCastStriker(Context.ConnectionId, out var effect, out var message);
+        return new StrikerCastResult(success, message, effect);
+    }
+
+    /// <summary>
+    /// Advances a Foundation character with 100% CoreDensity to Copper stage, unlocking Copper Sight.
+    /// </summary>
+    public async Task<BreakthroughResult> TriggerBreakthrough()
+    {
+        if (!_tickEngine.TryBreakthrough(Context.ConnectionId, out var updated, out var message) ||
+            updated is null)
+        {
+            return new BreakthroughResult(false, message, null);
+        }
+
+        _playerRepository.MarkStateUpdated(updated);
+        await _playerRepository.FlushCharacterAsync(updated.Id).ConfigureAwait(false);
+        await _accountRepository.UpdateHighestStageIfHigherAsync(updated.AccountId, updated.Stage).ConfigureAwait(false);
+
+        var freshSnapshot = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+        if (freshSnapshot is not null)
+        {
+            await Clients.Caller.SendAsync(WorldStateEvent, freshSnapshot).ConfigureAwait(false);
+        }
+
+        _logger.LogInformation(
+            "Character {CharacterName} ({CharacterId}) advanced to {Stage}.",
+            updated.Name,
+            updated.Id,
+            updated.Stage);
+
+        return new BreakthroughResult(true, message, updated);
     }
 
     /// <summary>

@@ -120,6 +120,13 @@ public sealed class CharacterWriteBehindBuffer
                 ZoneId: cachedCopy.ZoneId,
                 X: cachedCopy.X,
                 Y: cachedCopy.Y,
+                CoreAspect: cachedCopy.CoreAspect,
+                AttunementAspect: cachedCopy.AttunementAspect,
+                AttunementProgress: cachedCopy.AttunementProgress,
+                MadraCurrent: cachedCopy.MadraCurrent,
+                MadraMax: cachedCopy.MadraMax,
+                CoreDensity: cachedCopy.CoreDensity,
+                ChannelHeat: cachedCopy.ChannelHeat,
                 LastSeenAt: cachedCopy.LastSeenAt,
                 NextVersion: nextVersion);
 
@@ -234,6 +241,13 @@ public sealed class CharacterWriteBehindBuffer
                 entity.ZoneId = snapshot.ZoneId;
                 entity.X = snapshot.X;
                 entity.Y = snapshot.Y;
+                entity.CoreAspect = snapshot.CoreAspect;
+                entity.AttunementAspect = snapshot.AttunementAspect;
+                entity.AttunementProgress = snapshot.AttunementProgress;
+                entity.MadraCurrent = snapshot.MadraCurrent;
+                entity.MadraMax = snapshot.MadraMax;
+                entity.CoreDensity = snapshot.CoreDensity;
+                entity.ChannelHeat = snapshot.ChannelHeat;
                 entity.LastSeenAt = snapshot.LastSeenAt;
                 entity.Version = snapshot.NextVersion;
 

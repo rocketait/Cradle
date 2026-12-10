@@ -61,16 +61,43 @@ namespace Game.Persistence.Migrations
                     b.Property<Guid>("AccountId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("AttunementAspect")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<float>("AttunementProgress")
+                        .HasColumnType("real");
+
+                    b.Property<float>("ChannelHeat")
+                        .HasColumnType("real");
+
+                    b.Property<string>("CoreAspect")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<float>("CoreDensity")
+                        .HasColumnType("real");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<DateTime>("LastSeenAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<float>("MadraCurrent")
+                        .HasColumnType("real");
+
+                    b.Property<float>("MadraMax")
+                        .HasColumnType("real");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("ResonanceSeed")
+                        .HasColumnType("int");
 
                     b.Property<string>("Stage")
                         .IsRequired()

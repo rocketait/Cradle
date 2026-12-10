@@ -195,4 +195,294 @@ public sealed class TickEngineTests
         Assert.Equal(1, afterCrossing!.ChunkX);
         Assert.Contains(afterCrossing.Entities, e => e.CharacterId == playerC.Id);
     }
+
+    [Fact]
+    public void SensoryGating_StripsVitalAuraForFoundation_AndIncludesForCopper()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        var foundationChar = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "FoundationViewer",
+            Stage = "Foundation",
+            ZoneId = "StartingValley_Center",
+            X = 3.5f,
+            Y = -3.5f // Pure Aura spring
+        };
+
+        var copperChar = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "CopperViewer",
+            Stage = "Copper",
+            ZoneId = "StartingValley_Center",
+            X = 3.5f,
+            Y = -3.5f
+        };
+
+        engine.EnterWorld("conn-f", foundationChar);
+        engine.EnterWorld("conn-c", copperChar);
+        engine.StepOnce();
+
+        var foundationSnap = engine.BuildWorldSnapshotForConnection("conn-f");
+        Assert.NotNull(foundationSnap);
+        Assert.Null(foundationSnap!.AuraCells);
+        Assert.NotNull(foundationSnap.SelfCore);
+        Assert.Null(foundationSnap.SelfCore!.PerceivedAmbientAspect);
+
+        var copperSnap = engine.BuildWorldSnapshotForConnection("conn-c");
+        Assert.NotNull(copperSnap);
+        Assert.NotNull(copperSnap!.AuraCells);
+        Assert.NotEmpty(copperSnap.AuraCells!);
+        Assert.Equal(AuraAspects.Pure, copperSnap.SelfCore!.PerceivedAmbientAspect);
+        Assert.Equal("Harmonious", copperSnap.SelfCore.AuraResonanceStatus);
+    }
+
+    [Fact]
+    public void Cycling_OverfillsCoreToGrowCapacity_AndOppositeAuraIsRejected()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        // 1. Pure core cycling in Pure Aura spring at 100% fullness overfills and expands MadraMax.
+        var pureChar = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "PureCycler",
+            CoreAspect = AuraAspects.Pure,
+            MadraCurrent = 100f,
+            MadraMax = 100f,
+            ZoneId = "StartingValley_Center",
+            X = 3.5f,
+            Y = -3.5f
+        };
+
+        engine.EnterWorld("conn-pure", pureChar);
+        Assert.True(engine.SetCoreAction("conn-pure", CoreAction.Cycle));
+
+        for (var i = 0; i < 60; i++) // 2 seconds at 30 tps
+        {
+            engine.StepOnce();
+        }
+
+        Assert.True(engine.TryGetCharacterState("conn-pure", out var grown));
+        Assert.NotNull(grown);
+        Assert.True(grown!.MadraCurrent > 100f, "Expected cycling past 100% to overfill the core.");
+        Assert.True(grown.MadraMax > 100f, "Expected overfilling to permanently expand MadraMax.");
+
+        // 2. Fire core cycling inside the Water pocket (opposites!) is rejected: 0% shift & Madra Burn.
+        var opposedChar = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "OpposedCycler",
+            CoreAspect = AuraAspects.Fire,
+            MadraCurrent = 40f,
+            MadraMax = 100f,
+            ZoneId = "StartingValley_Center",
+            X = -8f,
+            Y = -10f // Water pocket (opposite of Fire)
+        };
+
+        engine.EnterWorld("conn-opposed", opposedChar);
+        Assert.True(engine.SetCoreAction("conn-opposed", CoreAction.Cycle));
+
+        for (var i = 0; i < 90; i++) // 3s at 38 heat/sec -> hits 100% and burns
+        {
+            engine.StepOnce();
+        }
+
+        var burnSnap = engine.BuildWorldSnapshotForConnection("conn-opposed");
+        Assert.NotNull(burnSnap?.SelfCore);
+        Assert.Equal("Opposed", burnSnap!.SelfCore!.AuraResonanceStatus);
+        Assert.True(burnSnap.SelfCore.IsBurned, "Expected opposite aura cycling to trigger Madra Burn.");
+        Assert.Equal(AuraAspects.Fire, burnSnap.SelfCore.CoreAspect);
+        Assert.Equal(0f, burnSnap.SelfCore.AttunementProgress);
+    }
+
+    [Fact]
+    public void Cycling_ShiftsAffinityFasterFromPure_ThanFromAspectedCore()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        var pureChar = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "PureShifter",
+            CoreAspect = AuraAspects.Pure,
+            ZoneId = "StartingValley_Center",
+            X = 11f,
+            Y = 6f // Fire pocket
+        };
+
+        var swordChar = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "SwordShifter",
+            CoreAspect = AuraAspects.Sword,
+            ZoneId = "StartingValley_Center",
+            X = 11f,
+            Y = 6f // Fire pocket (compatible with Sword, but slower than Pure)
+        };
+
+        engine.EnterWorld("conn-p", pureChar);
+        engine.EnterWorld("conn-s", swordChar);
+        engine.SetCoreAction("conn-p", CoreAction.Cycle);
+        engine.SetCoreAction("conn-s", CoreAction.Cycle);
+
+        // Step 2 seconds (60 ticks): Pure should progress much faster than Sword.
+        for (var i = 0; i < 60; i++)
+        {
+            engine.StepOnce();
+        }
+
+        Assert.True(engine.TryGetCharacterState("conn-p", out var pureMid));
+        Assert.True(engine.TryGetCharacterState("conn-s", out var swordMid));
+        Assert.Equal(AuraAspects.Fire, pureMid!.AttunementAspect);
+        Assert.Equal(AuraAspects.Fire, swordMid!.AttunementAspect);
+        Assert.True(
+            pureMid.AttunementProgress > swordMid.AttunementProgress * 2f,
+            "Expected Pure -> Fire to shift significantly faster than Sword -> Fire.");
+
+        // Continue cycling (cooling briefly between bursts) until Pure completes shift to Fire.
+        for (var burst = 0; burst < 4; burst++)
+        {
+            engine.SetCoreAction("conn-p", CoreAction.None);
+            for (var cool = 0; cool < 60; cool++) engine.StepOnce();
+            engine.SetCoreAction("conn-p", CoreAction.Cycle);
+            for (var cyc = 0; cyc < 75; cyc++) engine.StepOnce();
+        }
+
+        Assert.True(engine.TryGetCharacterState("conn-p", out var shifted));
+        Assert.Equal(AuraAspects.Fire, shifted!.CoreAspect);
+        Assert.Equal(0f, shifted.AttunementProgress);
+    }
+
+    [Fact]
+    public void PassiveCoreRegen_TricklesUpToMadraMaxWithoutOverfilling()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        var character = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "RegenCheck",
+            CoreAspect = AuraAspects.Fire,
+            MadraCurrent = 50f,
+            MadraMax = 100f,
+            ZoneId = "StartingValley_Center"
+        };
+
+        engine.EnterWorld("conn-regen", character);
+
+        // Idle for 2 seconds -> passive regen trickles upward.
+        for (var i = 0; i < 60; i++)
+        {
+            engine.StepOnce();
+        }
+
+        Assert.True(engine.TryGetCharacterState("conn-regen", out var afterIdle));
+        Assert.True(afterIdle!.MadraCurrent > 53f, "Expected passive core Madra trickle regen.");
+        Assert.True(afterIdle.MadraCurrent <= 100f, "Passive regen must never overfill past MadraMax.");
+    }
+
+    [Fact]
+    public void CastStriker_SpendsMadra_SpawnsAspectStyledEffect_AndBroadcastsToNearbyPlayers()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        var caster = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "FireCaster",
+            CoreAspect = AuraAspects.Fire,
+            MadraCurrent = 60f,
+            MadraMax = 100f,
+            ZoneId = "StartingValley_Center",
+            X = 0f,
+            Y = 0f
+        };
+
+        var observer = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Observer",
+            ZoneId = "StartingValley_Center",
+            X = 3f,
+            Y = 0f
+        };
+
+        engine.EnterWorld("conn-cast", caster);
+        engine.EnterWorld("conn-obs", observer);
+
+        Assert.True(engine.TryCastStriker("conn-cast", out var effect, out _));
+        Assert.NotNull(effect);
+        Assert.Equal(AuraAspects.Fire, effect!.Aspect);
+        Assert.Equal("Flame", effect.Style);
+
+        // Cooldown prevents immediate double-cast.
+        Assert.False(engine.TryCastStriker("conn-cast", out _, out _));
+
+        // Verify Madra was deducted and nearby observer receives the live Striker effect.
+        Assert.True(engine.TryGetCharacterState("conn-cast", out var afterCast));
+        Assert.Equal(60f - TickEngine.StrikerMadraCost, afterCast!.MadraCurrent, 1);
+
+        var obsSnap = engine.BuildWorldSnapshotForConnection("conn-obs");
+        Assert.NotNull(obsSnap?.ActiveEffects);
+        Assert.Contains(obsSnap!.ActiveEffects!, e => e.EffectId == effect.EffectId && e.Style == "Flame");
+    }
+
+    [Fact]
+    public void Focus_BuildsCoreDensity_AndBreakthroughUnlocksCopperSight()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        var character = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "BreakthroughTester",
+            Stage = "Foundation",
+            CoreAspect = AuraAspects.Pure,
+            MadraCurrent = 110f,
+            MadraMax = 100f,
+            CoreDensity = 92f,
+            ZoneId = "StartingValley_Center",
+            X = 3.5f,
+            Y = -3.5f
+        };
+
+        engine.EnterWorld("conn-bt", character);
+        Assert.True(engine.SetCoreAction("conn-bt", CoreAction.Focus));
+
+        for (var i = 0; i < 30; i++) // 1 second of compression -> +11–14% density -> reaches 100%
+        {
+            engine.StepOnce();
+        }
+
+        var readySnap = engine.BuildWorldSnapshotForConnection("conn-bt");
+        Assert.NotNull(readySnap?.SelfCore);
+        Assert.Equal(100f, readySnap!.SelfCore!.CoreDensity);
+        Assert.True(readySnap.SelfCore.CanBreakthrough);
+        Assert.True(readySnap.SelfCore.MadraCurrent < 110f, "Expected Focus to consume stored Madra.");
+        Assert.Null(readySnap.AuraCells);
+
+        Assert.True(engine.TryBreakthrough("conn-bt", out var copper, out _));
+        Assert.NotNull(copper);
+        Assert.Equal("Copper", copper!.Stage);
+        Assert.Equal(0f, copper.CoreDensity);
+        Assert.Equal(130f, copper.MadraMax);
+
+        var copperSnap = engine.BuildWorldSnapshotForConnection("conn-bt");
+        Assert.NotNull(copperSnap?.AuraCells);
+        Assert.NotEmpty(copperSnap!.AuraCells!);
+    }
 }

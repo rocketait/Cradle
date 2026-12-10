@@ -16,6 +16,14 @@ export interface PlayerCharacterDto {
     zoneId: string;
     x: number;
     y: number;
+    coreAspect: string;
+    attunementAspect: string | null;
+    attunementProgress: number;
+    madraCurrent: number;
+    madraMax: number;
+    coreDensity: number;
+    channelHeat: number;
+    resonanceSeed: number;
     version: number;
     createdAt: string;
     lastSeenAt: string;
@@ -49,6 +57,58 @@ export interface EnterWorldResult {
     character: PlayerCharacterDto | null;
 }
 
+export interface BreakthroughResult {
+    success: boolean;
+    message: string;
+    character: PlayerCharacterDto | null;
+}
+
+export interface StrikerEffectSnapshot {
+    effectId: string;
+    ownerCharacterId: string;
+    aspect: string;
+    style: string;
+    originX: number;
+    originY: number;
+    dirX: number;
+    dirY: number;
+    range: number;
+    progress: number;
+}
+
+export interface StrikerCastResult {
+    success: boolean;
+    message: string;
+    effect: StrikerEffectSnapshot | null;
+}
+
+export interface VitalAuraCell {
+    centerX: number;
+    centerY: number;
+    cellSize: number;
+    aspect: string;
+    density: number;
+}
+
+export interface PlayerCoreSnapshot {
+    coreAspect: string;
+    attunementAspect: string | null;
+    attunementProgress: number;
+    madraCurrent: number;
+    madraMax: number;
+    overfillMax: number;
+    coreDensity: number;
+    channelHeat: number;
+    isBurned: boolean;
+    canBreakthrough: boolean;
+    canCastStriker: boolean;
+    strikerLabel: string;
+    activeAction: string;
+    auraResonanceStatus: string;
+    perceivedAmbientAspect: string | null;
+    perceivedAmbientDensity: number | null;
+}
+
 export interface WorldEntitySnapshot {
     characterId: string;
     name: string;
@@ -60,6 +120,8 @@ export interface WorldEntitySnapshot {
     facingY: number;
     chunkX: number;
     chunkY: number;
+    activeAction: string;
+    isBurned: boolean;
 }
 
 export interface WorldStateSnapshot {
@@ -69,6 +131,9 @@ export interface WorldStateSnapshot {
     chunkX: number;
     chunkY: number;
     entities: WorldEntitySnapshot[];
+    selfCore: PlayerCoreSnapshot | null;
+    auraCells: VitalAuraCell[] | null;
+    activeEffects: StrikerEffectSnapshot[] | null;
 }
 
 export interface WorldEntityView {
@@ -84,5 +149,7 @@ export interface WorldEntityView {
     facingY: number;
     chunkX: number;
     chunkY: number;
+    activeAction: string;
+    isBurned: boolean;
     isLocal: boolean;
 }

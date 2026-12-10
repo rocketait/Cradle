@@ -4,7 +4,7 @@ namespace Game.Core.Rules;
 
 /// <summary>
 /// Default rule set for Foundation-stage characters: standard movement, 3x3 spatial chunk visibility,
-/// and no Vital Aura perception (aura telemetry stays stripped until Copper Sight).
+/// and strict sensory gating (Vital Aura cells and ambient aspect labels are stripped from snapshots).
 /// </summary>
 public sealed class FoundationRuleSet : IStageRuleSet
 {
@@ -15,6 +15,38 @@ public sealed class FoundationRuleSet : IStageRuleSet
     public int PerceptionChunkRadius => 1;
 
     public bool CanPerceiveVitalAura => false;
+
+    public WorldStateSnapshot FilterSnapshot(WorldStateSnapshot rawSnapshot)
+    {
+        var filteredCore = rawSnapshot.SelfCore is null
+            ? null
+            : rawSnapshot.SelfCore with
+            {
+                PerceivedAmbientAspect = null,
+                PerceivedAmbientDensity = null
+            };
+
+        return rawSnapshot with
+        {
+            SelfCore = filteredCore,
+            AuraCells = null
+        };
+    }
+}
+
+/// <summary>
+/// Rule set for Copper-stage characters: unlocks Copper Sight (receives 3x3 Vital Aura density cells
+/// and exact ambient aspect readings) plus slightly faster movement speed.
+/// </summary>
+public sealed class CopperRuleSet : IStageRuleSet
+{
+    public string StageName => "Copper";
+
+    public float BaseMoveSpeed => 6.25f;
+
+    public int PerceptionChunkRadius => 1;
+
+    public bool CanPerceiveVitalAura => true;
 
     public WorldStateSnapshot FilterSnapshot(WorldStateSnapshot rawSnapshot) => rawSnapshot;
 }
@@ -30,6 +62,7 @@ public sealed class StageRuleSetRegistry
     public StageRuleSetRegistry()
     {
         Register(_fallback);
+        Register(new CopperRuleSet());
     }
 
     public void Register(IStageRuleSet ruleSet)

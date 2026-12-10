@@ -20,3 +20,18 @@ public sealed record EnterWorldResult(
     bool Success,
     string Message,
     PlayerCharacter? Character);
+
+public sealed record BreakthroughResult(
+    bool Success,
+    string Message,
+    PlayerCharacter? Character);
+
+public sealed record StrikerCastResult(
+    bool Success,
+    string Message,
+    StrikerEffectSnapshot? Effect);
+
+public sealed record UpdateCultivationRequest(
+    string? Stage,
+    string? CoreAspect,
+    float? CoreDensity);

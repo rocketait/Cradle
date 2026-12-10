@@ -1001,3 +1001,231 @@ button:disabled {
         flex: 1 1 0;
     }
 }
+
+
+/* Sacred Arts Core Bars HUD & Touch Action Pad */
+.core-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 240px;
+}
+
+.core-bar-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.14rem;
+}
+
+.core-bar-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.core-bar-label strong {
+    color: var(--text);
+}
+
+.bar-track {
+    position: relative;
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+}
+
+.bar-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    transition: width 0.08s linear;
+}
+
+.bar-fill-madra {
+    background: linear-gradient(90deg, #0284c7, var(--accent));
+}
+
+.bar-fill-madra.overfilled {
+    background: linear-gradient(90deg, var(--accent), #facc15);
+}
+
+/* 100% base capacity tick on a 125% overfill bar = 80% position */
+.bar-overfill-mark {
+    position: absolute;
+    left: 80%;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: rgba(255, 255, 255, 0.65);
+}
+
+.bar-fill-density {
+    background: linear-gradient(90deg, #059669, var(--jade));
+}
+
+.bar-fill-heat {
+    background: linear-gradient(90deg, var(--gold), #f97316);
+}
+
+.bar-fill-heat.burned {
+    background: linear-gradient(90deg, #ef4444, #b91c1c);
+}
+
+.hud-resonance {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--muted);
+    margin-top: 0.1rem;
+}
+
+.resonance-good {
+    color: var(--jade);
+}
+
+.resonance-bad {
+    color: var(--danger);
+}
+
+.action-pad {
+    position: absolute;
+    right: 1.15rem;
+    bottom: 10.6rem;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.5rem;
+    z-index: 6;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.action-pad-row {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.action-btn {
+    width: 66px;
+    height: 66px;
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 2px solid var(--border);
+    background: rgba(15, 20, 25, 0.82);
+    color: var(--text);
+    backdrop-filter: blur(4px);
+    touch-action: none;
+}
+
+.action-btn small {
+    font-size: 0.64rem;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+.action-btn-cycle {
+    border-color: rgba(56, 189, 248, 0.6);
+}
+
+.action-btn-cycle.active {
+    background: rgba(56, 189, 248, 0.28);
+    border-color: var(--accent);
+    transform: scale(0.95);
+}
+
+.action-btn-focus {
+    border-color: rgba(34, 197, 94, 0.6);
+}
+
+.action-btn-focus.active {
+    background: rgba(34, 197, 94, 0.28);
+    border-color: var(--jade);
+    transform: scale(0.95);
+}
+
+.btn-breakthrough {
+    background: linear-gradient(135deg, #f59e0b, #facc15);
+    color: #1c1304;
+    border: 2px solid #fef08a;
+    border-radius: 999px;
+    padding: 0.5rem 0.95rem;
+    font-weight: 700;
+    box-shadow: 0 0 18px rgba(245, 158, 11, 0.55);
+}
+
+/* Admin Character Cultivation Controls */
+.list-item-column {
+    flex-direction: column;
+    align-items: stretch;
+    cursor: default;
+}
+
+.char-inspect-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.cultivation-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+}
+
+.compact-select {
+    padding: 0.45rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.84rem;
+}
+
+@media (max-width: 640px) {
+    .core-bars {
+        min-width: 0;
+    }
+
+    .action-pad {
+        right: 0.75rem;
+        bottom: 8.6rem;
+    }
+
+    .action-btn {
+        width: 58px;
+        height: 58px;
+        font-size: 0.8rem;
+    }
+}
+
+
+/* Attunement Bar & Strike Button */
+.bar-fill-attune {
+    background: linear-gradient(90deg, #a855f7, #f59e0b);
+}
+
+.resonance-attune {
+    color: #c084fc;
+}
+
+.action-btn-strike {
+    border-color: rgba(245, 158, 11, 0.7);
+}
+
+.action-btn-strike:active:not(:disabled) {
+    background: rgba(245, 158, 11, 0.3);
+    border-color: var(--gold);
+    transform: scale(0.94);
+}

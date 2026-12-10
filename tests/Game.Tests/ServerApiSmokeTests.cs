@@ -234,6 +234,35 @@ public sealed class ServerApiSmokeTests : IClassFixture<ServerApiSmokeTests.Game
         }
     }
 
+    [Fact]
+    public async Task AdminCultivationEndpoint_UpdatesStageAspectAndDensity()
+    {
+        var testAdmin = await (await _client.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginRequest("TestAdmin"))).Content.ReadFromJsonAsync<Account>();
+        Assert.NotNull(testAdmin);
+
+        var character = await (await _client.PostAsJsonAsync(
+            "/api/characters",
+            new CreateCharacterRequest(testAdmin!.Id, "CultivationAdminTest"))).Content.ReadFromJsonAsync<PlayerCharacter>();
+        Assert.NotNull(character);
+        Assert.Equal("Foundation", character!.Stage);
+        Assert.Equal(AuraAspects.Pure, character.CoreAspect);
+
+        using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/admin/characters/{character.Id}/cultivation");
+        req.Headers.Add("X-Account-Id", testAdmin.Id.ToString());
+        req.Content = JsonContent.Create(new UpdateCultivationRequest("Copper", "Fire", 75f));
+
+        var res = await _client.SendAsync(req);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+
+        var updated = await res.Content.ReadFromJsonAsync<PlayerCharacter>();
+        Assert.NotNull(updated);
+        Assert.Equal("Copper", updated!.Stage);
+        Assert.Equal("Fire", updated.CoreAspect);
+        Assert.Equal(75f, updated.CoreDensity);
+    }
+
     /// <summary>
     /// Boots <see cref="Program"/> in memory and swaps LocalDB for an isolated EF Core In-Memory database
     /// so API smoke tests execute cleanly in under two seconds.

@@ -422,6 +422,66 @@ adminGroup.MapDelete("/characters/{characterId:guid}", async (
     return Results.NoContent();
 });
 
+adminGroup.MapPut("/characters/{characterId:guid}/cultivation", async (
+    Guid characterId,
+    UpdateCultivationRequest request,
+    IPlayerRepository players,
+    IAccountRepository accounts,
+    TickEngine tickEngine,
+    CancellationToken ct) =>
+{
+    var character = await players.GetByIdAsync(characterId, ct);
+    if (character is null)
+    {
+        return Results.NotFound(new { error = "Character not found." });
+    }
+
+    if (!string.IsNullOrWhiteSpace(request.Stage))
+    {
+        var normalizedStage = request.Stage.Trim();
+        if (!normalizedStage.Equals("Foundation", StringComparison.OrdinalIgnoreCase) &&
+            !normalizedStage.Equals("Copper", StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.BadRequest(new { error = "Supported stages for Build 3 are Foundation and Copper." });
+        }
+
+        character.Stage = normalizedStage.Equals("Copper", StringComparison.OrdinalIgnoreCase)
+            ? "Copper"
+            : "Foundation";
+    }
+
+    if (!string.IsNullOrWhiteSpace(request.CoreAspect))
+    {
+        if (!AuraAspects.IsValid(request.CoreAspect))
+        {
+            return Results.BadRequest(new { error = $"Unknown CoreAspect '{request.CoreAspect}'." });
+        }
+
+        character.CoreAspect = AuraAspects.Normalize(request.CoreAspect);
+        character.AttunementAspect = null;
+        character.AttunementProgress = 0f;
+    }
+
+    if (request.CoreDensity.HasValue)
+    {
+        character.CoreDensity = Math.Clamp(request.CoreDensity.Value, 0f, 100f);
+    }
+
+    character.LastSeenAt = DateTime.UtcNow;
+    players.MarkStateUpdated(character);
+    await players.FlushCharacterAsync(character.Id, ct);
+    await accounts.UpdateHighestStageIfHigherAsync(character.AccountId, character.Stage, ct);
+
+    // Apply immediately to live simulation if this character is currently in-world.
+    tickEngine.ApplyAdminCultivationUpdate(
+        character.Id,
+        character.Stage,
+        character.CoreAspect,
+        character.CoreDensity);
+
+    return Results.Ok(character);
+});
+
 app.MapHub<GameHub>("/gamehub");
 
 app.Run();
