@@ -3,91 +3,150 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Cradle RPG — Lobby &amp; World Canvas</title>
+    <title>Cradle RPG</title>
     <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-    <!-- Panel 1: Top Server Heartbeat Status Bar (always visible in Lobby & World views) -->
+    <!-- Clean Player Game Header (server diagnostics live in /admin) -->
     <header class="status-bar">
         <div class="brand">
             <h1>Cradle RPG</h1>
-            <span class="subtitle">Lobby &amp; Heartbeat &bull; World Canvas Prototype</span>
+            <span class="subtitle">Sacred Arts Persistent Realm</span>
         </div>
 
-        <div class="metrics">
+        <div class="header-right">
             <div class="metric">
-                <span class="label">SignalR</span>
+                <span class="label">Realm</span>
                 <span id="signalr-badge" class="badge badge-warn">Connecting...</span>
             </div>
-            <div class="metric">
-                <span class="label">Server Tick</span>
-                <span id="tick-value" class="value">0</span>
-            </div>
-            <div class="metric">
-                <span class="label">Tick Rate</span>
-                <span id="tick-rate-value" class="value">-- tps</span>
-            </div>
-            <div class="metric">
-                <span class="label">Active Players</span>
-                <span id="active-players-value" class="value">0</span>
-            </div>
-            <div class="metric">
-                <span class="label">Uptime</span>
-                <span id="uptime-value" class="value">00:00:00</span>
-            </div>
-            <div class="metric">
-                <span class="label">SQL LocalDB</span>
-                <span id="db-badge" class="badge badge-warn">Checking...</span>
-            </div>
+            <a id="header-admin-link" href="/admin" class="btn-link btn-secondary hidden">Admin Console</a>
         </div>
     </header>
 
-    <!-- Lobby View (Accounts & Characters) -->
-    <main id="lobby-view" class="workspace">
-        <!-- Panel 2: Account Selector & Creator -->
-        <section class="panel" id="account-panel">
-            <h2>Accounts</h2>
-            <form id="account-form" class="inline-form">
-                <input
-                    id="account-name-input"
-                    type="text"
-                    maxlength="64"
-                    placeholder="Account display name..."
-                    autocomplete="off"
-                    required
-                />
-                <button type="submit" class="btn-primary">Create Account</button>
-            </form>
-            <p id="account-message" class="feedback"></p>
-            <ul id="account-list" class="item-list"></ul>
-        </section>
-
-        <!-- Panel 3: Character Selector, Creator & Enter World -->
-        <section class="panel hidden" id="character-panel">
-            <h2>Characters &mdash; <span id="selected-account-label"></span></h2>
-
-            <div id="active-session-banner" class="session-banner hidden">
-                <span id="active-session-text"></span>
-                <button type="button" id="leave-world-btn" class="btn-danger">Leave World</button>
+    <!-- Screen 1: Player Login Page (no password yet; never lists other players' accounts) -->
+    <main id="login-view" class="page-center">
+        <section class="auth-card">
+            <div class="auth-header">
+                <span class="eyebrow">Welcome, Sacred Artist</span>
+                <h2>Sign In</h2>
+                <p class="auth-subtitle">Enter your account name to access your characters, or create a new account.</p>
             </div>
 
-            <form id="character-form" class="inline-form">
+            <form id="login-form" class="auth-form">
+                <label class="field-label" for="login-name-input">Account Name</label>
                 <input
-                    id="character-name-input"
+                    id="login-name-input"
                     type="text"
                     maxlength="64"
-                    placeholder="New character name..."
-                    autocomplete="off"
+                    placeholder="Enter account name..."
+                    autocomplete="username"
                     required
                 />
-                <button type="submit" class="btn-primary">Create Character</button>
+
+                <div class="auth-actions">
+                    <button type="submit" class="btn-primary">Sign In</button>
+                    <button type="button" id="register-account-btn" class="btn-secondary">Create Account</button>
+                </div>
             </form>
-            <p id="character-message" class="feedback"></p>
-            <ul id="character-list" class="item-list"></ul>
+
+            <p id="login-message" class="feedback"></p>
         </section>
     </main>
 
-    <!-- World Canvas View (shown when active character enters the world) -->
+    <!-- Screen 2: Player Character Selection Page -->
+    <main id="character-select-view" class="page-shell hidden">
+        <section class="account-bar">
+            <div class="account-bar-info">
+                <span class="eyebrow">Signed In As</span>
+                <div class="account-bar-title">
+                    <h2 id="active-account-name">---</h2>
+                    <span id="active-account-legacy" class="badge badge-ok">Legacy: Foundation</span>
+                    <span id="active-account-admin-badge" class="badge badge-admin hidden">Admin</span>
+                </div>
+            </div>
+
+            <div class="account-bar-actions">
+                <button type="button" id="open-create-char-btn" class="btn-primary">+ New Character</button>
+                <a id="roster-admin-link" href="/admin" class="btn-link btn-secondary hidden">Admin Console</a>
+                <button type="button" id="sign-out-btn" class="btn-secondary">Sign Out</button>
+            </div>
+        </section>
+
+        <p id="roster-message" class="feedback"></p>
+
+        <section id="character-roster" class="roster-grid"></section>
+    </main>
+
+    <!-- Screen 3: Character Creation Page -->
+    <main id="character-create-view" class="page-center hidden">
+        <section class="create-card">
+            <div class="create-header">
+                <div>
+                    <span class="eyebrow">New Sacred Artist</span>
+                    <h2>Create Character</h2>
+                </div>
+                <button type="button" id="back-to-roster-btn" class="btn-secondary">Back to Roster</button>
+            </div>
+
+            <form id="create-character-form" class="auth-form">
+                <label class="field-label" for="create-char-name-input">Character Name</label>
+                <input
+                    id="create-char-name-input"
+                    type="text"
+                    maxlength="64"
+                    placeholder="Choose a name..."
+                    autocomplete="off"
+                    required
+                />
+
+                <div class="creation-section">
+                    <span class="field-label">Starting Origin</span>
+                    <div class="origin-grid">
+                        <div class="origin-card origin-selected">
+                            <div class="origin-head">
+                                <strong>Isolated Valley</strong>
+                                <span class="badge badge-ok">Unlocked</span>
+                            </div>
+                            <p class="origin-desc">StartingValley_Center &bull; 0.2x ambient Vital Aura. Default origin for Foundation legacy.</p>
+                        </div>
+                        <div class="origin-card origin-locked">
+                            <div class="origin-head">
+                                <strong>Frontier Sect</strong>
+                                <span class="badge badge-warn">Gold Legacy</span>
+                            </div>
+                            <p class="origin-desc">1.5x ambient Vital Aura. Unlocks when any character on your account reaches Gold.</p>
+                        </div>
+                        <div class="origin-card origin-locked">
+                            <div class="origin-head">
+                                <strong>Heartland Empire</strong>
+                                <span class="badge badge-warn">Lord Legacy</span>
+                            </div>
+                            <p class="origin-desc">3.0x+ ambient Vital Aura. Unlocks when your account legacy reaches Lord.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="creation-section">
+                    <span class="field-label">Starting Advancement Stage</span>
+                    <div class="stage-pips">
+                        <span class="pip active">Foundation</span>
+                        <span class="pip">Copper</span>
+                        <span class="pip">Iron</span>
+                        <span class="pip">Jade</span>
+                    </div>
+                </div>
+
+                <p id="create-char-message" class="feedback"></p>
+
+                <div class="auth-actions">
+                    <button type="submit" class="btn-primary">Create Character</button>
+                    <button type="button" id="cancel-create-char-btn" class="btn-secondary">Cancel</button>
+                </div>
+            </form>
+        </section>
+    </main>
+
+    <!-- Screen 4: World Canvas View -->
     <section id="world-view" class="world-view hidden">
         <canvas id="world-canvas" class="world-canvas"></canvas>
 
@@ -117,9 +176,7 @@
         </div>
     </section>
 
-    <!-- SignalR Browser Client (no bundler required) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js" crossorigin="anonymous"></script>
-    <!-- Compiled by Microsoft.TypeScript.MSBuild from src/Game.WebClient/src/app.ts -->
     <script type="module" src="/js/app.js"></script>
 </body>
 </html>

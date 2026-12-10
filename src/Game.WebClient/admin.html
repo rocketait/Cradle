@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cradle RPG — Admin Console</title>
+    <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+    <!-- Top Server Heartbeat & Telemetry Bar (Admin-only operational diagnostics) -->
+    <header class="status-bar">
+        <div class="brand">
+            <h1>Cradle RPG &mdash; Admin</h1>
+            <span class="subtitle">Server Telemetry, Accounts &amp; Permissions</span>
+        </div>
+
+        <div class="metrics">
+            <div class="metric">
+                <span class="label">SignalR</span>
+                <span id="signalr-badge" class="badge badge-warn">Connecting...</span>
+            </div>
+            <div class="metric">
+                <span class="label">Server Tick</span>
+                <span id="tick-value" class="value">0</span>
+            </div>
+            <div class="metric">
+                <span class="label">Tick Rate</span>
+                <span id="tick-rate-value" class="value">-- tps</span>
+            </div>
+            <div class="metric">
+                <span class="label">Active Players</span>
+                <span id="active-players-value" class="value">0</span>
+            </div>
+            <div class="metric">
+                <span class="label">Uptime</span>
+                <span id="uptime-value" class="value">00:00:00</span>
+            </div>
+            <div class="metric">
+                <span class="label">SQL LocalDB</span>
+                <span id="db-badge" class="badge badge-warn">Checking...</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Admin Sign-In Gate (verifies Account.IsAdmin == true in SQL) -->
+    <main id="admin-login-view" class="page-center">
+        <section class="auth-card">
+            <div class="auth-header">
+                <span class="eyebrow">Restricted Operations Console</span>
+                <h2>Admin Sign In</h2>
+                <p class="auth-subtitle">
+                    Sign in with an account that has <code>IsAdmin = true</code> in SQL
+                    (seeded test account: <strong>TestAdmin</strong>).
+                </p>
+            </div>
+
+            <form id="admin-login-form" class="auth-form">
+                <label class="field-label" for="admin-login-input">Admin Account Name</label>
+                <input
+                    id="admin-login-input"
+                    type="text"
+                    maxlength="64"
+                    placeholder="TestAdmin"
+                    autocomplete="username"
+                    required
+                />
+
+                <div class="auth-actions">
+                    <button type="submit" class="btn-primary">Unlock Admin Console</button>
+                    <a href="/" class="btn-link btn-secondary">Back to Game Client</a>
+                </div>
+            </form>
+
+            <p id="admin-login-message" class="feedback"></p>
+        </section>
+    </main>
+
+    <!-- Admin Dashboard -->
+    <main id="admin-dashboard-view" class="page-shell hidden">
+        <section class="account-bar">
+            <div class="account-bar-info">
+                <span class="eyebrow">Authenticated Administrator</span>
+                <div class="account-bar-title">
+                    <h2 id="admin-identity-name">---</h2>
+                    <span class="badge badge-admin">Admin</span>
+                </div>
+            </div>
+
+            <div class="account-bar-actions">
+                <button type="button" id="admin-refresh-all-btn" class="btn-secondary">Refresh All</button>
+                <a href="/" class="btn-link btn-secondary">Open Player Client</a>
+                <button type="button" id="admin-sign-out-btn" class="btn-danger-outline">Sign Out</button>
+            </div>
+        </section>
+
+        <p id="admin-global-message" class="feedback"></p>
+
+        <!-- Active World Sessions Panel -->
+        <section class="panel admin-panel-full">
+            <div class="panel-header-row">
+                <h2>Live World Sessions (<span id="session-count-label">0</span>)</h2>
+                <button type="button" id="refresh-sessions-btn" class="btn-secondary">Refresh Sessions</button>
+            </div>
+            <ul id="admin-sessions-list" class="item-list"></ul>
+        </section>
+
+        <!-- Accounts Manager & Character Inspector -->
+        <section class="admin-grid">
+            <div class="panel">
+                <div class="panel-header-row">
+                    <h2>Accounts &amp; Permissions (<span id="account-count-label">0</span>)</h2>
+                </div>
+
+                <form id="admin-create-account-form" class="admin-create-form">
+                    <input
+                        id="admin-new-account-input"
+                        type="text"
+                        maxlength="64"
+                        placeholder="Create new account..."
+                        autocomplete="off"
+                        required
+                    />
+                    <label class="checkbox-field">
+                        <input id="admin-new-account-isadmin" type="checkbox" />
+                        <span>Admin</span>
+                    </label>
+                    <button type="submit" class="btn-primary">Create</button>
+                </form>
+
+                <input
+                    id="admin-account-search"
+                    type="text"
+                    class="search-input"
+                    placeholder="Filter accounts by name..."
+                    autocomplete="off"
+                />
+
+                <p id="admin-accounts-message" class="feedback"></p>
+                <ul id="admin-accounts-list" class="item-list"></ul>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header-row">
+                    <h2>Character Inspector &mdash; <span id="inspected-account-label">None Selected</span></h2>
+                </div>
+                <p id="admin-characters-message" class="feedback"></p>
+                <ul id="admin-characters-list" class="item-list">
+                    <li class="empty-item">Select an account on the left to inspect or manage its characters.</li>
+                </ul>
+            </div>
+        </section>
+    </main>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js" crossorigin="anonymous"></script>
+    <script type="module" src="/js/admin.js"></script>
+</body>
+</html>

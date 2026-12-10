@@ -1,33 +1,63 @@
-import { AccountDto, PlayerCharacterDto } from "./models.js";
+import { AccountDto, ActiveSessionDto, PlayerCharacterDto } from "./models.js";
+
+async function parseError(response: Response): Promise<string> {
+    let errorMessage = `Request failed (${response.status})`;
+    try {
+        const payload = (await response.json()) as { error?: string };
+        if (payload?.error) {
+            errorMessage = payload.error;
+        }
+    } catch {
+        // Fall back to HTTP status text if body is not JSON.
+    }
+    return errorMessage;
+}
 
 async function parseJsonOrThrow<T>(response: Response): Promise<T> {
     if (!response.ok) {
-        let errorMessage = `Request failed (${response.status})`;
-        try {
-            const payload = (await response.json()) as { error?: string };
-            if (payload?.error) {
-                errorMessage = payload.error;
-            }
-        } catch {
-            // Fall back to HTTP status text if body is not JSON.
-        }
-        throw new Error(errorMessage);
+        throw new Error(await parseError(response));
     }
-
     return (await response.json()) as T;
 }
 
-export async function getAccounts(): Promise<AccountDto[]> {
-    const response = await fetch("/api/accounts");
-    return parseJsonOrThrow<AccountDto[]>(response);
+async function ensureOk(response: Response): Promise<void> {
+    if (!response.ok) {
+        throw new Error(await parseError(response));
+    }
 }
 
-export async function createAccount(displayName: string): Promise<AccountDto> {
-    const response = await fetch("/api/accounts", {
+function adminHeaders(adminAccountId: string, includeJson = false): Record<string, string> {
+    const headers: Record<string, string> = {
+        "X-Account-Id": adminAccountId
+    };
+    if (includeJson) {
+        headers["Content-Type"] = "application/json";
+    }
+    return headers;
+}
+
+// --- Player Client Endpoints ---
+
+export async function loginAccount(displayName: string): Promise<AccountDto> {
+    const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ displayName })
     });
+    return parseJsonOrThrow<AccountDto>(response);
+}
+
+export async function registerAccount(displayName: string): Promise<AccountDto> {
+    const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName })
+    });
+    return parseJsonOrThrow<AccountDto>(response);
+}
+
+export async function getAccountById(accountId: string): Promise<AccountDto> {
+    const response = await fetch(`/api/auth/accounts/${encodeURIComponent(accountId)}`);
     return parseJsonOrThrow<AccountDto>(response);
 }
 
@@ -45,33 +75,93 @@ export async function createCharacter(accountId: string, name: string): Promise<
     return parseJsonOrThrow<PlayerCharacterDto>(response);
 }
 
-async function ensureOk(response: Response): Promise<void> {
-    if (response.ok) {
-        return;
-    }
-
-    let errorMessage = `Request failed (${response.status})`;
-    try {
-        const payload = (await response.json()) as { error?: string };
-        if (payload?.error) {
-            errorMessage = payload.error;
-        }
-    } catch {
-        // Fall back to HTTP status text if body is not JSON.
-    }
-    throw new Error(errorMessage);
-}
-
-export async function deleteAccount(accountId: string): Promise<void> {
-    const response = await fetch(`/api/accounts/${encodeURIComponent(accountId)}`, {
+export async function deleteCharacter(characterId: string): Promise<void> {
+    const response = await fetch(`/api/characters/${encodeURIComponent(characterId)}`, {
         method: "DELETE"
     });
     await ensureOk(response);
 }
 
-export async function deleteCharacter(characterId: string): Promise<void> {
-    const response = await fetch(`/api/characters/${encodeURIComponent(characterId)}`, {
-        method: "DELETE"
+// --- Admin Console Endpoints (requires SQL IsAdmin = true via X-Account-Id header) ---
+
+export async function adminGetAccounts(adminAccountId: string): Promise<AccountDto[]> {
+    const response = await fetch("/api/admin/accounts", {
+        headers: adminHeaders(adminAccountId)
     });
+    return parseJsonOrThrow<AccountDto[]>(response);
+}
+
+export async function adminGetSessions(adminAccountId: string): Promise<ActiveSessionDto[]> {
+    const response = await fetch("/api/admin/sessions", {
+        headers: adminHeaders(adminAccountId)
+    });
+    return parseJsonOrThrow<ActiveSessionDto[]>(response);
+}
+
+export async function adminGetCharacters(
+    adminAccountId: string,
+    targetAccountId: string
+): Promise<PlayerCharacterDto[]> {
+    const response = await fetch(
+        `/api/admin/accounts/${encodeURIComponent(targetAccountId)}/characters`,
+        { headers: adminHeaders(adminAccountId) }
+    );
+    return parseJsonOrThrow<PlayerCharacterDto[]>(response);
+}
+
+export async function adminCreateAccount(
+    adminAccountId: string,
+    displayName: string,
+    isAdmin: boolean
+): Promise<AccountDto> {
+    const response = await fetch("/api/admin/accounts", {
+        method: "POST",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify({ displayName, isAdmin })
+    });
+    return parseJsonOrThrow<AccountDto>(response);
+}
+
+export async function adminSetAdminStatus(
+    adminAccountId: string,
+    targetAccountId: string,
+    isAdmin: boolean
+): Promise<AccountDto> {
+    const response = await fetch(
+        `/api/admin/accounts/${encodeURIComponent(targetAccountId)}/admin`,
+        {
+            method: "PUT",
+            headers: adminHeaders(adminAccountId, true),
+            body: JSON.stringify({ isAdmin })
+        }
+    );
+    return parseJsonOrThrow<AccountDto>(response);
+}
+
+export async function adminDeleteAccount(
+    adminAccountId: string,
+    targetAccountId: string
+): Promise<void> {
+    const response = await fetch(
+        `/api/admin/accounts/${encodeURIComponent(targetAccountId)}`,
+        {
+            method: "DELETE",
+            headers: adminHeaders(adminAccountId)
+        }
+    );
+    await ensureOk(response);
+}
+
+export async function adminDeleteCharacter(
+    adminAccountId: string,
+    characterId: string
+): Promise<void> {
+    const response = await fetch(
+        `/api/admin/characters/${encodeURIComponent(characterId)}`,
+        {
+            method: "DELETE",
+            headers: adminHeaders(adminAccountId)
+        }
+    );
     await ensureOk(response);
 }

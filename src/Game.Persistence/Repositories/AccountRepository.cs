@@ -7,7 +7,7 @@ namespace Game.Persistence.Repositories;
 
 /// <summary>
 /// EF Core implementation of <see cref="IAccountRepository"/>.
-/// Account creations and deletions commit synchronously so immediate UI refreshes stay consistent with SQL.
+/// Account creations, permission updates, and deletions commit synchronously so immediate UI refreshes stay consistent with SQL.
 /// </summary>
 public sealed class AccountRepository : IAccountRepository
 {
@@ -27,7 +27,8 @@ public sealed class AccountRepository : IAccountRepository
         await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         return await db.Accounts
             .AsNoTracking()
-            .OrderByDescending(a => a.CreatedAt)
+            .OrderByDescending(a => a.IsAdmin)
+            .ThenByDescending(a => a.CreatedAt)
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
@@ -41,7 +42,26 @@ public sealed class AccountRepository : IAccountRepository
             .ConfigureAwait(false);
     }
 
-    public async Task<Account> CreateAccountAsync(string displayName, CancellationToken ct = default)
+    public async Task<Account?> GetByDisplayNameAsync(string displayName, CancellationToken ct = default)
+    {
+        var trimmed = displayName?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return null;
+        }
+
+        var normalized = trimmed.ToLowerInvariant();
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Accounts
+            .AsNoTracking()
+            .FirstOrDefaultAsync(a => a.DisplayName.ToLower() == normalized, ct)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<Account> CreateAccountAsync(
+        string displayName,
+        bool isAdmin = false,
+        CancellationToken ct = default)
     {
         var trimmedName = displayName?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(trimmedName))
@@ -54,6 +74,7 @@ public sealed class AccountRepository : IAccountRepository
             Id = Guid.NewGuid(),
             DisplayName = trimmedName,
             HighestStageReached = "Foundation",
+            IsAdmin = isAdmin,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -62,6 +83,57 @@ public sealed class AccountRepository : IAccountRepository
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         return account;
+    }
+
+    public async Task<Account?> SetAdminStatusAsync(Guid accountId, bool isAdmin, CancellationToken ct = default)
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var account = await db.Accounts
+            .FirstOrDefaultAsync(a => a.Id == accountId, ct)
+            .ConfigureAwait(false);
+
+        if (account is null)
+        {
+            return null;
+        }
+
+        account.IsAdmin = isAdmin;
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return account;
+    }
+
+    public async Task<Account?> EnsureSeedAdminAsync(string displayName, CancellationToken ct = default)
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        if (await db.Accounts.AnyAsync(a => a.IsAdmin, ct).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var normalized = displayName.Trim().ToLowerInvariant();
+        var existing = await db.Accounts
+            .FirstOrDefaultAsync(a => a.DisplayName.ToLower() == normalized, ct)
+            .ConfigureAwait(false);
+
+        if (existing is not null)
+        {
+            existing.IsAdmin = true;
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return existing;
+        }
+
+        var seeded = new Account
+        {
+            Id = Guid.NewGuid(),
+            DisplayName = displayName.Trim(),
+            HighestStageReached = "Foundation",
+            IsAdmin = true,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        db.Accounts.Add(seeded);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return seeded;
     }
 
     public async Task<bool> DeleteAccountAsync(Guid accountId, CancellationToken ct = default)

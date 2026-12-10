@@ -4,6 +4,7 @@ export interface AccountDto {
     id: string;
     displayName: string;
     highestStageReached: string;
+    isAdmin: boolean;
     createdAt: string;
 }
 
@@ -18,6 +19,15 @@ export interface PlayerCharacterDto {
     version: number;
     createdAt: string;
     lastSeenAt: string;
+}
+
+export interface ActiveSessionDto {
+    connectionId: string;
+    characterId: string;
+    accountId: string;
+    characterName: string;
+    zoneId: string;
+    enteredAtUtc: string;
 }
 
 export interface ServerStatusSnapshot {
@@ -45,4 +55,3 @@ export interface WorldEntityView {
     facingY: number;
     isLocal: boolean;
 }
-

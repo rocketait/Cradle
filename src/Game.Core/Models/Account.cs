@@ -14,5 +14,10 @@ public sealed class Account
     /// </summary>
     public string HighestStageReached { get; set; } = "Foundation";
 
+    /// <summary>
+    /// Grants access to the <c>/admin</c> dashboard and <c>/api/admin/*</c> endpoints.
+    /// </summary>
+    public bool IsAdmin { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

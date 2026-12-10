@@ -21,13 +21,14 @@
   <ItemGroup>
     <Content Include="tsconfig.json" />
     <None Include="index.html" />
+    <None Include="admin.html" />
     <None Include="styles.css" />
   </ItemGroup>
 
   <!-- Copies static HTML/CSS alongside the TypeScript JS output in Game.Server/wwwroot. -->
   <Target Name="SyncWebClientAssetsToServer" AfterTargets="Build">
     <MakeDir Directories="..\Game.Server\wwwroot" />
-    <Copy SourceFiles="index.html;styles.css" DestinationFolder="..\Game.Server\wwwroot" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="index.html;admin.html;styles.css" DestinationFolder="..\Game.Server\wwwroot" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

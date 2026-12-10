@@ -1,3 +1,4 @@
+using Game.Core.Models;
 using Game.Core.Repositories;
 using Game.Core.Simulation;
 using Game.Persistence;
@@ -29,7 +30,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<GameLoop>());
 
 var app = builder.Build();
 
-// Auto-apply pending EF Core migrations on startup (or EnsureCreated for non-relational test providers).
+// Auto-apply pending EF Core migrations on startup (or EnsureCreated for non-relational test providers),
+// and ensure at least one admin account ("TestAdmin") exists for initial testing.
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<GameDbContext>>();
@@ -43,6 +45,16 @@ await using (var scope = app.Services.CreateAsyncScope())
     {
         await db.Database.EnsureCreatedAsync();
     }
+
+    var accountRepository = scope.ServiceProvider.GetRequiredService<IAccountRepository>();
+    var seededAdmin = await accountRepository.EnsureSeedAdminAsync("TestAdmin");
+    if (seededAdmin is not null)
+    {
+        app.Logger.LogInformation(
+            "Seeded default admin account '{DisplayName}' ({AccountId}).",
+            seededAdmin.DisplayName,
+            seededAdmin.Id);
+    }
 }
 
 // Graceful shutdown hook to flush any dirty in-memory character state before host exit.
@@ -55,18 +67,42 @@ app.Lifetime.ApplicationStopping.Register(() =>
     playerRepository.FlushAllAsync().GetAwaiter().GetResult();
 });
 
-// Serve the TypeScript-compiled Game.WebClient dashboard from wwwroot.
+// Serve the TypeScript-compiled Game.WebClient pages (index.html for players, admin.html for admins).
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
-// Minimal REST API endpoints for Build 1 Lobby flows.
-app.MapGet("/api/accounts", async (IAccountRepository accounts, CancellationToken ct) =>
+app.MapGet("/admin", (IWebHostEnvironment env) =>
 {
-    var list = await accounts.GetAllAsync(ct);
-    return Results.Ok(list);
+    var adminPagePath = Path.Combine(env.WebRootPath, "admin.html");
+    return File.Exists(adminPagePath)
+        ? Results.File(adminPagePath, "text/html; charset=utf-8")
+        : Results.NotFound("Admin UI has not been built yet.");
 });
 
-app.MapPost("/api/accounts", async (
+// -------------------------------------------------------------------------
+// Player Auth & Character Endpoints (never expose other players' accounts)
+// -------------------------------------------------------------------------
+
+app.MapPost("/api/auth/login", async (
+    LoginRequest request,
+    IAccountRepository accounts,
+    CancellationToken ct) =>
+{
+    if (string.IsNullOrWhiteSpace(request.DisplayName))
+    {
+        return Results.BadRequest(new { error = "Account name is required." });
+    }
+
+    var account = await accounts.GetByDisplayNameAsync(request.DisplayName, ct);
+    if (account is null)
+    {
+        return Results.NotFound(new { error = $"No account named \"{request.DisplayName.Trim()}\" was found." });
+    }
+
+    return Results.Ok(account);
+});
+
+app.MapPost("/api/auth/register", async (
     CreateAccountRequest request,
     IAccountRepository accounts,
     CancellationToken ct) =>
@@ -76,8 +112,25 @@ app.MapPost("/api/accounts", async (
         return Results.BadRequest(new { error = "DisplayName is required." });
     }
 
-    var created = await accounts.CreateAccountAsync(request.DisplayName, ct);
+    var existing = await accounts.GetByDisplayNameAsync(request.DisplayName, ct);
+    if (existing is not null)
+    {
+        return Results.Conflict(new { error = $"An account named \"{existing.DisplayName}\" already exists." });
+    }
+
+    var created = await accounts.CreateAccountAsync(request.DisplayName, isAdmin: false, ct);
     return Results.Ok(created);
+});
+
+app.MapGet("/api/auth/accounts/{accountId:guid}", async (
+    Guid accountId,
+    IAccountRepository accounts,
+    CancellationToken ct) =>
+{
+    var account = await accounts.GetByIdAsync(accountId, ct);
+    return account is null
+        ? Results.NotFound(new { error = "Account not found." })
+        : Results.Ok(account);
 });
 
 app.MapGet("/api/accounts/{accountId:guid}/characters", async (
@@ -128,14 +181,143 @@ app.MapPost("/api/characters", async (
     return Results.Ok(created);
 });
 
-app.MapDelete("/api/accounts/{accountId:guid}", async (
+app.MapDelete("/api/characters/{characterId:guid}", async (
+    Guid characterId,
+    IPlayerRepository players,
+    TickEngine tickEngine,
+    GameLoop gameLoop,
+    IHubContext<GameHub> hubContext,
+    CancellationToken ct) =>
+{
+    var deleted = await players.DeleteCharacterAsync(characterId, ct);
+    if (!deleted)
+    {
+        return Results.NotFound(new { error = "Character not found." });
+    }
+
+    var evicted = tickEngine.RemoveSessionsForCharacter(characterId);
+    if (evicted.Count > 0)
+    {
+        await hubContext.Clients.All.SendAsync(GameHub.ServerStatusEvent, gameLoop.BuildCurrentSnapshot(), ct);
+    }
+
+    return Results.NoContent();
+});
+
+// -------------------------------------------------------------------------
+// Admin Endpoints (gated by SQL Account.IsAdmin via X-Account-Id header;
+// swap this single endpoint filter to RequireAuthorization when passwords/JWT land)
+// -------------------------------------------------------------------------
+
+const string AdminAccountItemKey = "VerifiedAdminAccount";
+
+var adminGroup = app.MapGroup("/api/admin")
+    .AddEndpointFilter(async (context, next) =>
+    {
+        var httpContext = context.HttpContext;
+        if (!httpContext.Request.Headers.TryGetValue("X-Account-Id", out var rawAccountId) ||
+            !Guid.TryParse(rawAccountId.ToString(), out var callerAccountId))
+        {
+            return Results.Json(
+                new { error = "Admin sign-in required (missing X-Account-Id header)." },
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        var accounts = httpContext.RequestServices.GetRequiredService<IAccountRepository>();
+        var caller = await accounts.GetByIdAsync(callerAccountId, httpContext.RequestAborted);
+        if (caller is null || !caller.IsAdmin)
+        {
+            return Results.Json(
+                new { error = "Forbidden: admin permissions are required." },
+                statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        httpContext.Items[AdminAccountItemKey] = caller;
+        return await next(context);
+    });
+
+adminGroup.MapGet("/accounts", async (IAccountRepository accounts, CancellationToken ct) =>
+{
+    var list = await accounts.GetAllAsync(ct);
+    return Results.Ok(list);
+});
+
+adminGroup.MapGet("/sessions", (TickEngine tickEngine) =>
+{
+    var sessions = tickEngine.GetActiveSessions();
+    return Results.Ok(sessions);
+});
+
+adminGroup.MapGet("/accounts/{accountId:guid}/characters", async (
     Guid accountId,
+    IAccountRepository accounts,
+    IPlayerRepository players,
+    CancellationToken ct) =>
+{
+    var account = await accounts.GetByIdAsync(accountId, ct);
+    if (account is null)
+    {
+        return Results.NotFound(new { error = "Account not found." });
+    }
+
+    var characters = await players.GetByAccountIdAsync(accountId, ct);
+    return Results.Ok(characters);
+});
+
+adminGroup.MapPost("/accounts", async (
+    AdminCreateAccountRequest request,
+    IAccountRepository accounts,
+    CancellationToken ct) =>
+{
+    if (string.IsNullOrWhiteSpace(request.DisplayName))
+    {
+        return Results.BadRequest(new { error = "DisplayName is required." });
+    }
+
+    var existing = await accounts.GetByDisplayNameAsync(request.DisplayName, ct);
+    if (existing is not null)
+    {
+        return Results.Conflict(new { error = $"An account named \"{existing.DisplayName}\" already exists." });
+    }
+
+    var created = await accounts.CreateAccountAsync(request.DisplayName, request.IsAdmin, ct);
+    return Results.Ok(created);
+});
+
+adminGroup.MapPut("/accounts/{accountId:guid}/admin", async (
+    Guid accountId,
+    SetAdminStatusRequest request,
+    HttpContext httpContext,
+    IAccountRepository accounts,
+    CancellationToken ct) =>
+{
+    var caller = (Account)httpContext.Items[AdminAccountItemKey]!;
+    if (caller.Id == accountId && !request.IsAdmin)
+    {
+        return Results.BadRequest(new { error = "You cannot revoke your own admin permissions." });
+    }
+
+    var updated = await accounts.SetAdminStatusAsync(accountId, request.IsAdmin, ct);
+    return updated is null
+        ? Results.NotFound(new { error = "Account not found." })
+        : Results.Ok(updated);
+});
+
+adminGroup.MapDelete("/accounts/{accountId:guid}", async (
+    Guid accountId,
+    HttpContext httpContext,
     IAccountRepository accounts,
     TickEngine tickEngine,
     GameLoop gameLoop,
     IHubContext<GameHub> hubContext,
     CancellationToken ct) =>
 {
+    var caller = (Account)httpContext.Items[AdminAccountItemKey]!;
+    if (caller.Id == accountId)
+    {
+        return Results.BadRequest(new { error = "You cannot delete the admin account you are currently signed in with." });
+    }
+
     var deleted = await accounts.DeleteAccountAsync(accountId, ct);
     if (!deleted)
     {
@@ -151,7 +333,7 @@ app.MapDelete("/api/accounts/{accountId:guid}", async (
     return Results.NoContent();
 });
 
-app.MapDelete("/api/characters/{characterId:guid}", async (
+adminGroup.MapDelete("/characters/{characterId:guid}", async (
     Guid characterId,
     IPlayerRepository players,
     TickEngine tickEngine,

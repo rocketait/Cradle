@@ -21,25 +21,31 @@ public sealed class ServerApiSmokeTests : IClassFixture<ServerApiSmokeTests.Game
     }
 
     [Fact]
-    public async Task CreateAccount_And_CreateCharacter_EndpointsReturnOkAndPersist()
+    public async Task PlayerAuth_And_Characters_Flow_WorksWithoutAdmin()
     {
-        // 1. Create an account via POST /api/accounts
-        var createAccountResponse = await _client.PostAsJsonAsync(
-            "/api/accounts",
+        // 1. Register a regular player account via POST /api/auth/register
+        var registerResponse = await _client.PostAsJsonAsync(
+            "/api/auth/register",
             new CreateAccountRequest("WeiShi"));
 
-        Assert.Equal(HttpStatusCode.OK, createAccountResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, registerResponse.StatusCode);
 
-        var account = await createAccountResponse.Content.ReadFromJsonAsync<Account>();
+        var account = await registerResponse.Content.ReadFromJsonAsync<Account>();
         Assert.NotNull(account);
         Assert.NotEqual(Guid.Empty, account!.Id);
         Assert.Equal("WeiShi", account.DisplayName);
         Assert.Equal("Foundation", account.HighestStageReached);
+        Assert.False(account.IsAdmin);
 
-        // 2. Verify GET /api/accounts returns the new account
-        var accounts = await _client.GetFromJsonAsync<List<Account>>("/api/accounts");
-        Assert.NotNull(accounts);
-        Assert.Contains(accounts!, a => a.Id == account.Id && a.DisplayName == "WeiShi");
+        // 2. Sign in via POST /api/auth/login (case-insensitive)
+        var loginResponse = await _client.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginRequest("weishi"));
+        Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
+
+        var loggedIn = await loginResponse.Content.ReadFromJsonAsync<Account>();
+        Assert.NotNull(loggedIn);
+        Assert.Equal(account.Id, loggedIn!.Id);
 
         // 3. Create a character via POST /api/characters
         var createCharacterResponse = await _client.PostAsJsonAsync(
@@ -59,43 +65,94 @@ public sealed class ServerApiSmokeTests : IClassFixture<ServerApiSmokeTests.Game
         // 4. Verify GET /api/accounts/{accountId}/characters returns the new character
         var characters = await _client.GetFromJsonAsync<List<PlayerCharacter>>(
             $"/api/accounts/{account.Id}/characters");
-
         Assert.NotNull(characters);
         Assert.Contains(characters!, c => c.Id == character.Id && c.Name == "Lindon");
+
+        // 5. Delete the character via DELETE /api/characters/{characterId}
+        var deleteCharResponse = await _client.DeleteAsync($"/api/characters/{character.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteCharResponse.StatusCode);
+
+        var afterDelete = await _client.GetFromJsonAsync<List<PlayerCharacter>>(
+            $"/api/accounts/{account.Id}/characters");
+        Assert.NotNull(afterDelete);
+        Assert.DoesNotContain(afterDelete!, c => c.Id == character.Id);
     }
 
     [Fact]
-    public async Task DeleteCharacter_And_DeleteAccount_EndpointsReturnNoContentAndRemoveRows()
+    public async Task AdminEndpoints_EnforceSqlIsAdmin_AndManageAccountsAndPermissions()
     {
-        var account = await (await _client.PostAsJsonAsync(
-            "/api/accounts",
-            new CreateAccountRequest("TempAccount"))).Content.ReadFromJsonAsync<Account>();
-        Assert.NotNull(account);
+        // 1. Seeded TestAdmin exists on startup with IsAdmin == true
+        var adminLogin = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest("TestAdmin"));
+        Assert.Equal(HttpStatusCode.OK, adminLogin.StatusCode);
 
-        var char1 = await (await _client.PostAsJsonAsync(
-            "/api/characters",
-            new CreateCharacterRequest(account!.Id, "TempChar1"))).Content.ReadFromJsonAsync<PlayerCharacter>();
-        var char2 = await (await _client.PostAsJsonAsync(
-            "/api/characters",
-            new CreateCharacterRequest(account.Id, "TempChar2"))).Content.ReadFromJsonAsync<PlayerCharacter>();
-        Assert.NotNull(char1);
-        Assert.NotNull(char2);
+        var testAdmin = await adminLogin.Content.ReadFromJsonAsync<Account>();
+        Assert.NotNull(testAdmin);
+        Assert.True(testAdmin!.IsAdmin);
 
-        // Delete one character and verify it disappears.
-        var deleteCharResponse = await _client.DeleteAsync($"/api/characters/{char1!.Id}");
-        Assert.Equal(HttpStatusCode.NoContent, deleteCharResponse.StatusCode);
+        // 2. Missing X-Account-Id -> 401 Unauthorized
+        var unauthResponse = await _client.GetAsync("/api/admin/accounts");
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthResponse.StatusCode);
 
-        var remaining = await _client.GetFromJsonAsync<List<PlayerCharacter>>(
-            $"/api/accounts/{account.Id}/characters");
-        Assert.NotNull(remaining);
-        Assert.DoesNotContain(remaining!, c => c.Id == char1.Id);
-        Assert.Contains(remaining!, c => c.Id == char2!.Id);
+        // 3. Regular non-admin player -> 403 Forbidden
+        var player = await (await _client.PostAsJsonAsync(
+            "/api/auth/register",
+            new CreateAccountRequest("RegularUser"))).Content.ReadFromJsonAsync<Account>();
+        Assert.NotNull(player);
+        Assert.False(player!.IsAdmin);
 
-        // Delete the account and verify 404 on subsequent character lookup.
-        var deleteAccountResponse = await _client.DeleteAsync($"/api/accounts/{account.Id}");
-        Assert.Equal(HttpStatusCode.NoContent, deleteAccountResponse.StatusCode);
+        using (var forbiddenReq = new HttpRequestMessage(HttpMethod.Get, "/api/admin/accounts"))
+        {
+            forbiddenReq.Headers.Add("X-Account-Id", player.Id.ToString());
+            var forbiddenRes = await _client.SendAsync(forbiddenReq);
+            Assert.Equal(HttpStatusCode.Forbidden, forbiddenRes.StatusCode);
+        }
 
-        var missingResponse = await _client.GetAsync($"/api/accounts/{account.Id}/characters");
+        // 4. TestAdmin can list accounts -> 200 OK
+        using (var listReq = new HttpRequestMessage(HttpMethod.Get, "/api/admin/accounts"))
+        {
+            listReq.Headers.Add("X-Account-Id", testAdmin.Id.ToString());
+            var listRes = await _client.SendAsync(listReq);
+            Assert.Equal(HttpStatusCode.OK, listRes.StatusCode);
+
+            var allAccounts = await listRes.Content.ReadFromJsonAsync<List<Account>>();
+            Assert.NotNull(allAccounts);
+            Assert.Contains(allAccounts!, a => a.Id == player.Id);
+        }
+
+        // 5. TestAdmin promotes RegularUser -> RegularUser can now access /api/admin/accounts
+        using (var promoteReq = new HttpRequestMessage(HttpMethod.Put, $"/api/admin/accounts/{player.Id}/admin"))
+        {
+            promoteReq.Headers.Add("X-Account-Id", testAdmin.Id.ToString());
+            promoteReq.Content = JsonContent.Create(new SetAdminStatusRequest(true));
+            var promoteRes = await _client.SendAsync(promoteReq);
+            Assert.Equal(HttpStatusCode.OK, promoteRes.StatusCode);
+        }
+
+        using (var promotedCheckReq = new HttpRequestMessage(HttpMethod.Get, "/api/admin/accounts"))
+        {
+            promotedCheckReq.Headers.Add("X-Account-Id", player.Id.ToString());
+            var promotedCheckRes = await _client.SendAsync(promotedCheckReq);
+            Assert.Equal(HttpStatusCode.OK, promotedCheckRes.StatusCode);
+        }
+
+        // 6. Admin cannot revoke their own admin permissions -> 400 BadRequest
+        using (var selfDemoteReq = new HttpRequestMessage(HttpMethod.Put, $"/api/admin/accounts/{testAdmin.Id}/admin"))
+        {
+            selfDemoteReq.Headers.Add("X-Account-Id", testAdmin.Id.ToString());
+            selfDemoteReq.Content = JsonContent.Create(new SetAdminStatusRequest(false));
+            var selfDemoteRes = await _client.SendAsync(selfDemoteReq);
+            Assert.Equal(HttpStatusCode.BadRequest, selfDemoteRes.StatusCode);
+        }
+
+        // 7. Admin deletes RegularUser -> 204 NoContent and account disappears
+        using (var deleteReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/admin/accounts/{player.Id}"))
+        {
+            deleteReq.Headers.Add("X-Account-Id", testAdmin.Id.ToString());
+            var deleteRes = await _client.SendAsync(deleteReq);
+            Assert.Equal(HttpStatusCode.NoContent, deleteRes.StatusCode);
+        }
+
+        var missingResponse = await _client.GetAsync($"/api/accounts/{player.Id}/characters");
         Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
     }
 

@@ -106,6 +106,32 @@ public sealed class PersistenceTests
         Assert.Null(await verifyDb.Characters.FindAsync(second.Id));
     }
 
+    [Fact]
+    public async Task EnsureSeedAdmin_And_SetAdminStatus_PersistPermissions()
+    {
+        var factory = new InMemoryGameDbContextFactory();
+        var buffer = new CharacterWriteBehindBuffer(factory, NullLogger<CharacterWriteBehindBuffer>.Instance);
+        var accountRepo = new AccountRepository(factory, buffer);
+
+        var seeded = await accountRepo.EnsureSeedAdminAsync("TestAdmin");
+        Assert.NotNull(seeded);
+        Assert.True(seeded!.IsAdmin);
+
+        // Calling again when an admin already exists is a no-op.
+        Assert.Null(await accountRepo.EnsureSeedAdminAsync("TestAdmin"));
+
+        var player = await accountRepo.CreateAccountAsync("RegularPlayer");
+        Assert.False(player.IsAdmin);
+
+        var promoted = await accountRepo.SetAdminStatusAsync(player.Id, isAdmin: true);
+        Assert.NotNull(promoted);
+        Assert.True(promoted!.IsAdmin);
+
+        var loaded = await accountRepo.GetByDisplayNameAsync("regularplayer");
+        Assert.NotNull(loaded);
+        Assert.True(loaded!.IsAdmin);
+    }
+
     private sealed class InMemoryGameDbContextFactory : IDbContextFactory<GameDbContext>
     {
         private readonly DbContextOptions<GameDbContext> _options = new DbContextOptionsBuilder<GameDbContext>()
