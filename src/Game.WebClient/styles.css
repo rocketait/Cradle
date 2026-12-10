@@ -1052,7 +1052,21 @@ button:disabled {
     background: linear-gradient(90deg, var(--accent), #facc15);
 }
 
-/* 100% base capacity tick on a 125% overfill bar = 80% position */
+.bar-fill-madra.deficit {
+    background: linear-gradient(90deg, #b91c1c, #ef4444);
+}
+
+/* Per-character swing reset threshold tick mark on the Core Madra bar */
+.bar-swing-mark {
+    position: absolute;
+    left: 40%;
+    top: 0;
+    bottom: 0;
+    width: 1.5px;
+    background: rgba(56, 189, 248, 0.55);
+}
+
+/* 100% base capacity tick on the overcharge bar (positioned dynamically from OverchargeLimitRatio) */
 .bar-overfill-mark {
     position: absolute;
     left: 80%;
@@ -1079,6 +1093,12 @@ button:disabled {
     font-weight: 600;
     color: var(--muted);
     margin-top: 0.1rem;
+}
+
+.hud-swing {
+    font-size: 0.71rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
 }
 
 .resonance-good {
@@ -1228,4 +1248,47 @@ button:disabled {
     background: rgba(245, 158, 11, 0.3);
     border-color: var(--gold);
     transform: scale(0.94);
+}
+
+/* Admin Vital Aura Field Spawner */
+.aura-spawn-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 0.65rem;
+    align-items: end;
+}
+
+.aura-field-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+}
+
+.aura-field-group input[type="number"],
+.aura-field-group select {
+    width: 100%;
+    padding: 0.5rem 0.65rem;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 0.92rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.aura-spawn-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-top: 0.25rem;
+}
+
+@media (max-width: 640px) {
+    .aura-spawn-actions button[type="submit"] {
+        width: 100%;
+    }
 }

@@ -176,7 +176,8 @@
                     </div>
                     <div class="bar-track bar-track-madra">
                         <div id="hud-madra-fill" class="bar-fill bar-fill-madra"></div>
-                        <div class="bar-overfill-mark" title="100% Base Core Capacity (Overfill stretches core max)"></div>
+                        <div id="hud-madra-swing-mark" class="bar-swing-mark" title="Core Swing Reset Threshold"></div>
+                        <div id="hud-madra-overfill-mark" class="bar-overfill-mark" title="100% Base Core Capacity (Overcharge stretches core max)"></div>
                     </div>
                 </div>
 
@@ -192,7 +193,7 @@
 
                 <div class="core-bar-row">
                     <div class="core-bar-label">
-                        <span>Channel Heat</span>
+                        <span>Channel Strain</span>
                         <strong id="hud-heat-text">0%</strong>
                     </div>
                     <div class="bar-track">
@@ -212,6 +213,7 @@
             </div>
 
             <div id="hud-resonance-text" class="hud-resonance">Resonance: Neutral</div>
+            <div id="hud-swing-text" class="hud-swing">Core Stretch: Over 100% &bull; Deficit 100% (Swing @ 50%)</div>
 
             <div class="hud-stats">
                 <span>Pos <strong id="hud-coords-label">(0.00, 0.00)</strong></span>

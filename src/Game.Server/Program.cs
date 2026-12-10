@@ -464,7 +464,11 @@ adminGroup.MapPut("/characters/{characterId:guid}/cultivation", async (
 
     if (request.CoreDensity.HasValue)
     {
-        character.CoreDensity = Math.Clamp(request.CoreDensity.Value, 0f, 100f);
+        character.CoreDensity = CoreDensityScale.AlignToStage(character.Stage, request.CoreDensity.Value);
+    }
+    else if (!string.IsNullOrWhiteSpace(request.Stage))
+    {
+        character.CoreDensity = CoreDensityScale.AlignToStage(character.Stage, character.CoreDensity);
     }
 
     character.LastSeenAt = DateTime.UtcNow;
@@ -480,6 +484,50 @@ adminGroup.MapPut("/characters/{characterId:guid}/cultivation", async (
         character.CoreDensity);
 
     return Results.Ok(character);
+});
+
+adminGroup.MapPost("/aura/spawn", (
+    SpawnAuraFieldRequest request,
+    TickEngine tickEngine,
+    GameSettings settings) =>
+{
+    if (string.IsNullOrWhiteSpace(request.Aspect) || !AuraAspects.IsValid(request.Aspect))
+    {
+        return Results.BadRequest(new
+        {
+            error = $"Unknown Aspect '{request.Aspect}'. Supported: {string.Join(", ", AuraAspects.All)}."
+        });
+    }
+
+    if (request.Radius < 2f || request.Radius > 32f)
+    {
+        return Results.BadRequest(new { error = "Radius must be between 2 and 32 units." });
+    }
+
+    if (request.AmountPerCell < 5f || request.AmountPerCell > 5000f)
+    {
+        return Results.BadRequest(new { error = "AmountPerCell must be between 5 and 5000." });
+    }
+
+    if (request.Density < 0.2f || request.Density > 5.0f)
+    {
+        return Results.BadRequest(new { error = "Density must be between 0.2 and 5.0." });
+    }
+
+    var zoneId = string.IsNullOrWhiteSpace(request.ZoneId)
+        ? settings.StartingZoneId
+        : request.ZoneId.Trim();
+
+    var result = tickEngine.SpawnAdminAuraField(
+        zoneId,
+        request.X,
+        request.Y,
+        request.Aspect,
+        request.Radius,
+        request.AmountPerCell,
+        request.Density);
+
+    return Results.Ok(result);
 });
 
 app.MapHub<GameHub>("/gamehub");

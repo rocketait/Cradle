@@ -9,4 +9,6 @@ public sealed record ActiveSession(
     Guid AccountId,
     string CharacterName,
     string ZoneId,
-    DateTime EnteredAtUtc);
+    DateTime EnteredAtUtc,
+    float X = 0f,
+    float Y = 0f);

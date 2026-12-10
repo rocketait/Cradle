@@ -127,6 +127,17 @@ public sealed class CharacterWriteBehindBuffer
                 MadraMax: cachedCopy.MadraMax,
                 CoreDensity: cachedCopy.CoreDensity,
                 ChannelHeat: cachedCopy.ChannelHeat,
+                CoreSwingThreshold: cachedCopy.CoreSwingThreshold,
+                OverchargeLimitRatio: cachedCopy.OverchargeLimitRatio,
+                UnderchargeLimitRatio: cachedCopy.UnderchargeLimitRatio,
+                MadraRegenRate: cachedCopy.MadraRegenRate,
+                CycleEfficiencyMultiplier: cachedCopy.CycleEfficiencyMultiplier,
+                FocusEfficiencyMultiplier: cachedCopy.FocusEfficiencyMultiplier,
+                ChannelStrainMultiplier: cachedCopy.ChannelStrainMultiplier,
+                ChannelRecoveryRate: cachedCopy.ChannelRecoveryRate,
+                CoreGrowthMultiplier: cachedCopy.CoreGrowthMultiplier,
+                OverchargeFatigue: cachedCopy.OverchargeFatigue,
+                UnderchargeFatigue: cachedCopy.UnderchargeFatigue,
                 LastSeenAt: cachedCopy.LastSeenAt,
                 NextVersion: nextVersion);
 
@@ -248,6 +259,17 @@ public sealed class CharacterWriteBehindBuffer
                 entity.MadraMax = snapshot.MadraMax;
                 entity.CoreDensity = snapshot.CoreDensity;
                 entity.ChannelHeat = snapshot.ChannelHeat;
+                entity.CoreSwingThreshold = snapshot.CoreSwingThreshold;
+                entity.OverchargeLimitRatio = snapshot.OverchargeLimitRatio;
+                entity.UnderchargeLimitRatio = snapshot.UnderchargeLimitRatio;
+                entity.MadraRegenRate = snapshot.MadraRegenRate;
+                entity.CycleEfficiencyMultiplier = snapshot.CycleEfficiencyMultiplier;
+                entity.FocusEfficiencyMultiplier = snapshot.FocusEfficiencyMultiplier;
+                entity.ChannelStrainMultiplier = snapshot.ChannelStrainMultiplier;
+                entity.ChannelRecoveryRate = snapshot.ChannelRecoveryRate;
+                entity.CoreGrowthMultiplier = snapshot.CoreGrowthMultiplier;
+                entity.OverchargeFatigue = snapshot.OverchargeFatigue;
+                entity.UnderchargeFatigue = snapshot.UnderchargeFatigue;
                 entity.LastSeenAt = snapshot.LastSeenAt;
                 entity.Version = snapshot.NextVersion;
 

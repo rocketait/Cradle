@@ -7,6 +7,7 @@ import {
     adminGetSessions,
     adminGetSettings,
     adminSetAdminStatus,
+    adminSpawnAuraField,
     adminUpdateCultivation,
     adminUpdateTickRate,
     getAccountById,
@@ -76,6 +77,17 @@ const adminSessionsList = byId<HTMLUListElement>("admin-sessions-list");
 const adminTickRateForm = byId<HTMLFormElement>("admin-tick-rate-form");
 const adminTickRateInput = byId<HTMLInputElement>("admin-tick-rate-input");
 const adminSettingsMessage = byId<HTMLParagraphElement>("admin-settings-message");
+
+// Vital Aura Field Spawner elements
+const adminAuraSpawnForm = byId<HTMLFormElement>("admin-aura-spawn-form");
+const auraAspectSelect = byId<HTMLSelectElement>("aura-aspect-select");
+const auraXInput = byId<HTMLInputElement>("aura-x-input");
+const auraYInput = byId<HTMLInputElement>("aura-y-input");
+const auraRadiusInput = byId<HTMLInputElement>("aura-radius-input");
+const auraAmountInput = byId<HTMLInputElement>("aura-amount-input");
+const auraDensityInput = byId<HTMLInputElement>("aura-density-input");
+const auraZoneInput = byId<HTMLInputElement>("aura-zone-input");
+const adminAuraMessage = byId<HTMLParagraphElement>("admin-aura-message");
 
 // Accounts elements
 const accountCountLabel = byId<HTMLSpanElement>("account-count-label");
@@ -230,14 +242,25 @@ function renderSessions(): void {
                 <strong>${escapeHtml(session.characterName)}</strong>
                 <span class="meta">
                     Zone: ${escapeHtml(session.zoneId)} &bull;
-                    Entered: ${escapeHtml(formatTimestamp(session.enteredAtUtc))} &bull;
-                    Conn: ${escapeHtml(session.connectionId)}
+                    Pos: (${session.x.toFixed(1)}, ${session.y.toFixed(1)}) &bull;
+                    Entered: ${escapeHtml(formatTimestamp(session.enteredAtUtc))}
                 </span>
             </div>
             <div class="item-actions">
+                <button type="button" class="btn-secondary" data-action="target-aura">Target Aura</button>
                 <button type="button" class="btn-secondary" data-action="inspect-owner">Inspect Account</button>
             </div>
         `;
+
+        li.querySelector<HTMLButtonElement>('[data-action="target-aura"]')?.addEventListener("click", () => {
+            auraZoneInput.value = session.zoneId;
+            auraXInput.value = session.x.toFixed(1);
+            auraYInput.value = session.y.toFixed(1);
+            setFeedback(
+                adminAuraMessage,
+                `Targeted ${session.characterName}'s live position (${session.x.toFixed(1)}, ${session.y.toFixed(1)}) in ${session.zoneId}.`
+            );
+        });
 
         li.querySelector<HTMLButtonElement>('[data-action="inspect-owner"]')?.addEventListener("click", () => {
             void inspectAccount(session.accountId);
@@ -389,7 +412,7 @@ function renderInspectedCharacters(): void {
                     <strong>${escapeHtml(character.name)}</strong>
                     <span class="meta">
                         Stage: ${escapeHtml(character.stage)} &bull;
-                        Core: ${escapeHtml(character.coreAspect)} (${character.madraCurrent.toFixed(0)}/${character.madraMax.toFixed(0)}, ${character.coreDensity.toFixed(0)}% density) &bull;
+                        Core: ${escapeHtml(character.coreAspect)} (${character.madraCurrent.toFixed(0)}/${character.madraMax.toFixed(0)}, density ${character.coreDensity.toFixed(0)}) &bull;
                         Zone: ${escapeHtml(character.zoneId)} (${character.x.toFixed(1)}, ${character.y.toFixed(1)})
                     </span>
                 </div>
@@ -419,7 +442,9 @@ function renderInspectedCharacters(): void {
         });
 
         li.querySelector<HTMLButtonElement>('[data-action="fill-density"]')?.addEventListener("click", () => {
-            void handleUpdateCultivation(character, { coreDensity: 100 });
+            const selectedStage = li.querySelector<HTMLSelectElement>('[data-field="stage"]')?.value ?? character.stage;
+            const stageCeiling = selectedStage === "Copper" ? 200 : 100;
+            void handleUpdateCultivation(character, { stage: selectedStage, coreDensity: stageCeiling });
         });
 
         adminCharactersList.appendChild(li);
@@ -438,7 +463,7 @@ async function handleUpdateCultivation(
         const updated = await adminUpdateCultivation(state.adminAccount.id, character.id, payload);
         setFeedback(
             adminCharactersMessage,
-            `Updated ${updated.name}: ${updated.stage} / ${updated.coreAspect} Core (${updated.coreDensity.toFixed(0)}% density).`
+            `Updated ${updated.name}: ${updated.stage} / ${updated.coreAspect} Core (density ${updated.coreDensity.toFixed(0)}).`
         );
         if (state.inspectedAccountId) {
             await inspectAccount(state.inspectedAccountId);
@@ -671,6 +696,53 @@ document.querySelectorAll<HTMLButtonElement>("[data-tick-preset]").forEach((btn)
         if (!Number.isNaN(preset)) {
             adminTickRateInput.value = preset.toString();
             void applyTickRate(preset);
+        }
+    });
+});
+
+adminAuraSpawnForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!state.adminAccount) {
+        return;
+    }
+
+    const aspect = auraAspectSelect.value;
+    const x = Number.parseFloat(auraXInput.value);
+    const y = Number.parseFloat(auraYInput.value);
+    const radius = Number.parseFloat(auraRadiusInput.value);
+    const amountPerCell = Number.parseFloat(auraAmountInput.value);
+    const density = Number.parseFloat(auraDensityInput.value);
+    const zoneId = auraZoneInput.value.trim() || "StartingValley_Center";
+
+    if ([x, y, radius, amountPerCell, density].some((v) => Number.isNaN(v))) {
+        setFeedback(adminAuraMessage, "Please enter valid numeric values for position, radius, amount, and density.", true);
+        return;
+    }
+
+    try {
+        const res = await adminSpawnAuraField(state.adminAccount.id, {
+            zoneId,
+            aspect,
+            x,
+            y,
+            radius,
+            amountPerCell,
+            density
+        });
+        setFeedback(
+            adminAuraMessage,
+            `Spawned ${res.aspect} Aura field (${res.cellsInfused} cells, Density ${res.density}x, Amt ${res.amountPerCell}/cell) at (${res.x}, ${res.y}) in ${res.zoneId}.`
+        );
+    } catch (error) {
+        setFeedback(adminAuraMessage, (error as Error).message, true);
+    }
+});
+
+document.querySelectorAll<HTMLButtonElement>("[data-aura-density]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+        const density = btn.dataset.auraDensity;
+        if (density) {
+            auraDensityInput.value = density;
         }
     });
 });

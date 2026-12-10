@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Game.Core.Models;
+using Game.Core.Spatial;
 using Game.Persistence;
 using Game.Server.Contracts;
 using Microsoft.AspNetCore.Hosting;
@@ -251,7 +252,7 @@ public sealed class ServerApiSmokeTests : IClassFixture<ServerApiSmokeTests.Game
 
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/admin/characters/{character.Id}/cultivation");
         req.Headers.Add("X-Account-Id", testAdmin.Id.ToString());
-        req.Content = JsonContent.Create(new UpdateCultivationRequest("Copper", "Fire", 75f));
+        req.Content = JsonContent.Create(new UpdateCultivationRequest("Copper", "Fire", 175f));
 
         var res = await _client.SendAsync(req);
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
@@ -260,7 +261,78 @@ public sealed class ServerApiSmokeTests : IClassFixture<ServerApiSmokeTests.Game
         Assert.NotNull(updated);
         Assert.Equal("Copper", updated!.Stage);
         Assert.Equal("Fire", updated.CoreAspect);
-        Assert.Equal(75f, updated.CoreDensity);
+        Assert.Equal(175f, updated.CoreDensity);
+    }
+
+    [Fact]
+    public async Task AdminAuraSpawnEndpoint_AllowsAdmin_RejectsNonAdmin_AndValidatesInput()
+    {
+        var testAdmin = await (await _client.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginRequest("TestAdmin"))).Content.ReadFromJsonAsync<Account>();
+        Assert.NotNull(testAdmin);
+
+        var regularPlayer = await (await _client.PostAsJsonAsync(
+            "/api/auth/register",
+            new CreateAccountRequest($"NonAdminAura_{Guid.NewGuid():N}"[..24]))).Content.ReadFromJsonAsync<Account>();
+        Assert.NotNull(regularPlayer);
+
+        // 1. Admin can spawn a valid Vital Aura field live.
+        using (var okReq = new HttpRequestMessage(HttpMethod.Post, "/api/admin/aura/spawn"))
+        {
+            okReq.Headers.Add("X-Account-Id", testAdmin!.Id.ToString());
+            okReq.Content = JsonContent.Create(new SpawnAuraFieldRequest(
+                ZoneId: "StartingValley_Center",
+                Aspect: "Fire",
+                X: 25f,
+                Y: -15f,
+                Radius: 8f,
+                AmountPerCell: 300f,
+                Density: 2.0f));
+
+            var okRes = await _client.SendAsync(okReq);
+            Assert.Equal(HttpStatusCode.OK, okRes.StatusCode);
+
+            var spawned = await okRes.Content.ReadFromJsonAsync<AuraFieldSpawnResult>();
+            Assert.NotNull(spawned);
+            Assert.Equal("Fire", spawned!.Aspect);
+            Assert.True(spawned.CellsInfused >= 4);
+            Assert.Equal(2.0f, spawned.Density);
+        }
+
+        // 2. Invalid aspect returns 400 BadRequest.
+        using (var badReq = new HttpRequestMessage(HttpMethod.Post, "/api/admin/aura/spawn"))
+        {
+            badReq.Headers.Add("X-Account-Id", testAdmin!.Id.ToString());
+            badReq.Content = JsonContent.Create(new SpawnAuraFieldRequest(
+                ZoneId: "StartingValley_Center",
+                Aspect: "NotAnAspect",
+                X: 0f,
+                Y: 0f,
+                Radius: 8f,
+                AmountPerCell: 200f,
+                Density: 1.5f));
+
+            var badRes = await _client.SendAsync(badReq);
+            Assert.Equal(HttpStatusCode.BadRequest, badRes.StatusCode);
+        }
+
+        // 3. Regular non-admin account gets 403 Forbidden.
+        using (var forbiddenReq = new HttpRequestMessage(HttpMethod.Post, "/api/admin/aura/spawn"))
+        {
+            forbiddenReq.Headers.Add("X-Account-Id", regularPlayer!.Id.ToString());
+            forbiddenReq.Content = JsonContent.Create(new SpawnAuraFieldRequest(
+                ZoneId: "StartingValley_Center",
+                Aspect: "Pure",
+                X: 0f,
+                Y: 0f,
+                Radius: 8f,
+                AmountPerCell: 200f,
+                Density: 1.5f));
+
+            var forbiddenRes = await _client.SendAsync(forbiddenReq);
+            Assert.Equal(HttpStatusCode.Forbidden, forbiddenRes.StatusCode);
+        }
     }
 
     /// <summary>

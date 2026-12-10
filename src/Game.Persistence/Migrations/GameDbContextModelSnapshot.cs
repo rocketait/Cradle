@@ -71,6 +71,12 @@ namespace Game.Persistence.Migrations
                     b.Property<float>("ChannelHeat")
                         .HasColumnType("real");
 
+                    b.Property<float>("ChannelRecoveryRate")
+                        .HasColumnType("real");
+
+                    b.Property<float>("ChannelStrainMultiplier")
+                        .HasColumnType("real");
+
                     b.Property<string>("CoreAspect")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -79,8 +85,20 @@ namespace Game.Persistence.Migrations
                     b.Property<float>("CoreDensity")
                         .HasColumnType("real");
 
+                    b.Property<float>("CoreGrowthMultiplier")
+                        .HasColumnType("real");
+
+                    b.Property<float>("CoreSwingThreshold")
+                        .HasColumnType("real");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<float>("CycleEfficiencyMultiplier")
+                        .HasColumnType("real");
+
+                    b.Property<float>("FocusEfficiencyMultiplier")
+                        .HasColumnType("real");
 
                     b.Property<DateTime>("LastSeenAt")
                         .HasColumnType("datetime2");
@@ -91,10 +109,19 @@ namespace Game.Persistence.Migrations
                     b.Property<float>("MadraMax")
                         .HasColumnType("real");
 
+                    b.Property<float>("MadraRegenRate")
+                        .HasColumnType("real");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
+
+                    b.Property<float>("OverchargeFatigue")
+                        .HasColumnType("real");
+
+                    b.Property<float>("OverchargeLimitRatio")
+                        .HasColumnType("real");
 
                     b.Property<int>("ResonanceSeed")
                         .HasColumnType("int");
@@ -103,6 +130,12 @@ namespace Game.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<float>("UnderchargeFatigue")
+                        .HasColumnType("real");
+
+                    b.Property<float>("UnderchargeLimitRatio")
+                        .HasColumnType("real");
 
                     b.Property<int>("Version")
                         .IsConcurrencyToken()

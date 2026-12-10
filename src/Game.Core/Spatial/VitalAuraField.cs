@@ -11,44 +11,329 @@ public sealed record VitalAuraCell(
     float CenterY,
     float CellSize,
     string Aspect,
-    float Density);
+    float Density,
+    float Amount);
 
 /// <summary>
-/// Deterministic ambient Vital Aura field generator per zone and chunk.
-/// StartingValley_Center carries a low 0.2x ambient baseline with clear aspect pockets so
-/// Copper Sight reveals rich cycling spots while Foundation players must sense resonance indirectly.
+/// Snapshot of a single Vital Aura cell's aspect, concentration (Density), and remaining pool (Amount).
+/// </summary>
+public readonly record struct AuraSample(
+    string Aspect,
+    float Density,
+    float Amount);
+
+/// <summary>
+/// Result of drawing Vital Aura out of a local cell during cycling.
+/// </summary>
+public readonly record struct AuraConsumeResult(
+    string Aspect,
+    float Density,
+    float ConsumedAmount,
+    float RemainingAmount);
+
+/// <summary>
+/// Summary returned after an Admin spawns a Vital Aura field into the live simulation.
+/// </summary>
+public sealed record AuraFieldSpawnResult(
+    string ZoneId,
+    string Aspect,
+    float X,
+    float Y,
+    float Radius,
+    float AmountPerCell,
+    float Density,
+    int CellsInfused);
+
+/// <summary>
+/// Instance-scoped, mutable spatial Vital Aura field per zone and 4x4-unit world cell.
+/// Lazily seeds deterministic baseline landmarks/pockets on first access, depletes as Sacred Artists
+/// cycle local aura, absorbs released Madra from cast techniques, and supports live Admin field spawns.
 /// </summary>
 public sealed class VitalAuraField
 {
     public const float CellSize = 4f;
     public const int CellsPerChunkAxis = 4; // 4 * 4 = 16 units per chunk
+    public const float MinUsableAmount = 0.05f;
+    public const float MinVisibleAmount = 1.0f;
+    public const float MinVisibleDensity = 0.12f;
+    public const float MaxCellAmount = 5000f;
+    public const float MaxCellDensity = 5.0f;
 
-    private static readonly (float X, float Y, string Aspect, float Strength, float Radius)[] StartingValleyLandmarks =
+    private static readonly (float X, float Y, string Aspect, float PeakDensity, float PeakAmount, float Radius)[] StartingValleyLandmarks =
     [
-        // Guaranteed gentle Pure Aura spring right near the Starting Valley origin for new Foundation characters.
-        (3.5f, -3.5f, AuraAspects.Pure, 0.85f, 6.5f),
-        (-10f, 8f, AuraAspects.Pure, 0.78f, 6.0f),
-        // Aspected pockets surrounding the starting area for testing aspect matching & Copper Sight.
-        (11f, 6f, AuraAspects.Fire, 0.90f, 6.5f),
-        (-8f, -10f, AuraAspects.Water, 0.88f, 6.5f),
-        (16f, -10f, AuraAspects.Sword, 0.92f, 6.5f),
-        (-15f, -2f, AuraAspects.Earth, 0.85f, 6.5f),
-        (2f, 14f, AuraAspects.Wind, 0.86f, 6.5f),
-        (-2f, -16f, AuraAspects.Life, 0.88f, 6.5f),
-        (19f, 15f, AuraAspects.Force, 0.90f, 6.5f)
+        // Guaranteed Pure Aura springs near the Starting Valley origin for new Foundation characters.
+        (3.5f, -3.5f, AuraAspects.Pure, 0.90f, 300f, 6.5f),
+        (-10f, 8f, AuraAspects.Pure, 0.80f, 260f, 6.0f),
+        // Aspected pockets surrounding the starting area for cycling, affinity shifting, & Copper Sight.
+        (11f, 6f, AuraAspects.Fire, 0.95f, 320f, 6.5f),
+        (-8f, -10f, AuraAspects.Water, 0.92f, 300f, 6.5f),
+        (16f, -10f, AuraAspects.Sword, 0.96f, 320f, 6.5f),
+        (-15f, -2f, AuraAspects.Earth, 0.88f, 280f, 6.5f),
+        (2f, 14f, AuraAspects.Wind, 0.90f, 290f, 6.5f),
+        (-2f, -16f, AuraAspects.Life, 0.92f, 300f, 6.5f),
+        (19f, 15f, AuraAspects.Force, 0.94f, 310f, 6.5f)
     ];
 
+    private readonly Dictionary<AuraCellKey, MutableAuraCell> _cells = new(AuraCellKeyComparer.Instance);
+
     /// <summary>
-    /// Samples the dominant Vital Aura aspect and density (0..1) at continuous world coordinates (x, y).
+    /// Samples the live Vital Aura aspect, density, and remaining amount at world coordinates (x, y).
     /// </summary>
-    public (string Aspect, float Density) SampleAt(string zoneId, float x, float y)
+    public AuraSample SampleAt(string zoneId, float x, float y)
     {
+        var cell = GetOrSeedCell(zoneId, ToCellCoord(x), ToCellCoord(y));
+        return cell.ToSample();
+    }
+
+    /// <summary>
+    /// Draws up to <paramref name="requestedAmount"/> units of Vital Aura out of the cell at (x, y).
+    /// Depletes the cell's <c>Amount</c>; once exhausted, the cell clears to empty until replenished.
+    /// </summary>
+    public AuraConsumeResult ConsumeAt(string zoneId, float x, float y, float requestedAmount)
+    {
+        var cell = GetOrSeedCell(zoneId, ToCellCoord(x), ToCellCoord(y));
+        if (requestedAmount <= 0f || cell.Amount <= MinUsableAmount || cell.Density < MinVisibleDensity)
+        {
+            return new AuraConsumeResult(cell.Aspect, 0f, 0f, cell.Amount);
+        }
+
+        var drawAspect = cell.Aspect;
+        var drawDensity = cell.Density;
+        var consumed = MathF.Min(cell.Amount, requestedAmount);
+        cell.Amount = MathF.Max(0f, cell.Amount - consumed);
+
+        if (cell.Amount <= MinUsableAmount)
+        {
+            cell.Amount = 0f;
+            cell.Density = 0f;
+        }
+
+        return new AuraConsumeResult(drawAspect, drawDensity, consumed, cell.Amount);
+    }
+
+    /// <summary>
+    /// Releases dissipated Madra (e.g., from a cast Striker technique) into the local cell as Vital Aura.
+    /// </summary>
+    public AuraSample ReleaseAura(
+        string zoneId,
+        float x,
+        float y,
+        string aspect,
+        float amount,
+        float density)
+    {
+        if (amount <= 0f)
+        {
+            return SampleAt(zoneId, x, y);
+        }
+
+        var normalizedAspect = AuraAspects.Normalize(aspect);
+        var clampedDensity = Math.Clamp(density, 0.15f, MaxCellDensity);
+        var cell = GetOrSeedCell(zoneId, ToCellCoord(x), ToCellCoord(y));
+
+        if (cell.Amount <= MinUsableAmount || cell.Density < MinVisibleDensity)
+        {
+            cell.Aspect = normalizedAspect;
+            cell.Amount = MathF.Min(MaxCellAmount, amount);
+            cell.Density = clampedDensity;
+            return cell.ToSample();
+        }
+
+        if (string.Equals(cell.Aspect, normalizedAspect, StringComparison.OrdinalIgnoreCase))
+        {
+            var total = cell.Amount + amount;
+            cell.Density = Math.Clamp(
+                (cell.Density * cell.Amount + clampedDensity * amount) / total,
+                0.15f,
+                MaxCellDensity);
+            cell.Amount = MathF.Min(MaxCellAmount, total);
+            return cell.ToSample();
+        }
+
+        if (AuraAspects.AreOpposites(cell.Aspect, normalizedAspect))
+        {
+            // Opposing auras partially cancel each other out.
+            if (amount < cell.Amount)
+            {
+                cell.Amount = MathF.Max(0f, cell.Amount - amount);
+                if (cell.Amount <= MinUsableAmount)
+                {
+                    cell.Amount = 0f;
+                    cell.Density = 0f;
+                }
+            }
+            else
+            {
+                var leftover = amount - cell.Amount;
+                if (leftover > MinUsableAmount)
+                {
+                    cell.Aspect = normalizedAspect;
+                    cell.Amount = MathF.Min(MaxCellAmount, leftover);
+                    cell.Density = clampedDensity;
+                }
+                else
+                {
+                    cell.Amount = 0f;
+                    cell.Density = 0f;
+                }
+            }
+
+            return cell.ToSample();
+        }
+
+        // Compatible different aspect: dominant amount takes over or slightly weakens existing pocket.
+        if (amount >= cell.Amount)
+        {
+            var blendedAmount = MathF.Min(MaxCellAmount, amount + cell.Amount * 0.25f);
+            cell.Aspect = normalizedAspect;
+            cell.Density = Math.Clamp(
+                (clampedDensity * amount + cell.Density * cell.Amount * 0.25f) / MathF.Max(0.01f, blendedAmount),
+                0.15f,
+                MaxCellDensity);
+            cell.Amount = blendedAmount;
+        }
+        else
+        {
+            cell.Amount = MathF.Max(0f, cell.Amount - amount * 0.25f);
+        }
+
+        return cell.ToSample();
+    }
+
+    /// <summary>
+    /// Admin tool: spawns or refills a circular Vital Aura field centered at (centerX, centerY)
+    /// with the specified aspect, radius, per-cell amount, and density (gently tapered toward the rim).
+    /// </summary>
+    public AuraFieldSpawnResult SpawnField(
+        string zoneId,
+        float centerX,
+        float centerY,
+        string aspect,
+        float radius,
+        float amountPerCell,
+        float density)
+    {
+        var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        var normalizedAspect = AuraAspects.Normalize(aspect);
+        var clampedRadius = Math.Clamp(radius, 2f, 32f);
+        var clampedAmount = Math.Clamp(amountPerCell, 5f, MaxCellAmount);
+        var clampedDensity = Math.Clamp(density, 0.2f, MaxCellDensity);
+
+        var centerCellX = ToCellCoord(centerX);
+        var centerCellY = ToCellCoord(centerY);
+        var minCellX = ToCellCoord(centerX - clampedRadius);
+        var maxCellX = ToCellCoord(centerX + clampedRadius);
+        var minCellY = ToCellCoord(centerY - clampedRadius);
+        var maxCellY = ToCellCoord(centerY + clampedRadius);
+
+        var cellsInfused = 0;
+
+        for (var cy = minCellY; cy <= maxCellY; cy++)
+        {
+            for (var cx = minCellX; cx <= maxCellX; cx++)
+            {
+                var cellCenterX = (cx + 0.5f) * CellSize;
+                var cellCenterY = (cy + 0.5f) * CellSize;
+                var dx = cellCenterX - centerX;
+                var dy = cellCenterY - centerY;
+                var dist = MathF.Sqrt(dx * dx + dy * dy);
+                var isCenterCell = cx == centerCellX && cy == centerCellY;
+
+                if (!isCenterCell && dist > clampedRadius)
+                {
+                    continue;
+                }
+
+                var normalizedDist = Math.Clamp(dist / clampedRadius, 0f, 1f);
+                var amountFactor = isCenterCell ? 1f : 1f - 0.45f * normalizedDist;
+                var densityFactor = isCenterCell ? 1f : 1f - 0.20f * normalizedDist;
+
+                var cell = GetOrSeedCell(normalizedZone, cx, cy);
+                cell.Aspect = normalizedAspect;
+                cell.Amount = MathF.Min(MaxCellAmount, clampedAmount * amountFactor);
+                cell.Density = Math.Clamp(clampedDensity * densityFactor, 0.2f, MaxCellDensity);
+                cellsInfused++;
+            }
+        }
+
+        return new AuraFieldSpawnResult(
+            ZoneId: normalizedZone,
+            Aspect: normalizedAspect,
+            X: MathF.Round(centerX, 2),
+            Y: MathF.Round(centerY, 2),
+            Radius: MathF.Round(clampedRadius, 1),
+            AmountPerCell: MathF.Round(clampedAmount, 1),
+            Density: MathF.Round(clampedDensity, 2),
+            CellsInfused: cellsInfused);
+    }
+
+    /// <summary>
+    /// Samples all active, non-depleted Vital Aura cells across the chunk neighborhood for Copper Sight rendering.
+    /// </summary>
+    public IReadOnlyList<VitalAuraCell> SampleNeighborhood(string zoneId, ChunkCoord center, int radius = 1)
+    {
+        var cells = new List<VitalAuraCell>();
+
+        for (var cy = center.Y - radius; cy <= center.Y + radius; cy++)
+        {
+            for (var cx = center.X - radius; cx <= center.X + radius; cx++)
+            {
+                var baseCellX = cx * CellsPerChunkAxis;
+                var baseCellY = cy * CellsPerChunkAxis;
+
+                for (var iy = 0; iy < CellsPerChunkAxis; iy++)
+                {
+                    for (var ix = 0; ix < CellsPerChunkAxis; ix++)
+                    {
+                        var cellX = baseCellX + ix;
+                        var cellY = baseCellY + iy;
+                        var cell = GetOrSeedCell(zoneId, cellX, cellY);
+
+                        if (cell.Amount >= MinVisibleAmount && cell.Density >= MinVisibleDensity)
+                        {
+                            cells.Add(new VitalAuraCell(
+                                CenterX: (cellX + 0.5f) * CellSize,
+                                CenterY: (cellY + 0.5f) * CellSize,
+                                CellSize: CellSize,
+                                Aspect: cell.Aspect,
+                                Density: MathF.Round(cell.Density, 2),
+                                Amount: MathF.Round(cell.Amount, 1)));
+                        }
+                    }
+                }
+            }
+        }
+
+        return cells;
+    }
+
+    private static int ToCellCoord(float value) => (int)MathF.Floor(value / CellSize);
+
+    private MutableAuraCell GetOrSeedCell(string zoneId, int cellX, int cellY)
+    {
+        var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        var key = new AuraCellKey(normalizedZone, cellX, cellY);
+        if (_cells.TryGetValue(key, out var existing))
+        {
+            return existing;
+        }
+
+        var seeded = ComputeBaselineCell(normalizedZone, cellX, cellY);
+        _cells[key] = seeded;
+        return seeded;
+    }
+
+    private static MutableAuraCell ComputeBaselineCell(string zoneId, int cellX, int cellY)
+    {
+        var x = (cellX + 0.5f) * CellSize;
+        var y = (cellY + 0.5f) * CellSize;
         var zoneMultiplier = GetZoneAmbientMultiplier(zoneId);
 
-        // 1. Check handcrafted landmarks in StartingValley_Center first.
         string bestAspect = AuraAspects.Pure;
-        float bestStrength = 0.18f * zoneMultiplier;
+        float bestDensity = 0f;
+        float bestAmount = 0f;
 
+        // 1. Handcrafted landmarks in StartingValley_Center.
         if (string.Equals(zoneId, "StartingValley_Center", StringComparison.OrdinalIgnoreCase))
         {
             foreach (var landmark in StartingValleyLandmarks)
@@ -59,11 +344,13 @@ public sealed class VitalAuraField
                 if (dist < landmark.Radius)
                 {
                     var falloff = 1f - (dist / landmark.Radius);
-                    var strength = landmark.Strength * falloff * falloff;
-                    if (strength > bestStrength)
+                    var density = landmark.PeakDensity * (0.45f + 0.55f * falloff);
+                    var amount = landmark.PeakAmount * falloff * (0.35f + 0.65f * falloff);
+                    if (amount > bestAmount)
                     {
-                        bestStrength = strength;
                         bestAspect = landmark.Aspect;
+                        bestDensity = density;
+                        bestAmount = amount;
                     }
                 }
             }
@@ -87,56 +374,23 @@ public sealed class VitalAuraField
             if (dist < radius)
             {
                 var falloff = 1f - (dist / radius);
-                var strength = Math.Clamp(0.85f * falloff * falloff * MathF.Max(1f, zoneMultiplier), 0f, 1f);
-                if (strength > bestStrength)
+                var density = Math.Clamp(0.95f * (0.45f + 0.55f * falloff) * MathF.Max(1f, zoneMultiplier), 0f, MaxCellDensity);
+                var amount = 200f * falloff * (0.35f + 0.65f * falloff) * MathF.Max(1f, zoneMultiplier);
+                if (amount > bestAmount)
                 {
-                    bestStrength = strength;
                     bestAspect = pocketAspect;
+                    bestDensity = density;
+                    bestAmount = amount;
                 }
             }
         }
 
-        return (bestAspect, Math.Clamp(bestStrength, 0f, 1f));
-    }
-
-    /// <summary>
-    /// Samples all non-trivial Vital Aura cells across the chunk neighborhood for Copper Sight rendering.
-    /// </summary>
-    public IReadOnlyList<VitalAuraCell> SampleNeighborhood(string zoneId, ChunkCoord center, int radius = 1)
-    {
-        var cells = new List<VitalAuraCell>();
-        const float minVisibleDensity = 0.14f;
-
-        for (var cy = center.Y - radius; cy <= center.Y + radius; cy++)
+        if (bestAmount < MinVisibleAmount || bestDensity < MinVisibleDensity)
         {
-            for (var cx = center.X - radius; cx <= center.X + radius; cx++)
-            {
-                var baseX = cx * ChunkCoord.ChunkSize;
-                var baseY = cy * ChunkCoord.ChunkSize;
-
-                for (var iy = 0; iy < CellsPerChunkAxis; iy++)
-                {
-                    for (var ix = 0; ix < CellsPerChunkAxis; ix++)
-                    {
-                        var sampleX = baseX + (ix + 0.5f) * CellSize;
-                        var sampleY = baseY + (iy + 0.5f) * CellSize;
-                        var (aspect, density) = SampleAt(zoneId, sampleX, sampleY);
-
-                        if (density >= minVisibleDensity)
-                        {
-                            cells.Add(new VitalAuraCell(
-                                CenterX: sampleX,
-                                CenterY: sampleY,
-                                CellSize: CellSize,
-                                Aspect: aspect,
-                                Density: MathF.Round(density, 2)));
-                        }
-                    }
-                }
-            }
+            return new MutableAuraCell(AuraAspects.Pure, 0f, 0f);
         }
 
-        return cells;
+        return new MutableAuraCell(bestAspect, Math.Clamp(bestDensity, 0f, MaxCellDensity), bestAmount);
     }
 
     private static float GetZoneAmbientMultiplier(string zoneId) =>
@@ -157,5 +411,32 @@ public sealed class VitalAuraField
             hash = (hash ^ (uint)cy) * 16777619u;
             return hash;
         }
+    }
+
+    private readonly record struct AuraCellKey(string ZoneId, int CellX, int CellY);
+
+    private sealed class AuraCellKeyComparer : IEqualityComparer<AuraCellKey>
+    {
+        public static readonly AuraCellKeyComparer Instance = new();
+
+        public bool Equals(AuraCellKey x, AuraCellKey y) =>
+            x.CellX == y.CellX &&
+            x.CellY == y.CellY &&
+            string.Equals(x.ZoneId, y.ZoneId, StringComparison.OrdinalIgnoreCase);
+
+        public int GetHashCode(AuraCellKey obj) =>
+            HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.ZoneId),
+                obj.CellX,
+                obj.CellY);
+    }
+
+    private sealed class MutableAuraCell(string aspect, float density, float amount)
+    {
+        public string Aspect { get; set; } = aspect;
+        public float Density { get; set; } = density;
+        public float Amount { get; set; } = amount;
+
+        public AuraSample ToSample() => new(Aspect, Density, Amount);
     }
 }

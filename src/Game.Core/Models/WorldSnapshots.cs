@@ -44,16 +44,24 @@ public sealed record PlayerCoreSnapshot(
     float MadraCurrent,
     float MadraMax,
     float OverfillMax,
+    float NegativeMadraFloor,
+    float CoreSwingThreshold,
+    float OverchargeGrowthEfficiency,
+    float UnderchargeGrowthEfficiency,
     float CoreDensity,
-    float ChannelHeat,
+    float CoreDensityStagePercent,
+    float CoreDensityTier,
+    float ChannelStrain,
     bool IsBurned,
+    bool CanFocus,
     bool CanBreakthrough,
     bool CanCastStriker,
     string StrikerLabel,
     string ActiveAction,
     string AuraResonanceStatus,
     string? PerceivedAmbientAspect,
-    float? PerceivedAmbientDensity);
+    float? PerceivedAmbientDensity,
+    float? PerceivedAmbientAmount);
 
 /// <summary>
 /// Stage-filtered world snapshot scoped to a specific player's zone and spatial chunk neighborhood.

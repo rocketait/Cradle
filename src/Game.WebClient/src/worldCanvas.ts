@@ -37,6 +37,8 @@ export interface WorldHudElements {
     stagePips: HTMLElement;
     madraText: HTMLElement;
     madraFill: HTMLElement;
+    madraSwingMark: HTMLElement;
+    madraOverfillMark: HTMLElement;
     densityText: HTMLElement;
     densityFill: HTMLElement;
     heatText: HTMLElement;
@@ -46,6 +48,7 @@ export interface WorldHudElements {
     attunementText: HTMLElement;
     attunementFill: HTMLElement;
     resonanceText: HTMLElement;
+    swingText: HTMLElement;
     coordsLabel: HTMLElement;
     chunkLabel: HTMLElement;
     nearbyLabel: HTMLElement;
@@ -161,23 +164,43 @@ export class WorldCanvasRenderer {
             isLocal: true
         });
 
+        const madraMax = character.madraMax || 100;
+        const overchargeRatio = character.overchargeLimitRatio > 1 ? character.overchargeLimitRatio : 1.25;
+        const underchargeRatio = character.underchargeLimitRatio > 0 ? character.underchargeLimitRatio : 0.25;
+        const swingThreshold = character.coreSwingThreshold > 0 ? character.coreSwingThreshold : 0.5;
+        const overFatigue = Math.min(1, Math.max(0, character.overchargeFatigue ?? 0));
+        const underFatigue = Math.min(1, Math.max(0, character.underchargeFatigue ?? 0));
+
+        const stageFloor = character.stage === "Copper" ? 100 : character.stage === "Iron" ? 200 : character.stage === "Jade" ? 300 : 0;
+        const stageCeiling = stageFloor + 100;
+        const alignedDensity = Math.min(stageCeiling, Math.max(stageFloor, character.coreDensity));
+        const stageDensityPct = Math.min(100, Math.max(0, alignedDensity - stageFloor));
+
         this.selfCore = {
             coreAspect: character.coreAspect || "Pure",
             attunementAspect: character.attunementAspect ?? null,
             attunementProgress: character.attunementProgress ?? 0,
             madraCurrent: character.madraCurrent,
-            madraMax: character.madraMax || 100,
-            overfillMax: (character.madraMax || 100) * 1.25,
-            coreDensity: character.coreDensity,
-            channelHeat: character.channelHeat,
+            madraMax,
+            overfillMax: madraMax * overchargeRatio,
+            negativeMadraFloor: -madraMax * underchargeRatio,
+            coreSwingThreshold: swingThreshold,
+            overchargeGrowthEfficiency: Math.round((1 - overFatigue) * (1 - overFatigue) * 100),
+            underchargeGrowthEfficiency: Math.round((1 - underFatigue) * (1 - underFatigue) * 100),
+            coreDensity: alignedDensity,
+            coreDensityStagePercent: stageDensityPct,
+            coreDensityTier: Number((0.6 + (alignedDensity / 100) * 0.65).toFixed(2)),
+            channelStrain: character.channelHeat,
             isBurned: false,
-            canBreakthrough: character.stage === "Foundation" && character.coreDensity >= 100,
-            canCastStriker: character.madraCurrent >= 18,
+            canFocus: character.madraCurrent > 0 && alignedDensity < stageCeiling,
+            canBreakthrough: character.stage === "Foundation" && alignedDensity >= 100,
+            canCastStriker: character.madraCurrent - 18 >= -madraMax * underchargeRatio,
             strikerLabel: "Striker",
             activeAction: "None",
             auraResonanceStatus: "Neutral",
             perceivedAmbientAspect: null,
-            perceivedAmbientDensity: null
+            perceivedAmbientDensity: null,
+            perceivedAmbientAmount: null
         };
         this.activeEffects = [];
 
@@ -486,6 +509,10 @@ export class WorldCanvasRenderer {
             desired = "Cycle";
         }
 
+        if (desired === "Focus" && this.selfCore && !this.selfCore.canFocus) {
+            desired = "None";
+        }
+
         this.hud.cycleButton.classList.toggle("active", desired === "Cycle");
         this.hud.focusButton.classList.toggle("active", desired === "Focus");
 
@@ -707,18 +734,20 @@ export class WorldCanvasRenderer {
         for (const cell of cells) {
             const sx = this.worldToScreenX(cell.centerX, width);
             const sy = this.worldToScreenY(cell.centerY, height);
-            const radiusPx = cell.cellSize * PIXELS_PER_UNIT * 0.78 * pulse;
+            const amountFactor = Math.min(1, Math.sqrt(Math.max(0, cell.amount) / 140));
+            const densityFactor = Math.min(1, cell.density / 2.2);
+            const radiusPx = cell.cellSize * PIXELS_PER_UNIT * (0.42 + 0.44 * amountFactor) * pulse;
 
             if (sx + radiusPx < 0 || sx - radiusPx > width || sy + radiusPx < 0 || sy - radiusPx > height) {
                 continue;
             }
 
             const rgb = ASPECT_COLORS[cell.aspect] ?? ASPECT_COLORS.Pure;
-            const alpha = Math.min(0.42, cell.density * 0.45);
+            const alpha = Math.min(0.56, (0.14 + densityFactor * 0.38) * (0.35 + 0.65 * amountFactor));
 
             const grad = ctx.createRadialGradient(sx, sy, 2, sx, sy, radiusPx);
             grad.addColorStop(0, `rgba(${rgb}, ${alpha.toFixed(3)})`);
-            grad.addColorStop(0.6, `rgba(${rgb}, ${(alpha * 0.4).toFixed(3)})`);
+            grad.addColorStop(0.6, `rgba(${rgb}, ${(alpha * 0.42).toFixed(3)})`);
             grad.addColorStop(1, `rgba(${rgb}, 0)`);
 
             ctx.fillStyle = grad;
@@ -726,13 +755,17 @@ export class WorldCanvasRenderer {
             ctx.arc(sx, sy, radiusPx, 0, Math.PI * 2);
             ctx.fill();
 
-            // Label dense aura centers so players with Copper Sight can read pocket aspects clearly.
-            if (cell.density >= 0.45) {
-                ctx.fillStyle = `rgba(${rgb}, 0.85)`;
+            // Label visible aura cells so Copper Sight players can read aspect, density grade, and remaining amount.
+            if (cell.amount >= 20 && cell.density >= 0.25) {
+                ctx.fillStyle = `rgba(${rgb}, 0.92)`;
                 ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
-                ctx.fillText(cell.aspect, sx, sy);
+                ctx.fillText(`${cell.aspect} ${cell.density.toFixed(1)}x`, sx, sy - 6);
+
+                ctx.fillStyle = "rgba(230, 237, 243, 0.78)";
+                ctx.font = '500 10px "Segoe UI", system-ui, sans-serif';
+                ctx.fillText(`Amt ${Math.round(cell.amount)}`, sx, sy + 7);
             }
         }
 
@@ -1096,27 +1129,50 @@ export class WorldCanvasRenderer {
         this.hud.coreAspectBadge.textContent = `Core: ${core.coreAspect}`;
         this.hud.copperSightBadge.classList.toggle("hidden", this.auraCells === null);
 
-        // Bar 1: Core Madra Fullness (0 -> OverfillMax = 125% of MadraMax)
-        const isOverfilled = core.madraCurrent > core.madraMax + 0.05;
-        const madraPct = core.overfillMax > 0
-            ? Math.min(100, (core.madraCurrent / core.overfillMax) * 100)
-            : 0;
-        this.hud.madraText.textContent = isOverfilled
-            ? `${core.madraCurrent.toFixed(0)} / ${core.madraMax.toFixed(0)} (Overfill!)`
-            : `${core.madraCurrent.toFixed(0)} / ${core.madraMax.toFixed(0)}`;
-        this.hud.madraFill.style.width = `${madraPct.toFixed(1)}%`;
-        this.hud.madraFill.classList.toggle("overfilled", isOverfilled);
+        // Bar 1: Core Madra Fullness (supports Negative Deficit down to -25% and Overcharge up to 125%)
+        const isDeficit = core.madraCurrent < -0.05;
+        const isOvercharged = core.madraCurrent > core.madraMax + 0.05;
+        let madraPct = 0;
 
-        // Bar 2: Core Density (Advancement 0 -> 100%)
-        const densityPct = Math.min(100, Math.max(0, core.coreDensity));
+        if (isDeficit) {
+            const floorAbs = Math.max(1, Math.abs(core.negativeMadraFloor));
+            madraPct = Math.min(100, (Math.abs(core.madraCurrent) / floorAbs) * 100);
+            this.hud.madraText.textContent =
+                `${core.madraCurrent.toFixed(0)} / ${core.madraMax.toFixed(0)} (DEFICIT!)`;
+        } else {
+            madraPct = core.overfillMax > 0
+                ? Math.min(100, (core.madraCurrent / core.overfillMax) * 100)
+                : 0;
+            this.hud.madraText.textContent = isOvercharged
+                ? `${core.madraCurrent.toFixed(0)} / ${core.madraMax.toFixed(0)} (Overcharged)`
+                : `${core.madraCurrent.toFixed(0)} / ${core.madraMax.toFixed(0)}`;
+        }
+
+        this.hud.madraFill.style.width = `${madraPct.toFixed(1)}%`;
+        this.hud.madraFill.classList.toggle("overfilled", isOvercharged);
+        this.hud.madraFill.classList.toggle("deficit", isDeficit);
+
+        // Position per-character Swing Threshold and 100% Overcharge ticks dynamically on the Madra bar
+        this.hud.madraSwingMark.classList.toggle("hidden", isDeficit);
+        this.hud.madraOverfillMark.classList.toggle("hidden", isDeficit);
+        if (!isDeficit && core.overfillMax > 0) {
+            const baseMarkPct = Math.min(100, (core.madraMax / core.overfillMax) * 100);
+            const swingMarkPct = Math.min(100, ((core.madraMax * core.coreSwingThreshold) / core.overfillMax) * 100);
+            this.hud.madraOverfillMark.style.left = `${baseMarkPct.toFixed(1)}%`;
+            this.hud.madraSwingMark.style.left = `${swingMarkPct.toFixed(1)}%`;
+        }
+
+        // Bar 2: Core Density (rendered as 0 -> 100% within current stage's continuous density bracket)
+        const densityPct = Math.min(100, Math.max(0, core.coreDensityStagePercent));
         this.hud.densityText.textContent = `${densityPct.toFixed(0)}%`;
+        this.hud.densityText.title = `Continuous Core Density: ${core.coreDensity.toFixed(1)} (${core.coreDensityTier.toFixed(2)}x tier)`;
         this.hud.densityFill.style.width = `${densityPct.toFixed(1)}%`;
 
-        // Bar 3: Channel Heat (0 -> 100%)
-        const heatPct = Math.min(100, Math.max(0, core.channelHeat));
-        this.hud.heatText.textContent = core.isBurned ? "MADRA BURN!" : `${heatPct.toFixed(0)}%`;
-        this.hud.heatFill.style.width = `${heatPct.toFixed(1)}%`;
-        this.hud.heatFill.classList.toggle("burned", core.isBurned || heatPct >= 80);
+        // Bar 3: Madra Channel Strain (0 -> 100%)
+        const strainPct = Math.min(100, Math.max(0, core.channelStrain));
+        this.hud.heatText.textContent = core.isBurned ? "CHANNEL BURN!" : `${strainPct.toFixed(0)}%`;
+        this.hud.heatFill.style.width = `${strainPct.toFixed(1)}%`;
+        this.hud.heatFill.classList.toggle("burned", core.isBurned || strainPct >= 80);
 
         // Optional Bar 4: Core Affinity Shift Progress (only shown while attuning to a new aspect)
         const isAttuning = Boolean(core.attunementAspect) && core.attunementProgress > 0.2;
@@ -1134,12 +1190,17 @@ export class WorldCanvasRenderer {
                 ? "Opposed (Rejected!)"
                 : core.auraResonanceStatus === "Attuning"
                     ? "Attuning (Shifting Core)"
-                    : core.auraResonanceStatus;
+                    : core.auraResonanceStatus === "Depleted"
+                        ? "Depleted (Dry Ground)"
+                        : core.auraResonanceStatus;
 
-        if (core.perceivedAmbientAspect && core.perceivedAmbientDensity !== null) {
-            const pct = Math.round(core.perceivedAmbientDensity * 100);
-            this.hud.resonanceText.textContent =
-                `Copper Sight: ${core.perceivedAmbientAspect} Aura (${pct}%) — ${statusLabel}`;
+        if (core.perceivedAmbientDensity !== null && core.perceivedAmbientAmount !== null) {
+            if (core.perceivedAmbientAspect && core.perceivedAmbientAmount >= 1) {
+                this.hud.resonanceText.textContent =
+                    `Copper Sight: ${core.perceivedAmbientAspect} (${core.perceivedAmbientDensity.toFixed(1)}x • Amt ${Math.round(core.perceivedAmbientAmount)}) — ${statusLabel}`;
+            } else {
+                this.hud.resonanceText.textContent = `Copper Sight: Depleted Area (Amt 0)`;
+            }
         } else {
             this.hud.resonanceText.textContent = `Aura Resonance: ${statusLabel}`;
         }
@@ -1153,12 +1214,28 @@ export class WorldCanvasRenderer {
                         ? "hud-resonance resonance-attune"
                         : "hud-resonance";
 
+        // Core Swing diminishing-returns telemetry (server sends 0..100%)
+        const overEffPct = Math.round(core.overchargeGrowthEfficiency);
+        const underEffPct = Math.round(core.underchargeGrowthEfficiency);
+        const swingPct = Math.round(core.coreSwingThreshold * 100);
+        this.hud.swingText.textContent =
+            `Core Stretch: Over ${overEffPct}% • Deficit ${underEffPct}% (Swing @ ${swingPct}%)`;
+
         // Action buttons & Breakthrough state
         this.hud.breakthroughButton.classList.toggle("hidden", !core.canBreakthrough);
         this.hud.strikeButton.disabled = !core.canCastStriker;
         this.hud.strikeButton.title = `${core.strikerLabel} (E)`;
         this.hud.cycleButton.disabled = core.isBurned;
-        this.hud.focusButton.disabled = core.isBurned;
+        this.hud.focusButton.disabled = !core.canFocus;
+        this.hud.focusButton.title = core.canFocus
+            ? "Focus stored Madra into Core Density (F)"
+            : core.isBurned
+                ? "Channels burned"
+                : "Requires positive Madra to Focus";
+        if (!core.canFocus && this.lastSentCoreAction === "Focus") {
+            this.activeTouchAction = "None";
+            this.emitCombinedCoreAction();
+        }
     }
 
     private updateFps(now: number): void {

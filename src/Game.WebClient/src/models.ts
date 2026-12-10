@@ -24,6 +24,17 @@ export interface PlayerCharacterDto {
     coreDensity: number;
     channelHeat: number;
     resonanceSeed: number;
+    coreSwingThreshold: number;
+    overchargeLimitRatio: number;
+    underchargeLimitRatio: number;
+    madraRegenRate: number;
+    cycleEfficiencyMultiplier: number;
+    focusEfficiencyMultiplier: number;
+    channelStrainMultiplier: number;
+    channelRecoveryRate: number;
+    coreGrowthMultiplier: number;
+    overchargeFatigue: number;
+    underchargeFatigue: number;
     version: number;
     createdAt: string;
     lastSeenAt: string;
@@ -36,6 +47,19 @@ export interface ActiveSessionDto {
     characterName: string;
     zoneId: string;
     enteredAtUtc: string;
+    x: number;
+    y: number;
+}
+
+export interface AuraFieldSpawnResult {
+    zoneId: string;
+    aspect: string;
+    x: number;
+    y: number;
+    radius: number;
+    amountPerCell: number;
+    density: number;
+    cellsInfused: number;
 }
 
 export interface ServerStatusSnapshot {
@@ -88,6 +112,7 @@ export interface VitalAuraCell {
     cellSize: number;
     aspect: string;
     density: number;
+    amount: number;
 }
 
 export interface PlayerCoreSnapshot {
@@ -97,9 +122,16 @@ export interface PlayerCoreSnapshot {
     madraCurrent: number;
     madraMax: number;
     overfillMax: number;
+    negativeMadraFloor: number;
+    coreSwingThreshold: number;
+    overchargeGrowthEfficiency: number;
+    underchargeGrowthEfficiency: number;
     coreDensity: number;
-    channelHeat: number;
+    coreDensityStagePercent: number;
+    coreDensityTier: number;
+    channelStrain: number;
     isBurned: boolean;
+    canFocus: boolean;
     canBreakthrough: boolean;
     canCastStriker: boolean;
     strikerLabel: string;
@@ -107,6 +139,7 @@ export interface PlayerCoreSnapshot {
     auraResonanceStatus: string;
     perceivedAmbientAspect: string | null;
     perceivedAmbientDensity: number | null;
+    perceivedAmbientAmount: number | null;
 }
 
 export interface WorldEntitySnapshot {

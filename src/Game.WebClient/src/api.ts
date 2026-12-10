@@ -1,4 +1,10 @@
-import { AccountDto, ActiveSessionDto, PlayerCharacterDto, ServerSettingsDto } from "./models.js";
+import {
+    AccountDto,
+    ActiveSessionDto,
+    AuraFieldSpawnResult,
+    PlayerCharacterDto,
+    ServerSettingsDto
+} from "./models.js";
 
 async function parseError(response: Response): Promise<string> {
     let errorMessage = `Request failed (${response.status})`;
@@ -199,4 +205,24 @@ export async function adminUpdateCultivation(
         }
     );
     return parseJsonOrThrow<PlayerCharacterDto>(response);
+}
+
+export async function adminSpawnAuraField(
+    adminAccountId: string,
+    payload: {
+        zoneId?: string;
+        aspect: string;
+        x: number;
+        y: number;
+        radius: number;
+        amountPerCell: number;
+        density: number;
+    }
+): Promise<AuraFieldSpawnResult> {
+    const response = await fetch("/api/admin/aura/spawn", {
+        method: "POST",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify(payload)
+    });
+    return parseJsonOrThrow<AuraFieldSpawnResult>(response);
 }
