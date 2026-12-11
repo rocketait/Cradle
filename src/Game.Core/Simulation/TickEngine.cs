@@ -43,14 +43,18 @@ public sealed class TickEngine
 
     // Multi-core splitting & rapid-switch constants
     public const int MaxCoresPerCharacter = 3;
+    public const int MaxTechniquesPerCharacter = 8;
     public const float MinMadraMaxToSplit = 60f;
     private const float CoreSwitchWindowSeconds = 3.5f;       // Rapid-switch strain decays across this window
     private const float CoreSplitStrainCost = 25f;
     private const float PurifyProgressPerSecond = 0.032f;     // Core purification rate when using Refining Filter
+    private const float RulerAuraConsumeAmount = 25f;         // Ambient Vital Aura consumed when casting a Ruler technique
 
     private readonly object _simLock = new();
     private readonly Dictionary<string, SimulatedPlayer> _players = new(StringComparer.Ordinal);
     private readonly List<ActiveStrikerEffect> _activeEffects = new();
+    private readonly List<ActiveForgedConstruct> _forgedConstructs = new();
+    private readonly List<ActiveRulerZone> _rulerZones = new();
     private readonly SpatialGrid _spatialGrid = new();
     private readonly VitalAuraField _auraField;
     private readonly StageRuleSetRegistry _stageRules;
@@ -274,16 +278,142 @@ public sealed class TickEngine
             if (player.BurnSecondsRemaining > 0f)
             {
                 player.Circulator.ResetControls();
+                player.Weaver.ResetControls();
                 return false;
             }
 
-            player.Circulator.SetControl(input);
+            if (player.Weaver.IsTechniqueMode)
+            {
+                player.Weaver.SetControl(input);
+            }
+            else
+            {
+                player.Circulator.SetControl(input);
+            }
+
             return true;
         }
     }
 
     /// <summary>
-    /// Triggers a rhythmic Breath pulse in the player's circulatory cycling system.
+    /// Switches the Character Paper Doll between Cycling mode (false) and Technique Crafting/Weaving mode (true).
+    /// </summary>
+    public bool SetPaperDollMode(string connectionId, bool techniqueMode)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return false;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return false;
+            }
+
+            player.Weaver.SetMode(techniqueMode);
+            if (techniqueMode)
+            {
+                player.Circulator.ResetControls();
+            }
+            else
+            {
+                player.Weaver.ResetControls();
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Analyzes and loads a player-drawn Paper Doll path into the character's <see cref="TechniqueWeaver"/>.
+    /// </summary>
+    public TechniquePathAnalysis? SetTechniquePath(
+        string connectionId,
+        IReadOnlyList<PathPoint> points,
+        string? customName = null)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return null;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return null;
+            }
+
+            var core = player.Character.EnsureActiveCore();
+            var dominant = core.GetDominantAspect();
+            player.PendingCustomTechniqueName = string.IsNullOrWhiteSpace(customName) ? null : customName.Trim();
+            player.Weaver.SetMode(true);
+            player.Circulator.ResetControls();
+            return player.Weaver.SetDrawnPath(points, dominant, player.PendingCustomTechniqueName);
+        }
+    }
+
+    /// <summary>
+    /// Clears the current drawn technique path on the Paper Doll.
+    /// </summary>
+    public bool ClearTechniquePath(string connectionId)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return false;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return false;
+            }
+
+            player.PendingCustomTechniqueName = null;
+            player.Weaver.ClearPath();
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Returns starter Sacred Arts pattern blueprints personalized to this character's <see cref="PersonalPathSignature"/>.
+    /// </summary>
+    public IReadOnlyList<TechniqueBlueprint> GetPersonalizedBlueprints(string connectionId)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return Array.Empty<TechniqueBlueprint>();
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return Array.Empty<TechniqueBlueprint>();
+            }
+
+            var core = player.Character.EnsureActiveCore();
+            var mix = CoreAspectMix.Parse(core.AspectCompositionJson);
+            var ownedAspects = mix
+                .Where(kv => kv.Value >= 0.15f)
+                .OrderByDescending(kv => kv.Value)
+                .Select(kv => kv.Key)
+                .ToList();
+
+            if (ownedAspects.Count == 0)
+            {
+                ownedAspects.Add(core.GetDominantAspect());
+            }
+
+            return TechniqueCatalog.GetPersonalizedForAspects(ownedAspects, player.PathSignature);
+        }
+    }
+
+    /// <summary>
+    /// Triggers a rhythmic Breath pulse in either Cycling mode or Technique Weaving mode.
     /// </summary>
     public CyclingFlowSnapshot? TriggerBreathPulse(string connectionId)
     {
@@ -302,15 +432,34 @@ public sealed class TickEngine
             if (player.BurnSecondsRemaining > 0f)
             {
                 player.Circulator.ResetControls();
+                player.Weaver.ResetControls();
                 return player.Circulator.ToSnapshot();
             }
 
-            var penalty = player.Circulator.TriggerBreathPulse();
-            if (penalty > 0f)
+            if (player.Weaver.IsTechniqueMode)
             {
-                player.Character.ChannelHeat = MathF.Min(
-                    100f,
-                    player.Character.ChannelHeat + penalty * player.Character.ChannelStrainMultiplier);
+                var auraOk = HasCompatibleRulerAuraLocked(player);
+                var (penalty, completed) = player.Weaver.TriggerBreathPulse(auraOk);
+                if (penalty > 0f)
+                {
+                    var strainMult = player.Character.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player);
+                    player.Character.ChannelHeat = MathF.Min(100f, player.Character.ChannelHeat + penalty * strainMult);
+                    player.IsDirtyForPersistence = true;
+                }
+
+                if (completed)
+                {
+                    CompleteAndBindWeaveLocked(player, DateTime.UtcNow);
+                }
+
+                return player.Circulator.ToSnapshot();
+            }
+
+            var cyclePenalty = player.Circulator.TriggerBreathPulse();
+            if (cyclePenalty > 0f)
+            {
+                var strainMult = player.Character.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player);
+                player.Character.ChannelHeat = MathF.Min(100f, player.Character.ChannelHeat + cyclePenalty * strainMult);
                 player.IsDirtyForPersistence = true;
             }
 
@@ -319,7 +468,7 @@ public sealed class TickEngine
     }
 
     /// <summary>
-    /// Flips the player's persistent circulatory flow direction between Clockwise (+1) and Counter-Clockwise (-1).
+    /// Flips the persistent circulatory/weaving flow direction between Clockwise (+1) and Counter-Clockwise (-1).
     /// </summary>
     public CyclingFlowSnapshot? ToggleCyclingDirection(string connectionId)
     {
@@ -338,16 +487,25 @@ public sealed class TickEngine
             if (player.BurnSecondsRemaining > 0f)
             {
                 player.Circulator.ResetControls();
+                player.Weaver.ResetControls();
                 return player.Circulator.ToSnapshot();
             }
 
-            player.Circulator.ToggleFlowDirection();
+            if (player.Weaver.IsTechniqueMode)
+            {
+                player.Weaver.ToggleFlowDirection();
+            }
+            else
+            {
+                player.Circulator.ToggleFlowDirection();
+            }
+
             return player.Circulator.ToSnapshot();
         }
     }
 
     /// <summary>
-    /// Stops active manual circulatory cycling controls cleanly (e.g., when closing the Character Window).
+    /// Stops active manual circulatory/weaving controls cleanly (e.g., when closing the Character Window).
     /// </summary>
     public void StopManualCycling(string connectionId)
     {
@@ -361,7 +519,283 @@ public sealed class TickEngine
             if (_players.TryGetValue(connectionId, out var player))
             {
                 player.Circulator.ResetControls();
+                player.Weaver.ResetControls();
             }
+        }
+    }
+
+    /// <summary>
+    /// Deletes a saved technique from the character's spirit binding list.
+    /// </summary>
+    public bool TryDeleteTechnique(
+        string connectionId,
+        Guid techniqueId,
+        out PlayerCharacter? updatedCharacter,
+        out string message)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                updatedCharacter = null;
+                message = "No active character session.";
+                return false;
+            }
+
+            var existing = player.Character.Techniques.FirstOrDefault(t => t.Id == techniqueId);
+            if (existing is null)
+            {
+                updatedCharacter = null;
+                message = "Technique not found.";
+                return false;
+            }
+
+            player.Character.Techniques.Remove(existing);
+            var sameCoreTechs = player.Character.Techniques
+                .Where(t => t.CoreId == existing.CoreId)
+                .OrderBy(t => t.SlotIndex)
+                .ToList();
+            for (var i = 0; i < sameCoreTechs.Count; i++)
+            {
+                sameCoreTechs[i].SlotIndex = i;
+            }
+
+            player.Character.LastSeenAt = DateTime.UtcNow;
+            player.IsDirtyForPersistence = true;
+            updatedCharacter = player.Character.Clone();
+            message = $"Unbound {existing.Name}.";
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Casts one of the character's bound Striker, Enforcer, Forger, or Ruler techniques live in the world!
+    /// Ruler techniques strictly require compatible ambient Vital Aura at the player's location.
+    /// </summary>
+    public bool TryCastTechnique(
+        string connectionId,
+        Guid techniqueId,
+        out string message)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                message = "No active character session.";
+                return false;
+            }
+
+            if (player.BurnSecondsRemaining > 0f)
+            {
+                message = "Cannot cast techniques while suffering Channel Burn.";
+                return false;
+            }
+
+            if (player.StrikerCooldownRemaining > 0f)
+            {
+                message = "Channels are still recovering from the last technique.";
+                return false;
+            }
+
+            var ch = player.Character;
+            var technique = ch.Techniques.FirstOrDefault(t => t.Id == techniqueId);
+            if (technique is null)
+            {
+                message = "Bound technique not found.";
+                return false;
+            }
+
+            var core = ch.EnsureActiveCore();
+            if (technique.CoreId != Guid.Empty && technique.CoreId != core.Id)
+            {
+                var ownerCore = ch.Cores.FirstOrDefault(c => c.Id == technique.CoreId);
+                var ownerLabel = ownerCore?.Name ?? "another core";
+                message = $"Cannot cast {technique.Name}: it is bound to {ownerLabel} — switch cores first!";
+                return false;
+            }
+
+            var coreMix = CoreAspectMix.Parse(core.AspectCompositionJson);
+            var dominantAspect = CoreAspectMix.GetDominantAspect(coreMix);
+            var aspectPotency = CoreAspectMix.GetAspectPotency(coreMix);
+
+            // Active core must actually possess this technique's aspect (>= 15% weight) to channel it!
+            var requiredAspect = AuraAspects.Normalize(technique.Aspect);
+            var hasRequiredAspect = CoreAspectMix.GetWeight(coreMix, requiredAspect) >= 0.15f ||
+                                    string.Equals(dominantAspect, requiredAspect, StringComparison.OrdinalIgnoreCase);
+            if (!hasRequiredAspect)
+            {
+                message = $"Cannot cast {technique.Name}: active core ({core.GetAspectSummary()}) lacks {requiredAspect} Madra.";
+                return false;
+            }
+
+            // Mastery (0..100) reduces cost up to -20% and boosts potency up to +35%!
+            var masteryFrac = Math.Clamp(technique.BindingMastery / 100f, 0f, 1f);
+            var madraCost = MathF.Max(4f, technique.MadraCost * (1f - 0.20f * masteryFrac));
+            var baseStrain = MathF.Max(3f, technique.StrainCost * (1f - 0.20f * masteryFrac));
+            var power = technique.PowerMultiplier * (1f + 0.35f * masteryFrac) * aspectPotency;
+
+            // Ruler techniques MUST find exact matching ambient Vital Aura in the area or they fail!
+            if (string.Equals(technique.TechniqueType, TechniqueTypes.Ruler, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!HasCompatibleRulerAuraLocked(player, requiredAspect))
+                {
+                    var amb = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y);
+                    var foundLabel = amb.Amount > VitalAuraField.MinUsableAmount && amb.Density >= VitalAuraField.MinVisibleDensity
+                        ? (string.IsNullOrWhiteSpace(amb.SecondaryAspect) ? amb.Aspect : $"{amb.Aspect}/{amb.SecondaryAspect}")
+                        : "no aura";
+                    message = $"Ruler technique {technique.Name} failed: requires {requiredAspect} Vital Aura (area has {foundLabel})!";
+                    return false;
+                }
+            }
+
+            var negativeFloor = -core.MadraMax * core.UnderchargeLimitRatio;
+            if (core.MadraCurrent - madraCost < negativeFloor)
+            {
+                message = $"Active core is too depleted to cast {technique.Name}.";
+                return false;
+            }
+
+            var dirLen = MathF.Sqrt(player.FacingX * player.FacingX + player.FacingY * player.FacingY);
+            var dirX = dirLen > 0.0001f ? player.FacingX / dirLen : 0f;
+            var dirY = dirLen > 0.0001f ? player.FacingY / dirLen : 1f;
+
+            var entersDeficit = core.MadraCurrent - madraCost < 0f;
+            var strainApplied = (entersDeficit ? MathF.Max(baseStrain * 2.4f, StrikerDeficitStrainCost * 0.85f) : baseStrain)
+                * ch.ChannelStrainMultiplier
+                * GetEnforcerStrainMultiplier(player);
+
+            core.MadraCurrent = MathF.Max(negativeFloor, core.MadraCurrent - madraCost);
+            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainApplied);
+            ch.LastSeenAt = DateTime.UtcNow;
+
+            var armEnforcerActive = player.ActiveEnforcer is { Target: EnforcerTargets.Arms, RemainingSeconds: > 0f };
+            var cooldown = armEnforcerActive ? StrikerCooldownSeconds * 0.65f : StrikerCooldownSeconds;
+            player.StrikerCooldownRemaining = cooldown;
+            player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
+            player.IsDirtyForPersistence = true;
+
+            // Growing binding mastery through real-world use!
+            technique.BindingMastery = MathF.Min(100f, MathF.Round(technique.BindingMastery + 2.5f, 1));
+
+            UpdateSwingFatigueResets(core);
+
+            if (entersDeficit && core.MadraMax < MaxCoreCapacityCap)
+            {
+                var tech = CyclingTechniques.Get(core.ActiveCyclingTechnique);
+                var eff = GetFatigueEfficiency(core.UnderchargeFatigue);
+                if (eff > 0.001f)
+                {
+                    core.MadraMax = MathF.Min(
+                        MaxCoreCapacityCap,
+                        core.MadraMax + UnderchargeCastGrowthBurst * eff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier);
+                    core.UnderchargeFatigue = MathF.Min(1f, core.UnderchargeFatigue + UnderchargeCastFatigueBurst * tech.FatigueBuildMultiplier);
+                }
+            }
+
+            var castAspect = AuraAspects.IsValid(technique.Aspect) ? technique.Aspect : dominantAspect;
+            var castAuraDensity = CoreDensityScale.ToDensityRating(core.CoreDensity);
+
+            if (string.Equals(technique.TechniqueType, TechniqueTypes.Striker, StringComparison.OrdinalIgnoreCase))
+            {
+                var trait = AuraAspects.GetTrait(castAspect);
+                var armBoost = armEnforcerActive ? 1f + player.ActiveEnforcer!.StrikePowerBonus : 1f;
+                var range = MathF.Round(trait.StrikerRange * power * armBoost, 2);
+
+                _activeEffects.Add(new ActiveStrikerEffect(
+                    EffectId: Guid.NewGuid(),
+                    OwnerCharacterId: ch.Id,
+                    ZoneId: ch.ZoneId,
+                    Chunk: player.CurrentChunk,
+                    Aspect: trait.Name,
+                    Style: trait.StrikerStyle,
+                    OriginX: ch.X,
+                    OriginY: ch.Y,
+                    DirX: dirX,
+                    DirY: dirY,
+                    Range: range,
+                    DurationSeconds: StrikerEffectDurationSeconds));
+
+                _auraField.ReleaseAura(ch.ZoneId, ch.X + dirX * 3.0f, ch.Y + dirY * 3.0f, castAspect, madraCost * 0.45f, castAuraDensity);
+                message = $"Cast Striker: {technique.Name} ({castAspect}, Mastery {technique.BindingMastery:F0}%).";
+            }
+            else if (string.Equals(technique.TechniqueType, TechniqueTypes.Enforcer, StringComparison.OrdinalIgnoreCase))
+            {
+                var (duration, speedBonus, strikeBonus, strainRed) = technique.EnforcerTarget switch
+                {
+                    EnforcerTargets.Legs => (12f, 0.42f * power, 0f, 0.10f),
+                    EnforcerTargets.Arms => (12f, 0.08f * power, 0.45f * power, 0.10f),
+                    _ => (14f, 0.18f * power, 0.16f * power, Math.Clamp(0.35f * power, 0.20f, 0.50f))
+                };
+
+                player.ActiveEnforcer = new ActiveEnforcerState
+                {
+                    Name = technique.Name,
+                    Aspect = castAspect,
+                    Target = technique.EnforcerTarget,
+                    RemainingSeconds = duration,
+                    TotalSeconds = duration,
+                    MoveSpeedBonus = speedBonus,
+                    StrikePowerBonus = strikeBonus,
+                    StrainReduction = strainRed
+                };
+
+                message = $"Activated Enforcer: {technique.Name} ({technique.EnforcerTarget}, {duration:F0}s).";
+            }
+            else if (string.Equals(technique.TechniqueType, TechniqueTypes.Forger, StringComparison.OrdinalIgnoreCase))
+            {
+                var duration = technique.ForgerShape == ForgerShapes.Blade ? 16f : 18f;
+                var radius = technique.ForgerShape == ForgerShapes.Shield ? 1.55f : technique.ForgerShape == ForgerShapes.Orb ? 0.95f : 1.15f;
+                var spawnX = ch.X + dirX * 2.2f;
+                var spawnY = ch.Y + dirY * 2.2f;
+
+                _forgedConstructs.Add(new ActiveForgedConstruct(
+                    ConstructId: Guid.NewGuid(),
+                    OwnerCharacterId: ch.Id,
+                    ZoneId: ch.ZoneId,
+                    Chunk: ChunkCoord.FromPosition(spawnX, spawnY),
+                    Name: technique.Name,
+                    Aspect: castAspect,
+                    Shape: technique.ForgerShape,
+                    X: spawnX,
+                    Y: spawnY,
+                    DirX: dirX,
+                    DirY: dirY,
+                    Radius: radius,
+                    DurationSeconds: duration));
+
+                _auraField.ReleaseAura(ch.ZoneId, spawnX, spawnY, castAspect, madraCost * 0.30f, castAuraDensity);
+                message = $"Forged {technique.Name} ({castAspect} {technique.ForgerShape}).";
+            }
+            else
+            {
+            // Ruler: Consume matching ambient Vital Aura and ignite an expanding Ruler Domain!
+            var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, RulerAuraConsumeAmount);
+            var rulerAspect = requiredAspect;
+            var zoneRadius = MathF.Round(5.5f + Math.Clamp(drawn.Density, 0.4f, 2.5f) * 1.2f * power, 2);
+
+                _rulerZones.Add(new ActiveRulerZone(
+                    ZoneEffectId: Guid.NewGuid(),
+                    OwnerCharacterId: ch.Id,
+                    ZoneId: ch.ZoneId,
+                    Chunk: player.CurrentChunk,
+                    Name: technique.Name,
+                    Aspect: rulerAspect,
+                    CenterX: ch.X,
+                    CenterY: ch.Y,
+                    Radius: zoneRadius,
+                    DurationSeconds: 3.2f));
+
+                message = $"Commanded Ruler Domain: {technique.Name} ({rulerAspect} Vital Aura, r={zoneRadius:F1}).";
+            }
+
+            if (ch.ChannelHeat >= 100f)
+            {
+                player.BurnSecondsRemaining = BurnLockoutSeconds;
+                player.ActiveAction = CoreAction.None;
+            }
+
+            ch.SyncMirrorsFromActiveCore();
+            return true;
         }
     }
 
@@ -422,6 +856,8 @@ public sealed class TickEngine
             ch.LastSeenAt = DateTime.UtcNow;
 
             player.Circulator.SelectPreferredPattern(target.ActiveCyclingTechnique);
+            player.Weaver.ClearPath();
+            player.PendingCustomTechniqueName = null;
             player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
             player.IsDirtyForPersistence = true;
 
@@ -1120,6 +1556,10 @@ public sealed class TickEngine
 
         var ruleSet = _stageRules.Resolve(player.Character.Stage);
         var speedMultiplier = player.ActiveAction == CoreAction.None ? 1f : 0.45f;
+        if (player.ActiveEnforcer is { RemainingSeconds: > 0f } enforcer)
+        {
+            speedMultiplier *= 1f + enforcer.MoveSpeedBonus;
+        }
         var speed = ruleSet.BaseMoveSpeed * speedMultiplier;
 
         player.Character.X += player.Input.MoveX * speed * dt;
@@ -1164,6 +1604,15 @@ public sealed class TickEngine
             player.CoreSwitchStressWindow = MathF.Max(0f, player.CoreSwitchStressWindow - dt);
         }
 
+        if (player.ActiveEnforcer is not null)
+        {
+            player.ActiveEnforcer.RemainingSeconds = MathF.Max(0f, player.ActiveEnforcer.RemainingSeconds - dt);
+            if (player.ActiveEnforcer.RemainingSeconds <= 0f)
+            {
+                player.ActiveEnforcer = null;
+            }
+        }
+
         var (loopCompleted, turbulenceStrain) = player.Circulator.Step(dt);
 
         var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y);
@@ -1171,6 +1620,31 @@ public sealed class TickEngine
         player.LastAmbientSecondaryAspect = ambient.SecondaryAspect;
         player.LastAmbientDensity = ambient.Density;
         player.LastAmbientAmount = ambient.Amount;
+
+        // Step Technique Weaver when the player is in Paper Doll Techniques mode!
+        if (player.Weaver.IsTechniqueMode && player.BurnSecondsRemaining <= 0f)
+        {
+            var rulerAuraOk = HasCompatibleRulerAuraLocked(player);
+            var (weaveStrain, weaveMadra, completedWeave) = player.Weaver.Step(dt, rulerAuraOk, core.MadraCurrent);
+            if (weaveMadra > 0f)
+            {
+                core.MadraCurrent = MathF.Max(0f, core.MadraCurrent - weaveMadra);
+                player.IsDirtyForPersistence = true;
+            }
+
+            if (weaveStrain > 0f)
+            {
+                ch.ChannelHeat = MathF.Min(
+                    100f,
+                    ch.ChannelHeat + weaveStrain * ch.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player));
+                player.IsDirtyForPersistence = true;
+            }
+
+            if (completedWeave)
+            {
+                CompleteAndBindWeaveLocked(player, now);
+            }
+        }
 
         var hasUsableAura =
             ambient.Amount > VitalAuraField.MinUsableAmount &&
@@ -1521,7 +1995,7 @@ public sealed class TickEngine
                 core.MadraCurrent = MathF.Min(cap, core.MadraCurrent + madraGain);
             }
 
-            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainGainRate * ch.ChannelStrainMultiplier * dt);
+            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainGainRate * ch.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * dt);
             ch.LastSeenAt = now;
             player.IsDirtyForPersistence = true;
         }
@@ -1542,7 +2016,7 @@ public sealed class TickEngine
                 core.CoreDensity = MathF.Min(
                     stageCeiling,
                     core.CoreDensity + FocusDensityGainPerSecond * spendRatio * pressureBonus * core.FocusEfficiencyMultiplier * effectiveDt);
-                ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + focusStrainRate * ch.ChannelStrainMultiplier * dt);
+                ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + focusStrainRate * ch.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * dt);
                 ch.LastSeenAt = now;
                 player.IsDirtyForPersistence = true;
 
@@ -1680,6 +2154,20 @@ public sealed class TickEngine
             core.UnderchargeFatigue = Math.Clamp(core.UnderchargeFatigue, 0f, 1f);
         }
 
+        // Ensure every bound technique belongs to a valid core on this character (migrating any legacy Guid.Empty rows).
+        var validCoreIds = ch.Cores.Select(c => c.Id).ToHashSet();
+        var defaultCore = ch.EnsureActiveCore();
+        foreach (var tech in ch.Techniques)
+        {
+            tech.CharacterId = ch.Id;
+            if (tech.CoreId == Guid.Empty || !validCoreIds.Contains(tech.CoreId))
+            {
+                var matchingCore = ch.Cores.FirstOrDefault(c =>
+                    CoreAspectMix.GetWeight(CoreAspectMix.Parse(c.AspectCompositionJson), tech.Aspect) >= 0.15f);
+                tech.CoreId = (matchingCore ?? defaultCore).Id;
+            }
+        }
+
         ch.SyncMirrorsFromActiveCore();
     }
 
@@ -1694,6 +2182,158 @@ public sealed class TickEngine
                 _activeEffects.RemoveAt(i);
             }
         }
+
+        for (var i = _forgedConstructs.Count - 1; i >= 0; i--)
+        {
+            var construct = _forgedConstructs[i];
+            construct.AgeSeconds += dt;
+            if (construct.AgeSeconds >= construct.DurationSeconds)
+            {
+                _forgedConstructs.RemoveAt(i);
+            }
+        }
+
+        for (var i = _rulerZones.Count - 1; i >= 0; i--)
+        {
+            var zone = _rulerZones[i];
+            zone.AgeSeconds += dt;
+            if (zone.AgeSeconds >= zone.DurationSeconds)
+            {
+                _rulerZones.RemoveAt(i);
+            }
+        }
+    }
+
+    private static float GetEnforcerStrainMultiplier(SimulatedPlayer player) =>
+        player.ActiveEnforcer is { RemainingSeconds: > 0f } e
+            ? Math.Clamp(1f - e.StrainReduction, 0.45f, 1.0f)
+            : 1.0f;
+
+    private bool HasCompatibleRulerAuraLocked(SimulatedPlayer player, string? explicitAspect = null)
+    {
+        var ch = player.Character;
+        var core = ch.EnsureActiveCore();
+        var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y);
+        if (ambient.Amount <= VitalAuraField.MinUsableAmount || ambient.Density < VitalAuraField.MinVisibleDensity)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(explicitAspect))
+        {
+            var required = AuraAspects.Normalize(explicitAspect);
+            // Pure Madra has no matching world Vital Aura, so Pure cannot invoke Ruler domains.
+            if (string.Equals(required, AuraAspects.Pure, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            // Ruler strictly requires exact matching ambient Vital Aura (primary or secondary in mixed fields)!
+            return string.Equals(ambient.Aspect, required, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(ambient.SecondaryAspect, required, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // When weaving a new Ruler path, at least one elemental aspect (>= 15%) in the active core must match the area's aura.
+        var coreMix = CoreAspectMix.Parse(core.AspectCompositionJson);
+        foreach (var (coreAspect, weight) in coreMix)
+        {
+            if (weight < 0.15f || string.Equals(coreAspect, AuraAspects.Pure, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (string.Equals(ambient.Aspect, coreAspect, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(ambient.SecondaryAspect, coreAspect, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void CompleteAndBindWeaveLocked(SimulatedPlayer player, DateTime now)
+    {
+        var analysis = player.Weaver.CurrentAnalysis;
+        if (analysis is null || !analysis.IsValid)
+        {
+            return;
+        }
+
+        var ch = player.Character;
+        var core = ch.EnsureActiveCore();
+        var aspect = core.GetDominantAspect();
+        if (string.Equals(analysis.TechniqueType, TechniqueTypes.Ruler, StringComparison.OrdinalIgnoreCase))
+        {
+            var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y);
+            var coreMix = CoreAspectMix.Parse(core.AspectCompositionJson);
+            if (!string.Equals(ambient.Aspect, AuraAspects.Pure, StringComparison.OrdinalIgnoreCase) &&
+                CoreAspectMix.GetWeight(coreMix, ambient.Aspect) >= 0.15f)
+            {
+                aspect = ambient.Aspect;
+            }
+            else if (!string.IsNullOrWhiteSpace(ambient.SecondaryAspect) &&
+                     CoreAspectMix.GetWeight(coreMix, ambient.SecondaryAspect) >= 0.15f)
+            {
+                aspect = ambient.SecondaryAspect;
+            }
+        }
+        var weaveQuality = player.Weaver.ConsumeCompletedWeaveQuality();
+        var finalResonance = MathF.Round(Math.Clamp(analysis.ResonanceFit * (0.75f + 0.25f * weaveQuality), 50f, 100f), 1);
+        var pathJson = PlayerTechnique.SerializePath(player.Weaver.DrawnPath);
+        var name = !string.IsNullOrWhiteSpace(player.PendingCustomTechniqueName)
+            ? player.PendingCustomTechniqueName!
+            : analysis.SuggestedName;
+
+        // If this core already has a bound technique with this name, deepen its Binding Mastery & improve Resonance!
+        var coreTechs = ch.Techniques.Where(t => t.CoreId == core.Id).OrderBy(t => t.SlotIndex).ToList();
+        var existing = coreTechs.FirstOrDefault(t =>
+            string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        if (existing is not null)
+        {
+            existing.TechniqueType = analysis.TechniqueType;
+            existing.Aspect = aspect;
+            existing.EnforcerTarget = analysis.EnforcerTarget;
+            existing.ForgerShape = analysis.ForgerShape;
+            existing.PathPointsJson = pathJson;
+            existing.ResonanceScore = MathF.Max(existing.ResonanceScore, finalResonance);
+            existing.BindingMastery = MathF.Min(100f, MathF.Round(existing.BindingMastery + 12f * weaveQuality, 1));
+            existing.MadraCost = analysis.EstimatedMadraCost;
+            existing.StrainCost = analysis.EstimatedStrainCost;
+            existing.PowerMultiplier = analysis.PowerMultiplier;
+        }
+        else
+        {
+            if (coreTechs.Count >= MaxTechniquesPerCharacter)
+            {
+                ch.Techniques.Remove(coreTechs[^1]);
+                coreTechs.RemoveAt(coreTechs.Count - 1);
+            }
+
+            ch.Techniques.Add(new PlayerTechnique
+            {
+                Id = Guid.NewGuid(),
+                CharacterId = ch.Id,
+                CoreId = core.Id,
+                SlotIndex = coreTechs.Count,
+                Name = name.Length > 64 ? name[..64] : name,
+                TechniqueType = analysis.TechniqueType,
+                Aspect = aspect,
+                EnforcerTarget = analysis.EnforcerTarget,
+                ForgerShape = analysis.ForgerShape,
+                PathPointsJson = pathJson,
+                ResonanceScore = finalResonance,
+                BindingMastery = MathF.Round(10f + weaveQuality * 10f, 1),
+                MadraCost = analysis.EstimatedMadraCost,
+                StrainCost = analysis.EstimatedStrainCost,
+                PowerMultiplier = analysis.PowerMultiplier,
+                CreatedAt = now
+            });
+        }
+
+        ch.LastSeenAt = now;
+        player.IsDirtyForPersistence = true;
     }
 
     private WorldStateSnapshot BuildSnapshotLocked(SimulatedPlayer viewer, long tick)
@@ -1728,7 +2368,9 @@ public sealed class TickEngine
                 ChunkX: other.CurrentChunk.X,
                 ChunkY: other.CurrentChunk.Y,
                 ActiveAction: visibleAction,
-                IsBurned: other.BurnSecondsRemaining > 0f));
+                IsBurned: other.BurnSecondsRemaining > 0f,
+                ActiveEnforcerTarget: other.ActiveEnforcer is { RemainingSeconds: > 0f } ? other.ActiveEnforcer.Target : null,
+                ActiveEnforcerAspect: other.ActiveEnforcer is { RemainingSeconds: > 0f } ? other.ActiveEnforcer.Aspect : null));
         }
 
         var ch = viewer.Character;
@@ -1779,6 +2421,41 @@ public sealed class TickEngine
             })
             .ToArray();
 
+        // Show ONLY techniques bound to the currently active core (switching split cores swaps your bound skills!).
+        var techniqueSummaries = ch.Techniques
+            .Where(t => t.CoreId == activeCore.Id)
+            .OrderBy(t => t.SlotIndex)
+            .Select(t => new PlayerTechniqueSummarySnapshot(
+                Id: t.Id,
+                CoreId: t.CoreId,
+                SlotIndex: t.SlotIndex,
+                Name: t.Name,
+                TechniqueType: t.TechniqueType,
+                Aspect: t.Aspect,
+                EnforcerTarget: t.EnforcerTarget,
+                ForgerShape: t.ForgerShape,
+                PathPointsJson: t.PathPointsJson,
+                ResonanceScore: MathF.Round(t.ResonanceScore, 1),
+                BindingMastery: MathF.Round(t.BindingMastery, 1),
+                MadraCost: MathF.Round(t.MadraCost, 1),
+                StrainCost: MathF.Round(t.StrainCost, 1),
+                PowerMultiplier: MathF.Round(t.PowerMultiplier, 2)))
+            .ToArray();
+
+        var activeEnforcerSnap = viewer.ActiveEnforcer is { RemainingSeconds: > 0f } enf
+            ? new ActiveEnforcerBuffSnapshot(
+                Name: enf.Name,
+                Aspect: enf.Aspect,
+                Target: enf.Target,
+                RemainingSeconds: MathF.Round(enf.RemainingSeconds, 1),
+                TotalSeconds: enf.TotalSeconds,
+                MoveSpeedBonus: MathF.Round(enf.MoveSpeedBonus, 2),
+                StrikePowerBonus: MathF.Round(enf.StrikePowerBonus, 2),
+                StrainReduction: MathF.Round(enf.StrainReduction, 2))
+            : null;
+
+        var rulerAuraOk = HasCompatibleRulerAuraLocked(viewer);
+
         var selfCore = new PlayerCoreSnapshot(
             CoreAspect: dominantAspect,
             AspectSummary: aspectSummary,
@@ -1795,7 +2472,7 @@ public sealed class TickEngine
             CoreDensity: MathF.Round(activeCore.CoreDensity, 1),
             CoreDensityStagePercent: MathF.Round(stageProgressPct, 1),
             CoreDensityTier: MathF.Round(CoreDensityScale.ToDensityRating(activeCore.CoreDensity), 2),
-            MadraRegenRate: MathF.Round(activeCore.MadraRegenRate, 2),
+            MadraRegenRate: MathF.Round(activeCore.MadraRegenRate, 3),
             ChannelStrain: MathF.Round(ch.ChannelHeat, 1),
             IsBurned: viewer.BurnSecondsRemaining > 0f,
             CanFocus: canFocus,
@@ -1818,7 +2495,10 @@ public sealed class TickEngine
             ActiveCoreId: activeCore.Id,
             ActiveCoreName: activeCore.Name,
             Cores: coreSummaries,
-            CyclingFlow: viewer.Circulator.ToSnapshot());
+            CyclingFlow: viewer.Circulator.ToSnapshot(),
+            TechniqueWeave: viewer.Weaver.ToSnapshot(rulerAuraOk),
+            Techniques: techniqueSummaries,
+            ActiveEnforcer: activeEnforcerSnap);
 
         IReadOnlyList<VitalAuraCell>? auraCells = ruleSet.CanPerceiveVitalAura
             ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius)
@@ -1835,6 +2515,28 @@ public sealed class TickEngine
             }
         }
 
+        List<ForgedConstructSnapshot>? visibleConstructs = null;
+        foreach (var construct in _forgedConstructs)
+        {
+            if (string.Equals(construct.ZoneId, ch.ZoneId, StringComparison.Ordinal) &&
+                construct.Chunk.IsWithinNeighborhood(viewer.CurrentChunk, ruleSet.PerceptionChunkRadius))
+            {
+                visibleConstructs ??= new List<ForgedConstructSnapshot>();
+                visibleConstructs.Add(construct.ToSnapshot());
+            }
+        }
+
+        List<RulerZoneSnapshot>? visibleRulerZones = null;
+        foreach (var rz in _rulerZones)
+        {
+            if (string.Equals(rz.ZoneId, ch.ZoneId, StringComparison.Ordinal) &&
+                rz.Chunk.IsWithinNeighborhood(viewer.CurrentChunk, ruleSet.PerceptionChunkRadius))
+            {
+                visibleRulerZones ??= new List<RulerZoneSnapshot>();
+                visibleRulerZones.Add(rz.ToSnapshot());
+            }
+        }
+
         var raw = new WorldStateSnapshot(
             ServerTick: tick,
             ZoneId: ch.ZoneId,
@@ -1844,7 +2546,9 @@ public sealed class TickEngine
             Entities: entities,
             SelfCore: selfCore,
             AuraCells: auraCells,
-            ActiveEffects: visibleEffects);
+            ActiveEffects: visibleEffects,
+            ForgedConstructs: visibleConstructs,
+            RulerZones: visibleRulerZones);
 
         return ruleSet.FilterSnapshot(raw);
     }
@@ -1874,12 +2578,18 @@ public sealed class TickEngine
             Session = session;
             Character = character;
             CurrentChunk = initialChunk;
+            PathSignature = PersonalPathSignature.FromCharacter(character);
             Circulator = new CyclingCirculator(character.ResonanceSeed, character.EnsureActiveCore().ActiveCyclingTechnique);
+            Weaver = new TechniqueWeaver(PathSignature);
         }
 
         public ActiveSession Session { get; }
         public PlayerCharacter Character { get; }
+        public PersonalPathSignature PathSignature { get; }
         public CyclingCirculator Circulator { get; }
+        public TechniqueWeaver Weaver { get; }
+        public ActiveEnforcerState? ActiveEnforcer { get; set; }
+        public string? PendingCustomTechniqueName { get; set; }
         public ChunkCoord CurrentChunk { get; set; }
         public MovementInput Input { get; set; } = MovementInput.Zero;
         public CoreAction ActiveAction { get; set; } = CoreAction.None;
@@ -1951,6 +2661,99 @@ public sealed class TickEngine
                 DirX: DirX,
                 DirY: DirY,
                 Range: Range,
+                Progress: Math.Clamp(AgeSeconds / DurationSeconds, 0f, 1f));
+    }
+
+    private sealed class ActiveEnforcerState
+    {
+        public required string Name { get; init; }
+        public required string Aspect { get; init; }
+        public required string Target { get; init; }
+        public float RemainingSeconds { get; set; }
+        public float TotalSeconds { get; init; }
+        public float MoveSpeedBonus { get; init; }
+        public float StrikePowerBonus { get; init; }
+        public float StrainReduction { get; init; }
+    }
+
+    private sealed class ActiveForgedConstruct(
+        Guid ConstructId,
+        Guid OwnerCharacterId,
+        string ZoneId,
+        ChunkCoord Chunk,
+        string Name,
+        string Aspect,
+        string Shape,
+        float X,
+        float Y,
+        float DirX,
+        float DirY,
+        float Radius,
+        float DurationSeconds)
+    {
+        public Guid ConstructId { get; } = ConstructId;
+        public Guid OwnerCharacterId { get; } = OwnerCharacterId;
+        public string ZoneId { get; } = ZoneId;
+        public ChunkCoord Chunk { get; } = Chunk;
+        public string Name { get; } = Name;
+        public string Aspect { get; } = Aspect;
+        public string Shape { get; } = Shape;
+        public float X { get; } = X;
+        public float Y { get; } = Y;
+        public float DirX { get; } = DirX;
+        public float DirY { get; } = DirY;
+        public float Radius { get; } = Radius;
+        public float DurationSeconds { get; } = DurationSeconds;
+        public float AgeSeconds { get; set; }
+
+        public ForgedConstructSnapshot ToSnapshot() =>
+            new(
+                ConstructId: ConstructId,
+                OwnerCharacterId: OwnerCharacterId,
+                Name: Name,
+                Aspect: Aspect,
+                Shape: Shape,
+                X: X,
+                Y: Y,
+                DirX: DirX,
+                DirY: DirY,
+                Radius: Radius,
+                RemainingRatio: Math.Clamp(1f - AgeSeconds / DurationSeconds, 0f, 1f));
+    }
+
+    private sealed class ActiveRulerZone(
+        Guid ZoneEffectId,
+        Guid OwnerCharacterId,
+        string ZoneId,
+        ChunkCoord Chunk,
+        string Name,
+        string Aspect,
+        float CenterX,
+        float CenterY,
+        float Radius,
+        float DurationSeconds)
+    {
+        public Guid ZoneEffectId { get; } = ZoneEffectId;
+        public Guid OwnerCharacterId { get; } = OwnerCharacterId;
+        public string ZoneId { get; } = ZoneId;
+        public ChunkCoord Chunk { get; } = Chunk;
+        public string Name { get; } = Name;
+        public string Aspect { get; } = Aspect;
+        public float CenterX { get; } = CenterX;
+        public float CenterY { get; } = CenterY;
+        public float Radius { get; } = Radius;
+        public float DurationSeconds { get; } = DurationSeconds;
+        public float AgeSeconds { get; set; }
+
+        public RulerZoneSnapshot ToSnapshot() =>
+            new(
+                ZoneEffectId: ZoneEffectId,
+                OwnerCharacterId: OwnerCharacterId,
+                Name: Name,
+                Aspect: Aspect,
+                CenterX: CenterX,
+                CenterY: CenterY,
+                Radius: Radius,
                 Progress: Math.Clamp(AgeSeconds / DurationSeconds, 0f, 1f));
     }
 }

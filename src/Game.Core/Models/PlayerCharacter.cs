@@ -145,6 +145,11 @@ public sealed class PlayerCharacter
     public List<PlayerCore> Cores { get; set; } = new();
 
     /// <summary>
+    /// Custom or learned Sacred Arts techniques bound to this character's spirit (persisted in SQL).
+    /// </summary>
+    public List<PlayerTechnique> Techniques { get; set; } = new();
+
+    /// <summary>
     /// Ensures this character has at least one <see cref="PlayerCore"/> and returns the currently active core.
     /// </summary>
     public PlayerCore EnsureActiveCore()
@@ -260,6 +265,7 @@ public sealed class PlayerCharacter
         CoreSplitRetentionRatio = CoreSplitRetentionRatio,
         CoreSwitchStrainCost = CoreSwitchStrainCost,
         Cores = Cores.Select(c => c.Clone()).ToList(),
+        Techniques = Techniques.Select(t => t.Clone()).ToList(),
         Version = Version,
         CreatedAt = CreatedAt,
         LastSeenAt = LastSeenAt

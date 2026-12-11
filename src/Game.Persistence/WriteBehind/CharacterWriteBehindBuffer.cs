@@ -144,6 +144,7 @@ public sealed class CharacterWriteBehindBuffer
                 CoreSplitRetentionRatio: cachedCopy.CoreSplitRetentionRatio,
                 CoreSwitchStrainCost: cachedCopy.CoreSwitchStrainCost,
                 Cores: cachedCopy.Cores.Select(c => c.Clone()).ToArray(),
+                Techniques: cachedCopy.Techniques.Select(t => t.Clone()).ToArray(),
                 LastSeenAt: cachedCopy.LastSeenAt,
                 NextVersion: nextVersion);
 
@@ -236,6 +237,7 @@ public sealed class CharacterWriteBehindBuffer
             await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
             var entities = await db.Characters
                 .Include(c => c.Cores)
+                .Include(c => c.Techniques)
                 .Where(c => targetIds.Contains(c.Id))
                 .ToDictionaryAsync(c => c.Id, ct)
                 .ConfigureAwait(false);
@@ -314,6 +316,41 @@ public sealed class CharacterWriteBehindBuffer
                         addedCore.CharacterId = entity.Id;
                         db.PlayerCores.Add(addedCore);
                     }
+                }
+
+                // Upsert & prune PlayerTechnique rows (updating existing, inserting newly bound, deleting unbound).
+                var existingTechById = entity.Techniques.ToDictionary(t => t.Id);
+                var incomingTechIds = new HashSet<Guid>();
+                foreach (var techSnap in snapshot.Techniques)
+                {
+                    incomingTechIds.Add(techSnap.Id);
+                    if (existingTechById.TryGetValue(techSnap.Id, out var existingTech))
+                    {
+                        existingTech.CoreId = techSnap.CoreId;
+                        existingTech.SlotIndex = techSnap.SlotIndex;
+                        existingTech.Name = techSnap.Name;
+                        existingTech.TechniqueType = techSnap.TechniqueType;
+                        existingTech.Aspect = techSnap.Aspect;
+                        existingTech.EnforcerTarget = techSnap.EnforcerTarget;
+                        existingTech.ForgerShape = techSnap.ForgerShape;
+                        existingTech.PathPointsJson = techSnap.PathPointsJson;
+                        existingTech.ResonanceScore = techSnap.ResonanceScore;
+                        existingTech.BindingMastery = techSnap.BindingMastery;
+                        existingTech.MadraCost = techSnap.MadraCost;
+                        existingTech.StrainCost = techSnap.StrainCost;
+                        existingTech.PowerMultiplier = techSnap.PowerMultiplier;
+                    }
+                    else
+                    {
+                        var addedTech = techSnap.Clone();
+                        addedTech.CharacterId = entity.Id;
+                        db.PlayerTechniques.Add(addedTech);
+                    }
+                }
+
+                foreach (var removedTech in entity.Techniques.Where(t => !incomingTechIds.Contains(t.Id)).ToList())
+                {
+                    db.PlayerTechniques.Remove(removedTech);
                 }
 
                 flushedSnapshots.Add(snapshot);

@@ -1,4 +1,12 @@
-import { CyclingFlowSnapshot, PlayerCoreSnapshot, PlayerCoreSummarySnapshot } from "./models.js";
+import {
+    CyclingFlowSnapshot,
+    PathPoint,
+    PlayerCoreSnapshot,
+    PlayerCoreSummarySnapshot,
+    PlayerTechniqueSummarySnapshot,
+    TechniqueBlueprint,
+    TechniquePathAnalysis
+} from "./models.js";
 
 const ASPECT_RGB: Record<string, string> = {
     Pure: "56, 189, 248",
@@ -101,6 +109,11 @@ const PATTERN_GUIDES: Record<string, GuideDefinition> = {
 export interface CharacterWindowElements {
     modal: HTMLElement;
     closeButton: HTMLButtonElement;
+    btnModeCycling: HTMLButtonElement;
+    btnModeTechniques: HTMLButtonElement;
+    cyclingModePanel: HTMLElement;
+    techniqueModePanel: HTMLElement;
+    paperDollTip: HTMLElement;
     titleName: HTMLElement;
     titleStage: HTMLElement;
     titleAspect: HTMLElement;
@@ -127,6 +140,19 @@ export interface CharacterWindowElements {
     btnExpand: HTMLButtonElement;
     btnContract: HTMLButtonElement;
     btnBreath: HTMLButtonElement;
+    // Technique mode UI elements
+    techWeaveCard: HTMLElement;
+    techClassifiedLabel: HTMLElement;
+    techResonanceBadge: HTMLElement;
+    techWeaveFill: HTMLElement;
+    techStatusText: HTMLElement;
+    techNameInput: HTMLInputElement;
+    btnClearTechPath: HTMLButtonElement;
+    techBlueprintSelect: HTMLSelectElement;
+    btnLoadBlueprint: HTMLButtonElement;
+    techBlueprintDesc: HTMLElement;
+    techBoundHeading: HTMLElement;
+    techBoundList: HTMLElement;
 }
 
 export type CyclingControlSender = (pressure: boolean, flowDirection: number, radialDir: number) => void;
@@ -135,6 +161,11 @@ export type BreathPulseSender = () => void;
 export type StopManualCyclingSender = () => void;
 export type SelectCoreSender = (coreId: string) => void;
 export type SelectCyclingTechniqueSender = (techniqueId: string, targetPurifyAspect: string | null) => void;
+export type SetPaperDollModeSender = (techniqueMode: boolean) => void;
+export type SetTechniquePathSender = (points: PathPoint[], customName: string | null) => Promise<TechniquePathAnalysis | null>;
+export type ClearTechniquePathSender = () => void;
+export type FetchBlueprintsSender = () => Promise<TechniqueBlueprint[]>;
+export type DeleteTechniqueSender = (techniqueId: string) => void;
 export type OpenStateChangedCallback = (isOpen: boolean) => void;
 
 interface TrailSample {
@@ -150,9 +181,11 @@ interface CoreHitCircle {
 }
 
 /**
- * Interactive Character Window with Paper Doll silhouette, placeholder equipment slots,
- * vertical Pressure Intensity bar with target sweet-spot zone, single CW/CCW direction toggle,
- * pattern-specific Breath metronome, clickable split cores, and multi-touch/keyboard cycling pad.
+ * Interactive Character Paper Doll window supporting TWO uncluttered modes via header toggle:
+ * 1) Cycling Mode: Circulatory rings, vertical Pressure bar, persistent CW/CCW direction, pattern Breath tempos.
+ * 2) Techniques Mode: Freehand path drawing (or personalized starter blueprints) on the Paper Doll for
+ *    Striker, Enforcer (Legs/Arms/FullBody), Forger (Blade/Shield/Orb), and Ruler (requires ambient aura!),
+ *    then weaving Madra along the drawn path using the exact same cycling buttons.
  */
 export class CharacterPaperDollWindow {
     private readonly els: CharacterWindowElements;
@@ -163,9 +196,15 @@ export class CharacterPaperDollWindow {
     private readonly onStopManual: StopManualCyclingSender;
     private readonly onSelectCore: SelectCoreSender;
     private readonly onSelectCyclingTechnique: SelectCyclingTechniqueSender;
+    private readonly onSetPaperDollMode: SetPaperDollModeSender;
+    private readonly onSetTechniquePath: SetTechniquePathSender;
+    private readonly onClearTechniquePath: ClearTechniquePathSender;
+    private readonly onFetchBlueprints: FetchBlueprintsSender;
+    private readonly onDeleteTechnique: DeleteTechniqueSender;
     private readonly onOpenStateChanged: OpenStateChangedCallback;
 
     private isOpen = false;
+    private isTechniqueMode = false;
     private characterName = "---";
     private characterStage = "Foundation";
     private coreSnapshot: PlayerCoreSnapshot | null = null;
@@ -185,6 +224,16 @@ export class CharacterPaperDollWindow {
     private breathFlashAlpha = 0;
     private breathFlashColor = "34, 197, 94";
 
+    // Technique drawing & personalized blueprints state
+    private drawnPath: PathPoint[] = [];
+    private isDrawingStroke = false;
+    private drawPointerId: number | null = null;
+    private blueprints: TechniqueBlueprint[] = [];
+    private selectedBlueprint: TechniqueBlueprint | null = null;
+    private lastRenderedTechKey = "";
+    private lastBlueprintCoreKey = "";
+    private lastActiveCoreId = "";
+
     // Multi-touch + keyboard control state
     private readonly activePointers = new Map<number, string>();
     private readonly heldKeys = new Set<string>();
@@ -199,6 +248,11 @@ export class CharacterPaperDollWindow {
         onStopManual: StopManualCyclingSender,
         onSelectCore: SelectCoreSender,
         onSelectCyclingTechnique: SelectCyclingTechniqueSender,
+        onSetPaperDollMode: SetPaperDollModeSender,
+        onSetTechniquePath: SetTechniquePathSender,
+        onClearTechniquePath: ClearTechniquePathSender,
+        onFetchBlueprints: FetchBlueprintsSender,
+        onDeleteTechnique: DeleteTechniqueSender,
         onOpenStateChanged: OpenStateChangedCallback
     ) {
         this.els = els;
@@ -213,6 +267,11 @@ export class CharacterPaperDollWindow {
         this.onStopManual = onStopManual;
         this.onSelectCore = onSelectCore;
         this.onSelectCyclingTechnique = onSelectCyclingTechnique;
+        this.onSetPaperDollMode = onSetPaperDollMode;
+        this.onSetTechniquePath = onSetTechniquePath;
+        this.onClearTechniquePath = onClearTechniquePath;
+        this.onFetchBlueprints = onFetchBlueprints;
+        this.onDeleteTechnique = onDeleteTechnique;
         this.onOpenStateChanged = onOpenStateChanged;
 
         this.bindStaticListeners();
@@ -243,6 +302,10 @@ export class CharacterPaperDollWindow {
         }
         this.updateGuideHint();
         this.updateDirectionButton();
+        this.syncModeUi();
+        if (this.isTechniqueMode) {
+            void this.refreshBlueprints();
+        }
         this.lastFrameMs = performance.now();
         this.rafId = requestAnimationFrame(this.frameLoop);
         window.addEventListener("keydown", this.handleKeyDown);
@@ -256,6 +319,8 @@ export class CharacterPaperDollWindow {
             return;
         }
         this.isOpen = false;
+        this.isDrawingStroke = false;
+        this.drawPointerId = null;
         this.els.modal.classList.add("hidden");
         if (this.rafId !== null) {
             cancelAnimationFrame(this.rafId);
@@ -303,6 +368,53 @@ export class CharacterPaperDollWindow {
         this.els.strainMiniLabel.textContent = core.isBurned ? "BURN!" : `${core.channelStrain.toFixed(0)}%`;
         this.els.regenMiniLabel.textContent = `${core.madraRegenRate.toFixed(3)}/s`;
 
+        if (this.lastActiveCoreId && core.activeCoreId && core.activeCoreId !== this.lastActiveCoreId) {
+            // Switching split cores clears any half-drawn path from the previous core.
+            this.drawnPath = [];
+            this.els.techNameInput.value = "";
+        }
+        this.lastActiveCoreId = core.activeCoreId || "";
+        this.els.techBoundHeading.textContent = `${core.activeCoreName} Techniques (Cast in World with 1–8)`;
+
+        const blueprintKey = `${core.activeCoreId}:${core.aspectSummary || core.coreAspect}`;
+        if (this.isTechniqueMode && blueprintKey !== this.lastBlueprintCoreKey && this.isOpen) {
+            void this.refreshBlueprints();
+        }
+
+        // Sync bound techniques list whenever active core, count, or mastery changes
+        this.renderBoundTechniquesList(core.activeCoreId, core.activeCoreName, core.techniques ?? []);
+
+        if (this.isTechniqueMode && core.techniqueWeave) {
+            const tw = core.techniqueWeave;
+            this.renderPressure = tw.pressureLevel;
+            this.renderBreathPhase = tw.breathPhase;
+            this.renderBreathBpm = tw.breathBpm > 0 ? tw.breathBpm : 50;
+            this.currentFlowDirection = tw.flowDirection < 0 ? -1 : 1;
+
+            const secPerBeat = (60 / Math.max(10, this.renderBreathBpm)).toFixed(1);
+            this.els.breathBpmLabel.textContent = `${Math.round(this.renderBreathBpm)} BPM (${secPerBeat}s) • Space`;
+            this.updateDirectionButton();
+            this.updatePressureGauge(tw.pressureLevel, tw.targetPressureMin, tw.targetPressureMax);
+
+            const subTag = tw.enforcerTarget !== "None"
+                ? ` (${tw.enforcerTarget})`
+                : tw.forgerShape !== "None"
+                    ? ` (${tw.forgerShape})`
+                    : tw.requiresAmbientAura
+                        ? (tw.compatibleAuraAvailable ? " (Aura ✓)" : " (No Aura!)")
+                        : "";
+            this.els.techClassifiedLabel.textContent = tw.hasValidPath
+                ? `${tw.classifiedType}${subTag}: ${tw.suggestedName}`
+                : "Draw a Path on the Paper Doll";
+            this.els.techResonanceBadge.textContent = tw.hasValidPath
+                ? `Fit ${Math.round(tw.resonanceFit)}% • ${tw.estimatedMadraCost.toFixed(0)} M`
+                : "Fit: --%";
+            this.els.techWeaveFill.style.width = `${Math.round(tw.weaveProgress * 100)}%`;
+            this.els.techStatusText.textContent = tw.statusMessage;
+            this.els.techWeaveCard.classList.toggle("blocked", tw.isBlockedByAura);
+            return;
+        }
+
         const flow = core.cyclingFlow;
         if (flow) {
             this.renderAngle = flow.streamAngle;
@@ -334,22 +446,168 @@ export class CharacterPaperDollWindow {
 
     public syncDirectionFeedback(flow: CyclingFlowSnapshot | null): void {
         if (!flow) return;
-        this.currentFlowDirection = flow.flowDirection < 0 ? -1 : 1;
-        this.updateDirectionButton();
+        if (!this.isTechniqueMode) {
+            this.currentFlowDirection = flow.flowDirection < 0 ? -1 : 1;
+            this.updateDirectionButton();
+        }
     }
 
     public flashBreathFeedback(flow: CyclingFlowSnapshot | null): void {
-        if (!flow) return;
+        const rating = this.isTechniqueMode
+            ? (this.coreSnapshot?.techniqueWeave?.lastBreathRating ?? "Good")
+            : (flow?.lastBreathRating ?? "Good");
         this.breathFlashAlpha = 1.0;
-        if (flow.lastBreathRating === "Perfect!") {
+        if (rating === "Perfect!") {
             this.breathFlashColor = "34, 197, 94";
-        } else if (flow.lastBreathRating === "Good") {
+        } else if (rating === "Good") {
             this.breathFlashColor = "56, 189, 248";
         } else {
             this.breathFlashColor = "239, 68, 68";
         }
-        this.els.breathRatingLabel.textContent =
-            `${flow.lastBreathRating} (${Math.round(flow.breathSyncScore * 100)}%)`;
+        if (flow && !this.isTechniqueMode) {
+            this.els.breathRatingLabel.textContent =
+                `${flow.lastBreathRating} (${Math.round(flow.breathSyncScore * 100)}%)`;
+        }
+    }
+
+    private setMode(techniqueMode: boolean): void {
+        if (this.isTechniqueMode === techniqueMode) {
+            return;
+        }
+        this.isTechniqueMode = techniqueMode;
+        this.isDrawingStroke = false;
+        this.drawPointerId = null;
+        this.activePointers.clear();
+        this.heldKeys.clear();
+        this.lastSentPressure = false;
+        this.lastSentRadial = 0;
+        this.updateButtonHighlights(false, 0);
+        this.syncModeUi();
+        this.onSetPaperDollMode(techniqueMode);
+
+        if (techniqueMode) {
+            void this.refreshBlueprints();
+        }
+    }
+
+    private syncModeUi(): void {
+        this.els.btnModeCycling.classList.toggle("active", !this.isTechniqueMode);
+        this.els.btnModeCycling.setAttribute("aria-selected", (!this.isTechniqueMode).toString());
+        this.els.btnModeTechniques.classList.toggle("active", this.isTechniqueMode);
+        this.els.btnModeTechniques.setAttribute("aria-selected", this.isTechniqueMode.toString());
+
+        this.els.cyclingModePanel.classList.toggle("hidden", this.isTechniqueMode);
+        this.els.techniqueModePanel.classList.toggle("hidden", !this.isTechniqueMode);
+
+        this.els.paperDollTip.textContent = this.isTechniqueMode
+            ? "Drag on the Paper Doll to draw a Madra path • Then Hold Pressure + Breath to weave!"
+            : "Click a core to switch • Feather Pressure in the green band";
+    }
+
+    private async refreshBlueprints(): Promise<void> {
+        try {
+            const list = await this.onFetchBlueprints();
+            this.blueprints = list;
+            this.lastBlueprintCoreKey = `${this.coreSnapshot?.activeCoreId ?? ""}:${this.coreSnapshot?.aspectSummary || this.coreSnapshot?.coreAspect || ""}`;
+
+            const prevId = this.selectedBlueprint?.id ?? "";
+            this.els.techBlueprintSelect.innerHTML = "";
+            for (const bp of list) {
+                const opt = document.createElement("option");
+                opt.value = bp.id;
+                const sub = bp.enforcerTarget !== "None"
+                    ? `/${bp.enforcerTarget}`
+                    : bp.forgerShape !== "None"
+                        ? `/${bp.forgerShape}`
+                        : "";
+                opt.textContent = `[${bp.aspect}] ${bp.name} (${bp.techniqueType}${sub})`;
+                this.els.techBlueprintSelect.appendChild(opt);
+            }
+
+            const chosen = list.find((b) => b.id === prevId) ?? list[0] ?? null;
+            this.selectedBlueprint = chosen;
+            if (chosen) {
+                this.els.techBlueprintSelect.value = chosen.id;
+                this.els.techBlueprintDesc.textContent = chosen.description;
+            }
+        } catch {
+            // Ignore transient fetch errors.
+        }
+    }
+
+    private renderBoundTechniquesList(
+        activeCoreId: string,
+        activeCoreName: string,
+        techniques: PlayerTechniqueSummarySnapshot[]
+    ): void {
+        const key = `${activeCoreId}|` + techniques.map((t) => `${t.id}:${t.bindingMastery}:${t.resonanceScore}`).join("|");
+        if (key === this.lastRenderedTechKey) {
+            return;
+        }
+        this.lastRenderedTechKey = key;
+        this.els.techBoundList.innerHTML = "";
+
+        if (techniques.length === 0) {
+            const empty = document.createElement("span");
+            empty.className = "guide-hint";
+            empty.textContent = `No techniques bound to ${activeCoreName} yet—draw a path and weave to 100%!`;
+            this.els.techBoundList.appendChild(empty);
+            return;
+        }
+
+        techniques.forEach((tech, idx) => {
+            const row = document.createElement("div");
+            row.className = "tech-bound-item";
+
+            const info = document.createElement("div");
+            info.className = "tech-bound-info";
+            const title = document.createElement("strong");
+            title.textContent = `[${idx + 1}] ${tech.name}`;
+            const sub = document.createElement("small");
+            const detail = tech.enforcerTarget !== "None"
+                ? tech.enforcerTarget
+                : tech.forgerShape !== "None"
+                    ? tech.forgerShape
+                    : tech.techniqueType;
+            sub.textContent = `${tech.aspect} • ${tech.techniqueType} (${detail}) • Mastery ${Math.round(tech.bindingMastery)}%`;
+            info.appendChild(title);
+            info.appendChild(sub);
+
+            const actions = document.createElement("div");
+            actions.className = "tech-bound-actions";
+
+            const practiceBtn = document.createElement("button");
+            practiceBtn.type = "button";
+            practiceBtn.className = "btn-secondary btn-compact";
+            practiceBtn.textContent = "Practice";
+            practiceBtn.title = "Load this bound path onto the Paper Doll to deepen Mastery";
+            practiceBtn.addEventListener("click", () => {
+                try {
+                    const parsed = JSON.parse(tech.pathPointsJson) as PathPoint[];
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        this.drawnPath = parsed;
+                        this.els.techNameInput.value = tech.name;
+                        void this.onSetTechniquePath(parsed, tech.name);
+                    }
+                } catch {
+                    // Ignore malformed path JSON.
+                }
+            });
+
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "btn-danger btn-compact";
+            delBtn.textContent = "×";
+            delBtn.title = `Unbind ${tech.name}`;
+            delBtn.addEventListener("click", () => this.onDeleteTechnique(tech.id));
+
+            actions.appendChild(practiceBtn);
+            actions.appendChild(delBtn);
+
+            row.appendChild(info);
+            row.appendChild(actions);
+            this.els.techBoundList.appendChild(row);
+        });
     }
 
     private bindStaticListeners(): void {
@@ -360,13 +618,15 @@ export class CharacterPaperDollWindow {
             }
         });
 
+        this.els.btnModeCycling.addEventListener("click", () => this.setMode(false));
+        this.els.btnModeTechniques.addEventListener("click", () => this.setMode(true));
+
         const handleTechniqueChange = () => {
             this.activeGuide = this.els.guideSelect.value;
             this.updateGuideHint();
             const isPurifier = this.activeGuide === "RefiningFilter";
             this.els.purifyAspectSelect.classList.toggle("hidden", !isPurifier);
 
-            // Immediately preview the new technique's Breath tempo & Pressure sweet-spot while server confirms
             const def = PATTERN_GUIDES[this.activeGuide];
             if (def) {
                 this.renderBreathBpm = def.baseBpm;
@@ -382,19 +642,83 @@ export class CharacterPaperDollWindow {
         this.els.guideSelect.addEventListener("change", handleTechniqueChange);
         this.els.purifyAspectSelect.addEventListener("change", handleTechniqueChange);
 
-        this.els.canvas.addEventListener("click", (e) => {
-            const rect = this.els.canvas.getBoundingClientRect();
-            const x = e.clientX - rect.left;
-            const y = e.clientY - rect.top;
-            for (const hit of this.coreHitCircles) {
-                const dx = x - hit.x;
-                const dy = y - hit.y;
-                if (dx * dx + dy * dy <= hit.r * hit.r) {
-                    this.onSelectCore(hit.coreId);
-                    break;
+        this.els.btnClearTechPath.addEventListener("click", () => {
+            this.drawnPath = [];
+            this.els.techNameInput.value = "";
+            this.onClearTechniquePath();
+        });
+
+        this.els.techBlueprintSelect.addEventListener("change", () => {
+            const id = this.els.techBlueprintSelect.value;
+            this.selectedBlueprint = this.blueprints.find((b) => b.id === id) ?? null;
+            this.els.techBlueprintDesc.textContent = this.selectedBlueprint?.description ?? "";
+        });
+
+        this.els.btnLoadBlueprint.addEventListener("click", () => {
+            if (!this.selectedBlueprint) return;
+            this.drawnPath = [...this.selectedBlueprint.canonicalPoints];
+            this.els.techNameInput.value = this.selectedBlueprint.name;
+            void this.onSetTechniquePath(this.drawnPath, this.selectedBlueprint.name);
+        });
+
+        // Paper Doll Canvas interactions:
+        // - Cycling mode: click a core orb to switch split cores
+        // - Techniques mode: drag with mouse or finger to draw a Madra path!
+        this.els.canvas.addEventListener("pointerdown", (e) => {
+            if (!this.isTechniqueMode) {
+                const rect = this.els.canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                for (const hit of this.coreHitCircles) {
+                    const dx = x - hit.x;
+                    const dy = y - hit.y;
+                    if (dx * dx + dy * dy <= hit.r * hit.r) {
+                        this.onSelectCore(hit.coreId);
+                        break;
+                    }
+                }
+                return;
+            }
+
+            e.preventDefault();
+            this.els.canvas.setPointerCapture?.(e.pointerId);
+            this.isDrawingStroke = true;
+            this.drawPointerId = e.pointerId;
+            // Clear any old blueprint name when freehand-drawing a brand new path
+            if (this.selectedBlueprint && this.els.techNameInput.value.trim() === this.selectedBlueprint.name) {
+                this.els.techNameInput.value = "";
+            }
+            this.drawnPath = [this.clientToNormalizedPoint(e.clientX, e.clientY)];
+        });
+
+        this.els.canvas.addEventListener("pointermove", (e) => {
+            if (!this.isTechniqueMode || !this.isDrawingStroke || e.pointerId !== this.drawPointerId) {
+                return;
+            }
+            e.preventDefault();
+            const pt = this.clientToNormalizedPoint(e.clientX, e.clientY);
+            const prev = this.drawnPath[this.drawnPath.length - 1];
+            if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 0.04) {
+                if (this.drawnPath.length < 96) {
+                    this.drawnPath.push(pt);
                 }
             }
         });
+
+        const finishDrawStroke = (e: PointerEvent) => {
+            if (!this.isDrawingStroke || e.pointerId !== this.drawPointerId) {
+                return;
+            }
+            this.isDrawingStroke = false;
+            this.drawPointerId = null;
+            if (this.drawnPath.length >= 2) {
+                const customName = this.els.techNameInput.value.trim() || null;
+                void this.onSetTechniquePath(this.drawnPath, customName);
+            }
+        };
+
+        this.els.canvas.addEventListener("pointerup", finishDrawStroke);
+        this.els.canvas.addEventListener("pointercancel", finishDrawStroke);
 
         const bindHoldButton = (btn: HTMLButtonElement, controlName: string) => {
             btn.addEventListener("pointerdown", (e) => {
@@ -429,6 +753,22 @@ export class CharacterPaperDollWindow {
             this.onBreathPulse();
             window.setTimeout(() => this.els.btnBreath.classList.remove("active"), 130);
         });
+    }
+
+    private clientToNormalizedPoint(clientX: number, clientY: number): PathPoint {
+        const rect = this.els.canvas.getBoundingClientRect();
+        const w = Math.max(170, rect.width);
+        const h = Math.max(210, rect.height);
+        const cx = w * 0.5;
+        const cy = h * 0.52;
+        const maxOrbitR = Math.min(w * 0.43, h * 0.38);
+
+        const nx = (clientX - rect.left - cx) / Math.max(1, maxOrbitR);
+        const ny = (clientY - rect.top - cy) / Math.max(1, maxOrbitR);
+        return {
+            x: Math.round(Math.max(-1.18, Math.min(1.18, nx)) * 1000) / 1000,
+            y: Math.round(Math.max(-1.18, Math.min(1.18, ny)) * 1000) / 1000
+        };
     }
 
     private updateGuideHint(): void {
@@ -491,7 +831,6 @@ export class CharacterPaperDollWindow {
             return;
         }
 
-        // Direct CW/CCW shortcuts for keyboard comfort (A = CCW, D = CW)
         if ((k === "a" || k === "arrowleft") && !event.repeat) {
             event.preventDefault();
             if (this.currentFlowDirection !== -1) {
@@ -535,6 +874,8 @@ export class CharacterPaperDollWindow {
     private readonly handleWindowBlur = (): void => {
         this.activePointers.clear();
         this.heldKeys.clear();
+        this.isDrawingStroke = false;
+        this.drawPointerId = null;
         this.emitCombinedControl();
     };
 
@@ -545,7 +886,6 @@ export class CharacterPaperDollWindow {
         const contract = pointerVals.has("contract") || this.heldKeys.has("q");
 
         const radialDir = (expand ? 1 : 0) - (contract ? 1 : 0);
-
         this.updateButtonHighlights(pressure, radialDir);
 
         if (pressure !== this.lastSentPressure || radialDir !== this.lastSentRadial) {
@@ -566,7 +906,7 @@ export class CharacterPaperDollWindow {
         const rect = this.els.canvas.getBoundingClientRect();
         const dpr = window.devicePixelRatio || 1;
         const w = Math.max(170, Math.floor(rect.width));
-        const h = Math.max(250, Math.floor(rect.height));
+        const h = Math.max(210, Math.floor(rect.height));
         this.els.canvas.width = Math.floor(w * dpr);
         this.els.canvas.height = Math.floor(h * dpr);
         this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -578,30 +918,33 @@ export class CharacterPaperDollWindow {
         this.lastFrameMs = now;
 
         const flow = this.coreSnapshot?.cyclingFlow;
-        if (flow) {
+        const tw = this.coreSnapshot?.techniqueWeave;
+
+        this.renderBreathPhase = (this.renderBreathPhase + dt * (this.renderBreathBpm / 60)) % 1;
+
+        if (this.lastSentPressure) {
+            this.renderPressure = Math.min(1, this.renderPressure + 0.62 * dt);
+        } else {
+            this.renderPressure = Math.max(0, this.renderPressure - 0.34 * dt);
+        }
+
+        if (this.isTechniqueMode && tw) {
+            this.updatePressureGauge(this.renderPressure, tw.targetPressureMin, tw.targetPressureMax);
+        } else if (flow) {
             this.renderAngle = (this.renderAngle + flow.angularVelocity * dt) % (Math.PI * 2);
             if (this.renderAngle < 0) this.renderAngle += Math.PI * 2;
-            this.renderBreathPhase = (this.renderBreathPhase + dt * (this.renderBreathBpm / 60)) % 1;
-
-            // Smooth local prediction of vertical pressure bar between server ticks
-            if (this.lastSentPressure) {
-                this.renderPressure = Math.min(1, this.renderPressure + 0.62 * dt);
-            } else {
-                this.renderPressure = Math.max(0, this.renderPressure - 0.34 * dt);
-            }
             this.updatePressureGauge(this.renderPressure, flow.targetPressureMin, flow.targetPressureMax);
-
-            // Update horizontal breath beat bar inside Breath button
-            const beatProximity = 1 - Math.min(this.renderBreathPhase, 1 - this.renderBreathPhase) * 2;
-            this.els.breathMeterFill.style.width = `${Math.round(beatProximity * 100)}%`;
-            this.els.breathMeterFill.classList.toggle("on-beat", beatProximity >= 0.72);
         }
+
+        const beatProximity = 1 - Math.min(this.renderBreathPhase, 1 - this.renderBreathPhase) * 2;
+        this.els.breathMeterFill.style.width = `${Math.round(beatProximity * 100)}%`;
+        this.els.breathMeterFill.classList.toggle("on-beat", beatProximity >= 0.72);
 
         if (this.breathFlashAlpha > 0) {
             this.breathFlashAlpha = Math.max(0, this.breathFlashAlpha - dt * 2.6);
         }
 
-        if (flow && (flow.isManualActive || Math.abs(flow.angularVelocity) > 0.1)) {
+        if (!this.isTechniqueMode && flow && (flow.isManualActive || Math.abs(flow.angularVelocity) > 0.1)) {
             this.trail.push({ angle: this.renderAngle, radius: this.renderRadius });
             if (this.trail.length > 34) {
                 this.trail.shift();
@@ -618,7 +961,7 @@ export class CharacterPaperDollWindow {
         const ctx = this.ctx;
         const rect = this.els.canvas.getBoundingClientRect();
         const w = Math.max(170, rect.width);
-        const h = Math.max(250, rect.height);
+        const h = Math.max(210, rect.height);
         const cx = w * 0.5;
         const cy = h * 0.52;
         const maxOrbitR = Math.min(w * 0.43, h * 0.38);
@@ -642,10 +985,118 @@ export class CharacterPaperDollWindow {
 
         this.drawBodySilhouette(ctx, cx, cy, maxOrbitR);
         this.drawCirculatoryNetwork(ctx, cx, cy, maxOrbitR, channelRgb, strainPct);
-        this.drawGuideTrack(ctx, cx, cy, maxOrbitR);
-        this.drawBreathMetronome(ctx, cx, cy, maxOrbitR);
-        this.drawCores(ctx, cx, cy, maxOrbitR, core?.cores ?? [], aspectRgb);
-        this.drawMadraStream(ctx, cx, cy, maxOrbitR, aspectRgb);
+
+        if (this.isTechniqueMode) {
+            this.drawBlueprintOverlay(ctx, cx, cy, maxOrbitR);
+            this.drawBreathMetronome(ctx, cx, cy, maxOrbitR);
+            this.drawCores(ctx, cx, cy, maxOrbitR, core?.cores ?? [], aspectRgb);
+            this.drawPlayerTechniquePath(ctx, cx, cy, maxOrbitR, aspectRgb);
+        } else {
+            this.drawGuideTrack(ctx, cx, cy, maxOrbitR);
+            this.drawBreathMetronome(ctx, cx, cy, maxOrbitR);
+            this.drawCores(ctx, cx, cy, maxOrbitR, core?.cores ?? [], aspectRgb);
+            this.drawMadraStream(ctx, cx, cy, maxOrbitR, aspectRgb);
+        }
+    }
+
+    private drawBlueprintOverlay(ctx: CanvasRenderingContext2D, cx: number, cy: number, maxR: number): void {
+        const pts = this.selectedBlueprint?.canonicalPoints;
+        if (!pts || pts.length < 2) return;
+
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.42)";
+        ctx.lineWidth = 2;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(cx + pts[0].x * maxR, cy + pts[0].y * maxR);
+        for (let i = 1; i < pts.length; i++) {
+            ctx.lineTo(cx + pts[i].x * maxR, cy + pts[i].y * maxR);
+        }
+        ctx.stroke();
+
+        // Start marker on personalized blueprint
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(250, 204, 21, 0.7)";
+        ctx.beginPath();
+        ctx.arc(cx + pts[0].x * maxR, cy + pts[0].y * maxR, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    private drawPlayerTechniquePath(
+        ctx: CanvasRenderingContext2D,
+        cx: number,
+        cy: number,
+        maxR: number,
+        aspectRgb: string
+    ): void {
+        const pts = this.drawnPath;
+        if (pts.length < 2) return;
+
+        const tw = this.coreSnapshot?.techniqueWeave;
+        const progress = tw?.weaveProgress ?? 0;
+        const isBlocked = tw?.isBlockedByAura ?? false;
+        const strokeRgb = isBlocked ? "239, 68, 68" : aspectRgb;
+
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        // Base drawn path outline
+        ctx.strokeStyle = `rgba(${strokeRgb}, 0.42)`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(cx + pts[0].x * maxR, cy + pts[0].y * maxR);
+        for (let i = 1; i < pts.length; i++) {
+            ctx.lineTo(cx + pts[i].x * maxR, cy + pts[i].y * maxR);
+        }
+        ctx.stroke();
+
+        // Woven illuminated portion (0% -> weaveProgress)
+        if (progress > 0.005) {
+            const litCount = Math.max(2, Math.floor(pts.length * progress));
+            ctx.strokeStyle = `rgba(${strokeRgb}, 0.95)`;
+            ctx.lineWidth = 5.5;
+            ctx.beginPath();
+            ctx.moveTo(cx + pts[0].x * maxR, cy + pts[0].y * maxR);
+            for (let i = 1; i < Math.min(pts.length, litCount); i++) {
+                ctx.lineTo(cx + pts[i].x * maxR, cy + pts[i].y * maxR);
+            }
+            ctx.stroke();
+
+            // Leading Madra pulse orb along the drawn path
+            const headIdx = Math.min(pts.length - 1, Math.floor((pts.length - 1) * progress));
+            const head = pts[headIdx];
+            const hx = cx + head.x * maxR;
+            const hy = cy + head.y * maxR;
+
+            const glow = ctx.createRadialGradient(hx, hy, 1, hx, hy, 16);
+            glow.addColorStop(0, "rgba(255, 255, 255, 0.96)");
+            glow.addColorStop(0.45, `rgba(${strokeRgb}, 0.85)`);
+            glow.addColorStop(1, `rgba(${strokeRgb}, 0)`);
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(hx, hy, 16, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // End arrowhead showing flow direction
+        const end = pts[pts.length - 1];
+        const prev = pts[pts.length - 2];
+        const angle = Math.atan2(end.y - prev.y, end.x - prev.x);
+        const ex = cx + end.x * maxR;
+        const ey = cy + end.y * maxR;
+        ctx.fillStyle = `rgba(${strokeRgb}, 0.95)`;
+        ctx.beginPath();
+        ctx.moveTo(ex + Math.cos(angle) * 7, ey + Math.sin(angle) * 7);
+        ctx.lineTo(ex + Math.cos(angle + 2.5) * 6, ey + Math.sin(angle + 2.5) * 6);
+        ctx.lineTo(ex + Math.cos(angle - 2.5) * 6, ey + Math.sin(angle - 2.5) * 6);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
     }
 
     private drawBodySilhouette(ctx: CanvasRenderingContext2D, cx: number, cy: number, scale: number): void {
@@ -695,18 +1146,18 @@ export class CharacterPaperDollWindow {
         strainPct: number
     ): void {
         ctx.save();
-        const alphaBase = 0.22 + (strainPct / 100) * 0.25;
+        const alphaBase = (this.isTechniqueMode ? 0.12 : 0.22) + (strainPct / 100) * 0.20;
 
         for (const r of [0.28, 0.56, 0.88]) {
             ctx.strokeStyle = `rgba(${channelRgb}, ${alphaBase.toFixed(2)})`;
-            ctx.lineWidth = r === 0.56 ? 1.8 : 1.2;
+            ctx.lineWidth = r === 0.56 ? 1.6 : 1.1;
             ctx.beginPath();
             ctx.arc(cx, cy, maxR * r, 0, Math.PI * 2);
             ctx.stroke();
         }
 
         ctx.strokeStyle = `rgba(${channelRgb}, ${(alphaBase * 0.75).toFixed(2)})`;
-        ctx.lineWidth = 1.25;
+        ctx.lineWidth = 1.1;
         for (let i = 0; i < 8; i++) {
             const angle = (i * Math.PI) / 4;
             ctx.beginPath();
@@ -760,16 +1211,16 @@ export class CharacterPaperDollWindow {
 
         ctx.strokeStyle = isBeatWindow
             ? "rgba(34, 197, 94, 0.85)"
-            : "rgba(148, 163, 184, 0.28)";
-        ctx.lineWidth = isBeatWindow ? 2.6 : 1.3;
+            : "rgba(148, 163, 184, 0.25)";
+        ctx.lineWidth = isBeatWindow ? 2.6 : 1.2;
         ctx.beginPath();
         ctx.arc(cx, cy, targetBeatR, 0, Math.PI * 2);
         ctx.stroke();
 
         ctx.strokeStyle = isBeatWindow
             ? "rgba(74, 222, 128, 0.80)"
-            : "rgba(56, 189, 248, 0.32)";
-        ctx.lineWidth = 2;
+            : "rgba(56, 189, 248, 0.28)";
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.arc(cx, cy, pulseR, 0, Math.PI * 2);
         ctx.stroke();
@@ -822,7 +1273,7 @@ export class CharacterPaperDollWindow {
                 oy = cy + Math.sin(a) * 15;
             }
 
-            const orbR = c.isActive ? Math.max(12, maxR * 0.14) : Math.max(9, maxR * 0.10);
+            const orbR = c.isActive ? Math.max(11, maxR * 0.13) : Math.max(8, maxR * 0.09);
             const fullness = c.madraMax > 0 ? Math.min(1.25, Math.max(0.1, c.madraCurrent / c.madraMax)) : 0.5;
 
             const glow = ctx.createRadialGradient(ox, oy, 2, ox, oy, orbR * 2.1);

@@ -30,6 +30,7 @@ public sealed class PlayerRepository : IPlayerRepository
         var rows = await db.Characters
             .AsNoTracking()
             .Include(c => c.Cores)
+            .Include(c => c.Techniques)
             .Where(c => c.AccountId == accountId)
             .OrderByDescending(c => c.CreatedAt)
             .ToListAsync(ct)
@@ -38,6 +39,7 @@ public sealed class PlayerRepository : IPlayerRepository
         foreach (var row in rows)
         {
             row.Cores = row.Cores.OrderBy(c => c.CoreIndex).ToList();
+            row.Techniques = row.Techniques.OrderBy(t => t.SlotIndex).ToList();
             row.EnsureActiveCore();
         }
 
@@ -55,6 +57,7 @@ public sealed class PlayerRepository : IPlayerRepository
         var entity = await db.Characters
             .AsNoTracking()
             .Include(c => c.Cores)
+            .Include(c => c.Techniques)
             .FirstOrDefaultAsync(c => c.Id == characterId, ct)
             .ConfigureAwait(false);
 
@@ -64,6 +67,7 @@ public sealed class PlayerRepository : IPlayerRepository
         }
 
         entity.Cores = entity.Cores.OrderBy(c => c.CoreIndex).ToList();
+        entity.Techniques = entity.Techniques.OrderBy(t => t.SlotIndex).ToList();
         entity.EnsureActiveCore();
         return _writeBehindBuffer.CacheFromDatabase(entity);
     }
@@ -81,6 +85,7 @@ public sealed class PlayerRepository : IPlayerRepository
         var entity = await db.Characters
             .AsNoTracking()
             .Include(c => c.Cores)
+            .Include(c => c.Techniques)
             .FirstOrDefaultAsync(c => c.Name.ToLower() == normalized, ct)
             .ConfigureAwait(false);
 
@@ -90,6 +95,7 @@ public sealed class PlayerRepository : IPlayerRepository
         }
 
         entity.Cores = entity.Cores.OrderBy(c => c.CoreIndex).ToList();
+        entity.Techniques = entity.Techniques.OrderBy(t => t.SlotIndex).ToList();
         entity.EnsureActiveCore();
         return _writeBehindBuffer.CacheFromDatabase(entity);
     }
@@ -131,7 +137,7 @@ public sealed class PlayerRepository : IPlayerRepository
             CoreSwingThreshold = 0.50f,
             OverchargeLimitRatio = 1.25f,
             UnderchargeLimitRatio = 0.25f,
-            MadraRegenRate = 1.4f,
+            MadraRegenRate = 0.18f,
             CycleEfficiencyMultiplier = 1.0f,
             FocusEfficiencyMultiplier = 1.0f,
             CoreGrowthMultiplier = 1.0f,
@@ -158,11 +164,11 @@ public sealed class PlayerRepository : IPlayerRepository
             CoreSwingThreshold = 0.50f,
             OverchargeLimitRatio = 1.25f,
             UnderchargeLimitRatio = 0.25f,
-            MadraRegenRate = 1.4f,
+            MadraRegenRate = 0.18f,
             CycleEfficiencyMultiplier = 1.0f,
             FocusEfficiencyMultiplier = 1.0f,
             ChannelStrainMultiplier = 1.0f,
-            ChannelRecoveryRate = 22.0f,
+            ChannelRecoveryRate = 3.5f,
             CoreGrowthMultiplier = 1.0f,
             OverchargeFatigue = 0f,
             UnderchargeFatigue = 0f,

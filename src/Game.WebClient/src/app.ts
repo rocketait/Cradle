@@ -12,8 +12,11 @@ import {
     CoreOperationResult,
     CyclingFlowSnapshot,
     EnterWorldResult,
+    PathPoint,
     PlayerCharacterDto,
     ServerStatusSnapshot,
+    TechniqueBlueprint,
+    TechniquePathAnalysis,
     WorldStateSnapshot
 } from "./models.js";
 import { CharacterPaperDollWindow } from "./characterWindow.js";
@@ -119,16 +122,6 @@ function triggerBreakthrough(): void {
         });
 }
 
-function castStriker(): void {
-    if (!hubConnection || hubConnection.state !== "Connected") {
-        return;
-    }
-
-    void hubConnection.invoke("CastStriker").catch(() => {
-        // Ignore transient send errors.
-    });
-}
-
 function selectCore(coreId: string): void {
     if (!hubConnection || hubConnection.state !== "Connected") {
         return;
@@ -225,15 +218,17 @@ const worldCanvas = new WorldCanvasRenderer(
         fpsLabel: byId<HTMLElement>("hud-fps-label"),
         joystickBase: byId<HTMLElement>("touch-joystick"),
         joystickKnob: byId<HTMLElement>("touch-joystick-knob"),
-        strikeButton: byId<HTMLButtonElement>("btn-strike"),
         cycleButton: byId<HTMLButtonElement>("btn-cycle"),
         focusButton: byId<HTMLButtonElement>("btn-focus"),
-        breakthroughButton: byId<HTMLButtonElement>("btn-breakthrough")
+        breakthroughButton: byId<HTMLButtonElement>("btn-breakthrough"),
+        techniqueHotbar: byId<HTMLElement>("hud-technique-bar"),
+        enforcerBanner: byId<HTMLElement>("hud-enforcer-banner"),
+        castToast: byId<HTMLElement>("hud-cast-toast")
     },
     sendMovementInput,
     sendCoreAction,
     triggerBreakthrough,
-    castStriker,
+    castTechnique,
     selectCore,
     splitCore,
     setCoreTargetRatio
@@ -284,10 +279,75 @@ function stopManualCycling(): void {
     });
 }
 
+function setPaperDollMode(techniqueMode: boolean): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    void hubConnection.invoke("SetPaperDollMode", techniqueMode).catch(() => {
+        // Ignore transient send errors.
+    });
+}
+
+async function setTechniquePath(points: PathPoint[], customName: string | null): Promise<TechniquePathAnalysis | null> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return null;
+    }
+    try {
+        return await hubConnection.invoke<TechniquePathAnalysis | null>("SetTechniquePath", points, customName);
+    } catch {
+        return null;
+    }
+}
+
+function clearTechniquePath(): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    void hubConnection.invoke("ClearTechniquePath").catch(() => {
+        // Ignore transient send errors.
+    });
+}
+
+async function fetchTechniqueBlueprints(): Promise<TechniqueBlueprint[]> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return [];
+    }
+    try {
+        return await hubConnection.invoke<TechniqueBlueprint[]>("GetTechniqueBlueprints");
+    } catch {
+        return [];
+    }
+}
+
+function deleteTechnique(techniqueId: string): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    void hubConnection.invoke<CoreOperationResult>("DeleteTechnique", techniqueId).catch(() => {
+        // Ignore transient send errors.
+    });
+}
+
+async function castTechnique(techniqueId: string): Promise<CoreOperationResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", character: null };
+    }
+    try {
+        return await hubConnection.invoke<CoreOperationResult>("CastTechnique", techniqueId);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, character: null };
+    }
+}
+
 const characterWindow = new CharacterPaperDollWindow(
     {
         modal: byId<HTMLElement>("character-modal"),
         closeButton: byId<HTMLButtonElement>("btn-close-character"),
+        btnModeCycling: byId<HTMLButtonElement>("btn-mode-cycling"),
+        btnModeTechniques: byId<HTMLButtonElement>("btn-mode-techniques"),
+        cyclingModePanel: byId<HTMLElement>("cycling-mode-panel"),
+        techniqueModePanel: byId<HTMLElement>("technique-mode-panel"),
+        paperDollTip: byId<HTMLElement>("paper-doll-tip"),
         titleName: byId<HTMLElement>("char-modal-name"),
         titleStage: byId<HTMLElement>("char-modal-stage"),
         titleAspect: byId<HTMLElement>("char-modal-aspect"),
@@ -313,7 +373,19 @@ const characterWindow = new CharacterPaperDollWindow(
         btnToggleDir: byId<HTMLButtonElement>("cyc-btn-toggle-dir"),
         btnExpand: byId<HTMLButtonElement>("cyc-btn-expand"),
         btnContract: byId<HTMLButtonElement>("cyc-btn-contract"),
-        btnBreath: byId<HTMLButtonElement>("cyc-btn-breath")
+        btnBreath: byId<HTMLButtonElement>("cyc-btn-breath"),
+        techWeaveCard: byId<HTMLElement>("technique-mode-panel").querySelector(".tech-weave-card") as HTMLElement,
+        techClassifiedLabel: byId<HTMLElement>("tech-classified-label"),
+        techResonanceBadge: byId<HTMLElement>("tech-resonance-badge"),
+        techWeaveFill: byId<HTMLElement>("tech-weave-fill"),
+        techStatusText: byId<HTMLElement>("tech-status-text"),
+        techNameInput: byId<HTMLInputElement>("tech-name-input"),
+        btnClearTechPath: byId<HTMLButtonElement>("btn-clear-tech-path"),
+        techBlueprintSelect: byId<HTMLSelectElement>("tech-blueprint-select"),
+        btnLoadBlueprint: byId<HTMLButtonElement>("btn-load-blueprint"),
+        techBlueprintDesc: byId<HTMLElement>("tech-blueprint-desc"),
+        techBoundHeading: byId<HTMLElement>("tech-bound-heading"),
+        techBoundList: byId<HTMLElement>("tech-bound-list")
     },
     sendCyclingControl,
     toggleCyclingDirection,
@@ -321,6 +393,11 @@ const characterWindow = new CharacterPaperDollWindow(
     stopManualCycling,
     selectCore,
     setCyclingTechnique,
+    setPaperDollMode,
+    setTechniquePath,
+    clearTechniquePath,
+    fetchTechniqueBlueprints,
+    deleteTechnique,
     (isOpen) => worldCanvas.setInputPaused(isOpen)
 );
 

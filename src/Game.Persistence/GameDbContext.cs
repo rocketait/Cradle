@@ -19,6 +19,8 @@ public sealed class GameDbContext : DbContext
 
     public DbSet<PlayerCore> PlayerCores => Set<PlayerCore>();
 
+    public DbSet<PlayerTechnique> PlayerTechniques => Set<PlayerTechnique>();
+
     public DbSet<ServerConfig> ServerConfigs => Set<ServerConfig>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -89,6 +91,12 @@ public sealed class GameDbContext : DbContext
                 .HasForeignKey(core => core.CharacterId)
                 .OnDelete(DeleteBehavior.Cascade)
                 .IsRequired();
+
+            entity.HasMany(c => c.Techniques)
+                .WithOne()
+                .HasForeignKey(t => t.CharacterId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
         });
 
         modelBuilder.Entity<PlayerCore>(entity =>
@@ -116,6 +124,38 @@ public sealed class GameDbContext : DbContext
 
             entity.HasIndex(c => new { c.CharacterId, c.CoreIndex })
                 .IsUnique();
+        });
+
+        modelBuilder.Entity<PlayerTechnique>(entity =>
+        {
+            entity.ToTable("PlayerTechniques");
+            entity.HasKey(t => t.Id);
+
+            entity.Property(t => t.Name)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.Property(t => t.TechniqueType)
+                .IsRequired()
+                .HasMaxLength(24);
+
+            entity.Property(t => t.Aspect)
+                .IsRequired()
+                .HasMaxLength(32);
+
+            entity.Property(t => t.EnforcerTarget)
+                .IsRequired()
+                .HasMaxLength(24);
+
+            entity.Property(t => t.ForgerShape)
+                .IsRequired()
+                .HasMaxLength(24);
+
+            entity.Property(t => t.PathPointsJson)
+                .IsRequired()
+                .HasMaxLength(4000);
+
+            entity.HasIndex(t => new { t.CharacterId, t.CoreId, t.SlotIndex });
         });
 
         modelBuilder.Entity<ServerConfig>(entity =>

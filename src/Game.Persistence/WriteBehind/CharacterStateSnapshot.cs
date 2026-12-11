@@ -34,5 +34,6 @@ public sealed record CharacterStateSnapshot(
     float CoreSplitRetentionRatio,
     float CoreSwitchStrainCost,
     IReadOnlyList<PlayerCore> Cores,
+    IReadOnlyList<PlayerTechnique> Techniques,
     DateTime LastSeenAt,
     int NextVersion);

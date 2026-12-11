@@ -163,6 +163,121 @@ export interface PlayerCoreSummarySnapshot {
     isActive: boolean;
 }
 
+export interface PathPoint {
+    x: number;
+    y: number;
+}
+
+export interface TechniqueBlueprint {
+    id: string;
+    name: string;
+    aspect: string;
+    techniqueType: string;
+    enforcerTarget: string;
+    forgerShape: string;
+    description: string;
+    canonicalPoints: PathPoint[];
+}
+
+export interface TechniquePathAnalysis {
+    isValid: boolean;
+    techniqueType: string;
+    enforcerTarget: string;
+    forgerShape: string;
+    suggestedName: string;
+    effectSummary: string;
+    resonanceFit: number;
+    requiredBpm: number;
+    targetPressureMin: number;
+    targetPressureMax: number;
+    preferredDirection: number;
+    requiresAmbientAura: boolean;
+    estimatedMadraCost: number;
+    estimatedStrainCost: number;
+    powerMultiplier: number;
+    validationMessage?: string | null;
+}
+
+export interface TechniqueWeaveSnapshot {
+    isTechniqueMode: boolean;
+    hasValidPath: boolean;
+    classifiedType: string;
+    enforcerTarget: string;
+    forgerShape: string;
+    suggestedName: string;
+    effectSummary: string;
+    resonanceFit: number;
+    weaveProgress: number;
+    pressureLevel: number;
+    targetPressureMin: number;
+    targetPressureMax: number;
+    isPressureInZone: boolean;
+    breathPhase: number;
+    breathBpm: number;
+    breathSyncScore: number;
+    lastBreathRating: string;
+    flowDirection: number;
+    requiresAmbientAura: boolean;
+    compatibleAuraAvailable: boolean;
+    isBlockedByAura: boolean;
+    estimatedMadraCost: number;
+    estimatedStrainCost: number;
+    statusMessage: string;
+}
+
+export interface PlayerTechniqueSummarySnapshot {
+    id: string;
+    coreId: string;
+    slotIndex: number;
+    name: string;
+    techniqueType: string;
+    aspect: string;
+    enforcerTarget: string;
+    forgerShape: string;
+    pathPointsJson: string;
+    resonanceScore: number;
+    bindingMastery: number;
+    madraCost: number;
+    strainCost: number;
+    powerMultiplier: number;
+}
+
+export interface ActiveEnforcerBuffSnapshot {
+    name: string;
+    aspect: string;
+    target: string;
+    remainingSeconds: number;
+    totalSeconds: number;
+    moveSpeedBonus: number;
+    strikePowerBonus: number;
+    strainReduction: number;
+}
+
+export interface ForgedConstructSnapshot {
+    constructId: string;
+    ownerCharacterId: string;
+    name: string;
+    aspect: string;
+    shape: string;
+    x: number;
+    y: number;
+    dirX: number;
+    dirY: number;
+    radius: number;
+    remainingRatio: number;
+}
+
+export interface RulerZoneSnapshot {
+    zoneEffectId: string;
+    ownerCharacterId: string;
+    name: string;
+    aspect: string;
+    centerX: number;
+    centerY: number;
+    radius: number;
+    progress: number;
+}
+
 export interface PlayerCoreSnapshot {
     coreAspect: string;
     aspectSummary: string;
@@ -203,6 +318,9 @@ export interface PlayerCoreSnapshot {
     activeCoreName: string;
     cores: PlayerCoreSummarySnapshot[];
     cyclingFlow?: CyclingFlowSnapshot | null;
+    techniqueWeave?: TechniqueWeaveSnapshot | null;
+    techniques?: PlayerTechniqueSummarySnapshot[] | null;
+    activeEnforcer?: ActiveEnforcerBuffSnapshot | null;
 }
 
 export interface WorldEntitySnapshot {
@@ -218,6 +336,8 @@ export interface WorldEntitySnapshot {
     chunkY: number;
     activeAction: string;
     isBurned: boolean;
+    activeEnforcerTarget?: string | null;
+    activeEnforcerAspect?: string | null;
 }
 
 export interface WorldStateSnapshot {
@@ -230,6 +350,8 @@ export interface WorldStateSnapshot {
     selfCore: PlayerCoreSnapshot | null;
     auraCells: VitalAuraCell[] | null;
     activeEffects: StrikerEffectSnapshot[] | null;
+    forgedConstructs?: ForgedConstructSnapshot[] | null;
+    rulerZones?: RulerZoneSnapshot[] | null;
 }
 
 export interface WorldEntityView {
@@ -247,5 +369,7 @@ export interface WorldEntityView {
     chunkY: number;
     activeAction: string;
     isBurned: boolean;
+    activeEnforcerTarget?: string | null;
+    activeEnforcerAspect?: string | null;
     isLocal: boolean;
 }

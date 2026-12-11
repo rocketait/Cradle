@@ -253,6 +253,76 @@ namespace Game.Persistence.Migrations
                     b.ToTable("PlayerCores", (string)null);
                 });
 
+            modelBuilder.Entity("Game.Core.Models.PlayerTechnique", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Aspect")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<float>("BindingMastery")
+                        .HasColumnType("real");
+
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CoreId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EnforcerTarget")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<string>("ForgerShape")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<float>("MadraCost")
+                        .HasColumnType("real");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("PathPointsJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<float>("PowerMultiplier")
+                        .HasColumnType("real");
+
+                    b.Property<float>("ResonanceScore")
+                        .HasColumnType("real");
+
+                    b.Property<int>("SlotIndex")
+                        .HasColumnType("int");
+
+                    b.Property<float>("StrainCost")
+                        .HasColumnType("real");
+
+                    b.Property<string>("TechniqueType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CharacterId", "CoreId", "SlotIndex");
+
+                    b.ToTable("PlayerTechniques", (string)null);
+                });
+
             modelBuilder.Entity("Game.Core.Models.ServerConfig", b =>
                 {
                     b.Property<string>("Key")
@@ -290,9 +360,20 @@ namespace Game.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Game.Core.Models.PlayerTechnique", b =>
+                {
+                    b.HasOne("Game.Core.Models.PlayerCharacter", null)
+                        .WithMany("Techniques")
+                        .HasForeignKey("CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Game.Core.Models.PlayerCharacter", b =>
                 {
                     b.Navigation("Cores");
+
+                    b.Navigation("Techniques");
                 });
 #pragma warning restore 612, 618
         }

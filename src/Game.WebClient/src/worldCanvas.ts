@@ -1,7 +1,10 @@
 import {
     CoreOperationResult,
+    ForgedConstructSnapshot,
     PlayerCharacterDto,
     PlayerCoreSnapshot,
+    PlayerTechniqueSummarySnapshot,
+    RulerZoneSnapshot,
     StrikerEffectSnapshot,
     VitalAuraCell,
     WorldEntityView,
@@ -83,16 +86,18 @@ export interface WorldHudElements {
     fpsLabel: HTMLElement;
     joystickBase: HTMLElement;
     joystickKnob: HTMLElement;
-    strikeButton: HTMLButtonElement;
     cycleButton: HTMLButtonElement;
     focusButton: HTMLButtonElement;
     breakthroughButton: HTMLButtonElement;
+    techniqueHotbar: HTMLElement;
+    enforcerBanner: HTMLElement;
+    castToast: HTMLElement;
 }
 
 export type InputChangeCallback = (moveX: number, moveY: number) => void;
 export type CoreActionCallback = (action: "None" | "Cycle" | "Focus") => void;
 export type BreakthroughCallback = () => void;
-export type StrikerCastCallback = () => void;
+export type CastTechniqueCallback = (techniqueId: string) => Promise<CoreOperationResult>;
 export type SelectCoreCallback = (coreId: string) => void;
 export type SplitCoreCallback = () => void;
 export type TargetRatioCallback = (targetMix: Record<string, number> | null) => Promise<CoreOperationResult>;
@@ -109,7 +114,7 @@ export class WorldCanvasRenderer {
     private readonly onInputChanged: InputChangeCallback;
     private readonly onCoreActionChanged: CoreActionCallback;
     private readonly onBreakthroughTriggered: BreakthroughCallback;
-    private readonly onStrikerCast: StrikerCastCallback;
+    private readonly onCastTechnique: CastTechniqueCallback;
     private readonly onSelectCore: SelectCoreCallback;
     private readonly onSplitCore: SplitCoreCallback;
     private readonly onSetTargetRatio: TargetRatioCallback;
@@ -119,8 +124,12 @@ export class WorldCanvasRenderer {
     private selfCore: PlayerCoreSnapshot | null = null;
     private auraCells: VitalAuraCell[] | null = null;
     private activeEffects: StrikerEffectSnapshot[] = [];
+    private forgedConstructs: ForgedConstructSnapshot[] = [];
+    private rulerZones: RulerZoneSnapshot[] = [];
     private lastRenderedStage = "";
     private lastCoreIdsKey = "";
+    private lastTechBarKey = "";
+    private castToastTimer: number | null = null;
 
     private cameraX = 0;
     private cameraY = 0;
@@ -156,7 +165,7 @@ export class WorldCanvasRenderer {
         onInputChanged: InputChangeCallback,
         onCoreActionChanged: CoreActionCallback,
         onBreakthroughTriggered: BreakthroughCallback,
-        onStrikerCast: StrikerCastCallback,
+        onCastTechnique: CastTechniqueCallback,
         onSelectCore: SelectCoreCallback,
         onSplitCore: SplitCoreCallback,
         onSetTargetRatio: TargetRatioCallback
@@ -171,7 +180,7 @@ export class WorldCanvasRenderer {
         this.onInputChanged = onInputChanged;
         this.onCoreActionChanged = onCoreActionChanged;
         this.onBreakthroughTriggered = onBreakthroughTriggered;
-        this.onStrikerCast = onStrikerCast;
+        this.onCastTechnique = onCastTechnique;
         this.onSelectCore = onSelectCore;
         this.onSplitCore = onSplitCore;
         this.onSetTargetRatio = onSetTargetRatio;
@@ -260,7 +269,10 @@ export class WorldCanvasRenderer {
             cores: []
         };
         this.lastCoreIdsKey = "";
+        this.lastTechBarKey = "";
         this.activeEffects = [];
+        this.forgedConstructs = [];
+        this.rulerZones = [];
 
         this.cameraX = character.x;
         this.cameraY = character.y;
@@ -289,7 +301,6 @@ export class WorldCanvasRenderer {
         this.hud.focusButton.addEventListener("pointercancel", this.handleActionRelease);
         this.hud.focusButton.addEventListener("pointerleave", this.handleActionRelease);
 
-        this.hud.strikeButton.addEventListener("pointerdown", this.handleStrikePress);
         this.hud.breakthroughButton.addEventListener("click", this.handleBreakthroughClick);
         this.hud.splitCoreButton.addEventListener("click", this.handleSplitCoreClick);
         this.hud.toggleHudInfoButton.addEventListener("click", this.handleToggleHudInfo);
@@ -352,7 +363,6 @@ export class WorldCanvasRenderer {
         this.hud.focusButton.removeEventListener("pointercancel", this.handleActionRelease);
         this.hud.focusButton.removeEventListener("pointerleave", this.handleActionRelease);
 
-        this.hud.strikeButton.removeEventListener("pointerdown", this.handleStrikePress);
         this.hud.breakthroughButton.removeEventListener("click", this.handleBreakthroughClick);
         this.hud.splitCoreButton.removeEventListener("click", this.handleSplitCoreClick);
         this.hud.toggleHudInfoButton.removeEventListener("click", this.handleToggleHudInfo);
@@ -405,6 +415,8 @@ export class WorldCanvasRenderer {
         this.selfCore = snapshot.selfCore;
         this.auraCells = snapshot.auraCells;
         this.activeEffects = snapshot.activeEffects ?? [];
+        this.forgedConstructs = snapshot.forgedConstructs ?? [];
+        this.rulerZones = snapshot.rulerZones ?? [];
 
         const seenIds = new Set<string>();
 
@@ -432,6 +444,8 @@ export class WorldCanvasRenderer {
                 existing.chunkY = incoming.chunkY;
                 existing.activeAction = incoming.activeAction;
                 existing.isBurned = incoming.isBurned;
+                existing.activeEnforcerTarget = incoming.activeEnforcerTarget ?? null;
+                existing.activeEnforcerAspect = incoming.activeEnforcerAspect ?? null;
                 existing.isLocal = isLocal;
             } else {
                 this.entities.set(incoming.characterId, {
@@ -449,6 +463,8 @@ export class WorldCanvasRenderer {
                     chunkY: incoming.chunkY,
                     activeAction: incoming.activeAction,
                     isBurned: incoming.isBurned,
+                    activeEnforcerTarget: incoming.activeEnforcerTarget ?? null,
+                    activeEnforcerAspect: incoming.activeEnforcerAspect ?? null,
                     isLocal
                 });
             }
@@ -513,10 +529,15 @@ export class WorldCanvasRenderer {
             return;
         }
 
-        if ((key === "e" || key === "1") && !event.repeat) {
-            event.preventDefault();
-            this.onStrikerCast();
-            return;
+        // Number keys 1–8 cast bound Sacred Arts techniques (Striker / Enforcer / Forger / Ruler)
+        if (/^[1-8]$/.test(key) && !event.repeat) {
+            const slotIdx = Number.parseInt(key, 10) - 1;
+            const bound = this.selfCore?.techniques?.[slotIdx];
+            if (bound) {
+                event.preventDefault();
+                this.triggerBoundTechnique(bound.id);
+                return;
+            }
         }
 
         if (key === "q" && !event.repeat && this.selfCore && this.selfCore.cores.length > 1) {
@@ -591,11 +612,6 @@ export class WorldCanvasRenderer {
         if (this.selfCore?.canBreakthrough) {
             this.onBreakthroughTriggered();
         }
-    };
-
-    private readonly handleStrikePress = (event: PointerEvent): void => {
-        event.preventDefault();
-        this.onStrikerCast();
     };
 
     private readonly handleSplitCoreClick = (): void => {
@@ -901,6 +917,14 @@ export class WorldCanvasRenderer {
 
         this.drawOriginMarker(ctx, w, h);
 
+        if (this.rulerZones.length > 0) {
+            this.drawRulerZones(ctx, w, h, this.rulerZones);
+        }
+
+        if (this.forgedConstructs.length > 0) {
+            this.drawForgedConstructs(ctx, w, h, this.forgedConstructs);
+        }
+
         let localPlayer: WorldEntityView | null = null;
         for (const entity of this.entities.values()) {
             if (entity.isLocal) {
@@ -1124,6 +1148,29 @@ export class WorldCanvasRenderer {
             ctx.stroke();
         }
 
+        if (entity.activeEnforcerTarget && entity.activeEnforcerAspect) {
+            const enfRgb = ASPECT_COLORS[entity.activeEnforcerAspect] ?? ASPECT_COLORS.Pure;
+            const pulse = 1 + Math.sin(this.animTime * 9) * 0.1;
+            ctx.strokeStyle = `rgba(${enfRgb}, 0.9)`;
+            ctx.lineWidth = entity.activeEnforcerTarget === "FullBody" ? 3.5 : 2.5;
+            if (entity.activeEnforcerTarget === "Legs") {
+                ctx.setLineDash([6, 4]);
+                ctx.beginPath();
+                ctx.arc(sx, sy, (radius + 9) * pulse, this.animTime * 4, this.animTime * 4 + Math.PI * 1.6);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            } else if (entity.activeEnforcerTarget === "Arms") {
+                const fAngle = Math.atan2(entity.facingY, entity.facingX);
+                ctx.beginPath();
+                ctx.arc(sx, sy, (radius + 8) * pulse, fAngle - 0.9, fAngle + 0.9);
+                ctx.stroke();
+            } else {
+                ctx.beginPath();
+                ctx.arc(sx, sy, (radius + 9) * pulse, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+        }
+
         const glowRgb = entity.isLocal ? "56, 189, 248" : "34, 197, 94";
         const glow = ctx.createRadialGradient(sx, sy, radius * 0.4, sx, sy, radius * 2.1);
         glow.addColorStop(0, `rgba(${glowRgb}, 0.35)`);
@@ -1160,6 +1207,118 @@ export class WorldCanvasRenderer {
         ctx.fillStyle = "#8b9bb0";
         ctx.fillText(entity.stage, sx, sy - radius + 2);
 
+        ctx.restore();
+    }
+
+    private drawForgedConstructs(
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        constructs: ForgedConstructSnapshot[]
+    ): void {
+        ctx.save();
+        for (const c of constructs) {
+            const sx = this.worldToScreenX(c.x, width);
+            const sy = this.worldToScreenY(c.y, height);
+            const rPx = c.radius * PIXELS_PER_UNIT;
+            const rgb = ASPECT_COLORS[c.aspect] ?? ASPECT_COLORS.Pure;
+            const alpha = Math.min(1, c.remainingRatio * 3.5);
+
+            ctx.save();
+            ctx.translate(sx, sy);
+
+            if (c.shape === "Blade") {
+                const angle = Math.atan2(c.dirY, c.dirX);
+                ctx.rotate(angle);
+                ctx.fillStyle = `rgba(${rgb}, ${(0.75 * alpha).toFixed(2)})`;
+                ctx.strokeStyle = `rgba(255, 255, 255, ${(0.9 * alpha).toFixed(2)})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(-rPx * 0.7, -5);
+                ctx.lineTo(rPx * 0.55, -7);
+                ctx.lineTo(rPx * 1.1, 0);
+                ctx.lineTo(rPx * 0.55, 7);
+                ctx.lineTo(-rPx * 0.7, 5);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+            } else if (c.shape === "Shield") {
+                const grad = ctx.createRadialGradient(0, 0, rPx * 0.25, 0, 0, rPx);
+                grad.addColorStop(0, `rgba(${rgb}, ${(0.12 * alpha).toFixed(2)})`);
+                grad.addColorStop(0.8, `rgba(${rgb}, ${(0.35 * alpha).toFixed(2)})`);
+                grad.addColorStop(1, `rgba(255, 255, 255, ${(0.75 * alpha).toFixed(2)})`);
+                ctx.fillStyle = grad;
+                ctx.strokeStyle = `rgba(${rgb}, ${(0.9 * alpha).toFixed(2)})`;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(0, 0, rPx, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+            } else {
+                const pulse = 1 + Math.sin(this.animTime * 6) * 0.1;
+                const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, rPx * 0.85 * pulse);
+                grad.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * alpha).toFixed(2)})`);
+                grad.addColorStop(0.5, `rgba(${rgb}, ${(0.72 * alpha).toFixed(2)})`);
+                grad.addColorStop(1, `rgba(${rgb}, 0)`);
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(0, 0, rPx * 0.85 * pulse, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
+            ctx.textAlign = "center";
+            ctx.fillStyle = `rgba(230, 237, 243, ${(0.85 * alpha).toFixed(2)})`;
+            ctx.fillText(c.name, 0, -rPx * 0.65 - 6);
+            ctx.restore();
+        }
+        ctx.restore();
+    }
+
+    private drawRulerZones(
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        zones: RulerZoneSnapshot[]
+    ): void {
+        ctx.save();
+        for (const z of zones) {
+            const sx = this.worldToScreenX(z.centerX, width);
+            const sy = this.worldToScreenY(z.centerY, height);
+            const t = Math.min(1, Math.max(0, z.progress));
+            const expand = Math.min(1, t * 2.5);
+            const fade = Math.max(0, 1 - t * t);
+            const rPx = z.radius * PIXELS_PER_UNIT * expand;
+            const rgb = ASPECT_COLORS[z.aspect] ?? ASPECT_COLORS.Fire;
+
+            const grad = ctx.createRadialGradient(sx, sy, rPx * 0.1, sx, sy, rPx);
+            grad.addColorStop(0, `rgba(${rgb}, ${(0.28 * fade).toFixed(2)})`);
+            grad.addColorStop(0.7, `rgba(${rgb}, ${(0.18 * fade).toFixed(2)})`);
+            grad.addColorStop(1, `rgba(${rgb}, 0)`);
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(sx, sy, rPx, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = `rgba(${rgb}, ${(0.85 * fade).toFixed(2)})`;
+            ctx.lineWidth = 3;
+            ctx.setLineDash([12, 8]);
+            ctx.beginPath();
+            ctx.arc(sx, sy, rPx, this.animTime * 2.5, this.animTime * 2.5 + Math.PI * 2);
+            ctx.stroke();
+
+            ctx.setLineDash([]);
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(0.55 * fade).toFixed(2)})`;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(sx, sy, rPx * 0.62, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+            ctx.textAlign = "center";
+            ctx.fillStyle = `rgba(255, 255, 255, ${(0.9 * fade).toFixed(2)})`;
+            ctx.fillText(z.name, sx, sy - rPx * 0.65 - 6);
+        }
         ctx.restore();
     }
 
@@ -1463,10 +1622,19 @@ export class WorldCanvasRenderer {
         this.hud.swingText.textContent =
             `Core Stretch: Over ${overEffPct}% • Deficit ${underEffPct}% (Swing @ ${swingPct}%)`;
 
+        // Sync Bound Techniques hotbar (scoped to active core!) & Active Enforcer Banner
+        this.syncTechniqueHotbar(core.activeCoreId, core.techniques ?? []);
+        if (core.activeEnforcer) {
+            const enf = core.activeEnforcer;
+            this.hud.enforcerBanner.textContent =
+                `${enf.name} (${enf.target}) • ${enf.remainingSeconds.toFixed(1)}s`;
+            this.hud.enforcerBanner.classList.remove("hidden");
+        } else {
+            this.hud.enforcerBanner.classList.add("hidden");
+        }
+
         // Action buttons & Breakthrough state
         this.hud.breakthroughButton.classList.toggle("hidden", !core.canBreakthrough);
-        this.hud.strikeButton.disabled = !core.canCastStriker;
-        this.hud.strikeButton.title = `${core.strikerLabel} (E)`;
         this.hud.cycleButton.disabled = core.isBurned;
         this.hud.focusButton.disabled = !core.canFocus;
         this.hud.focusButton.title = core.canFocus
@@ -1506,6 +1674,45 @@ export class WorldCanvasRenderer {
             btn.textContent = `${c.coreIndex + 1}: ${c.dominantAspect} ${c.madraCurrent.toFixed(0)}/${c.madraMax.toFixed(0)}`;
             btn.title = `${c.name} (${c.aspectSummary}) • Regen ${c.madraRegenRate.toFixed(2)}/s • Rapid-switch strain up to +${core.coreSwitchStrainCost.toFixed(0)}%`;
         }
+    }
+
+    private syncTechniqueHotbar(activeCoreId: string, techniques: PlayerTechniqueSummarySnapshot[]): void {
+        const key = `${activeCoreId}|` + techniques.map((t) => `${t.id}:${t.name}:${t.techniqueType}`).join("|");
+        if (key === this.lastTechBarKey) {
+            return;
+        }
+        this.lastTechBarKey = key;
+        this.hud.techniqueHotbar.innerHTML = "";
+        this.hud.techniqueHotbar.classList.toggle("hidden", techniques.length === 0);
+
+        techniques.forEach((tech, idx) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "tech-hotbar-btn";
+            btn.title = `${tech.name} (${tech.aspect} ${tech.techniqueType}) • Cost ${tech.madraCost.toFixed(0)} Madra`;
+            btn.innerHTML = `<span>${tech.name}</span><small>${idx + 1}</small>`;
+            btn.addEventListener("click", () => this.triggerBoundTechnique(tech.id));
+            this.hud.techniqueHotbar.appendChild(btn);
+        });
+    }
+
+    private triggerBoundTechnique(techniqueId: string): void {
+        void this.onCastTechnique(techniqueId).then((res) => {
+            this.showCastToast(res.message, !res.success);
+        });
+    }
+
+    private showCastToast(message: string, isError: boolean): void {
+        this.hud.castToast.textContent = message;
+        this.hud.castToast.classList.toggle("error", isError);
+        this.hud.castToast.classList.remove("hidden");
+        if (this.castToastTimer !== null) {
+            window.clearTimeout(this.castToastTimer);
+        }
+        this.castToastTimer = window.setTimeout(() => {
+            this.hud.castToast.classList.add("hidden");
+            this.castToastTimer = null;
+        }, 3200);
     }
 
     private updateFps(now: number): void {

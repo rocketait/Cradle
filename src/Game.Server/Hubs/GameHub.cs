@@ -144,6 +144,94 @@ public sealed class GameHub : Hub
     }
 
     /// <summary>
+    /// Switches the Character Paper Doll between Cycling mode (false) and Techniques crafting/weaving mode (true).
+    /// </summary>
+    public async Task SetPaperDollMode(bool techniqueMode)
+    {
+        _tickEngine.SetPaperDollMode(Context.ConnectionId, techniqueMode);
+        var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+        if (snap is not null)
+        {
+            await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Analyzes and loads a player-drawn Paper Doll path into the server TechniqueWeaver.
+    /// </summary>
+    public async Task<TechniquePathAnalysis?> SetTechniquePath(List<PathPoint> points, string? customName = null)
+    {
+        var analysis = _tickEngine.SetTechniquePath(Context.ConnectionId, points ?? [], customName);
+        var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+        if (snap is not null)
+        {
+            await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+        }
+
+        return analysis;
+    }
+
+    /// <summary>
+    /// Clears the current drawn technique path on the Paper Doll.
+    /// </summary>
+    public async Task ClearTechniquePath()
+    {
+        _tickEngine.ClearTechniquePath(Context.ConnectionId);
+        var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+        if (snap is not null)
+        {
+            await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Returns starter Sacred Arts technique blueprints personalized to this player's PersonalPathSignature.
+    /// </summary>
+    public IReadOnlyList<TechniqueBlueprint> GetTechniqueBlueprints() =>
+        _tickEngine.GetPersonalizedBlueprints(Context.ConnectionId);
+
+    /// <summary>
+    /// Unbinds/deletes a saved technique from this character and flushes to SQL.
+    /// </summary>
+    public async Task<CoreOperationResult> DeleteTechnique(Guid techniqueId)
+    {
+        if (!_tickEngine.TryDeleteTechnique(Context.ConnectionId, techniqueId, out var updated, out var message) ||
+            updated is null)
+        {
+            return new CoreOperationResult(false, message);
+        }
+
+        _playerRepository.MarkStateUpdated(updated);
+        await _playerRepository.FlushCharacterAsync(updated.Id).ConfigureAwait(false);
+
+        var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+        if (snap is not null)
+        {
+            await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+        }
+
+        return new CoreOperationResult(true, message);
+    }
+
+    /// <summary>
+    /// Casts a bound Striker, Enforcer, Forger, or Ruler technique live in the world!
+    /// </summary>
+    public async Task<CoreOperationResult> CastTechnique(Guid techniqueId)
+    {
+        var success = _tickEngine.TryCastTechnique(Context.ConnectionId, techniqueId, out var message);
+        if (success)
+        {
+            var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+            if (snap is not null)
+            {
+                await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+            }
+        }
+
+        return new CoreOperationResult(success, message);
+    }
+
+    /// <summary>
     /// Fires the character's placeholder default Striker technique forward in their facing direction.
     /// </summary>
     public StrikerCastResult CastStriker()

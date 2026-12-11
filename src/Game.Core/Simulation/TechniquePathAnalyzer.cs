@@ -1,0 +1,508 @@
+using Game.Core.Models;
+
+namespace Game.Core.Simulation;
+
+/// <summary>
+/// Pure-geometry analyzer that classifies a player-drawn Paper Doll path into Striker, Enforcer,
+/// Forger, or Ruler, identifies body targets or forged shapes, and scores personal harmonic fit
+/// against the character's <see cref="PersonalPathSignature"/>.
+/// </summary>
+public static class TechniquePathAnalyzer
+{
+    public const int MinPoints = 5;
+    public const float MinPathLength = 0.32f;
+
+    /// <summary>
+    /// Classifies a player-drawn Paper Doll path and computes its weaving parameters &amp; personal resonance fit.
+    /// </summary>
+    public static TechniquePathAnalysis Analyze(
+        IReadOnlyList<PathPoint> rawPoints,
+        string coreAspect,
+        PersonalPathSignature signature,
+        string? explicitName = null)
+    {
+        var normalizedAspect = AuraAspects.Normalize(coreAspect);
+        var points = ResamplePath(rawPoints, maxPoints: 64);
+
+        if (points.Count < MinPoints)
+        {
+            return Invalid("Draw a longer Madra path on the Paper Doll first.");
+        }
+
+        var totalLength = ComputeLength(points);
+        if (totalLength < MinPathLength)
+        {
+            return Invalid("Path is too short—trace from your core along a limb, loop a body part, or shape Madra outside the body.");
+        }
+
+        int coreCount = 0;
+        int torsoCount = 0;
+        int headCount = 0;
+        int armCount = 0;
+        int legCount = 0;
+        int externalCount = 0;
+
+        float minX = float.MaxValue, maxX = float.MinValue;
+        float minY = float.MaxValue, maxY = float.MinValue;
+        float maxRadius = 0f;
+        float minRadius = float.MaxValue;
+
+        foreach (var p in points)
+        {
+            if (p.X < minX) minX = p.X;
+            if (p.X > maxX) maxX = p.X;
+            if (p.Y < minY) minY = p.Y;
+            if (p.Y > maxY) maxY = p.Y;
+
+            var r = MathF.Sqrt(p.X * p.X + p.Y * p.Y);
+            if (r > maxRadius) maxRadius = r;
+            if (r < minRadius) minRadius = r;
+
+            switch (ClassifyBodyRegion(p))
+            {
+                case BodyRegion.Core: coreCount++; break;
+                case BodyRegion.Torso: torsoCount++; break;
+                case BodyRegion.Head: headCount++; break;
+                case BodyRegion.Arm: armCount++; break;
+                case BodyRegion.Leg: legCount++; break;
+                case BodyRegion.External: externalCount++; break;
+            }
+        }
+
+        float n = points.Count;
+        float externalRatio = externalCount / n;
+        float armRatio = armCount / n;
+        float legRatio = legCount / n;
+        float torsoCoreRatio = (torsoCount + coreCount) / n;
+
+        var (signedTurn, absTurn, inflections) = ComputeAngularMetrics(points);
+        var spanX = maxX - minX;
+        var spanY = maxY - minY;
+        var maxSpan = MathF.Max(spanX, spanY);
+        var minSpan = MathF.Min(spanX, spanY);
+        var aspectRatio = maxSpan > 0.01f ? minSpan / maxSpan : 0f;
+
+        // Check whether the external segment (or overall stroke) closes back on itself.
+        var startEndDist = Distance(points[0], points[^1]);
+        var isClosed = startEndDist <= MathF.Max(0.28f, maxSpan * 0.34f);
+
+        // External subset metrics for Forger shape detection
+        var extPoints = points.Where(p => ClassifyBodyRegion(p) == BodyRegion.External).ToList();
+        float extClosure = extPoints.Count >= 4 ? Distance(extPoints[0], extPoints[^1]) : 99f;
+        float extSpanX = extPoints.Count >= 2 ? extPoints.Max(p => p.X) - extPoints.Min(p => p.X) : 0f;
+        float extSpanY = extPoints.Count >= 2 ? extPoints.Max(p => p.Y) - extPoints.Min(p => p.Y) : 0f;
+        float extMaxSpan = MathF.Max(extSpanX, extSpanY);
+        float extMinSpan = MathF.Min(extSpanX, extSpanY);
+        float extAspectRatio = extMaxSpan > 0.01f ? extMinSpan / extMaxSpan : 0f;
+        bool extClosed = extPoints.Count >= 6 && extClosure <= MathF.Max(0.32f, extMaxSpan * 0.42f);
+
+        // --- 4-Type Sacred Arts Path Classification ---
+        string techniqueType;
+        string enforcerTarget = EnforcerTargets.None;
+        string forgerShape = ForgerShapes.None;
+
+        // 1. RULER: Intricate external aura-commanding sigil spanning widely around the body or with high complexity
+        bool isIntricateRuler =
+            externalRatio >= 0.45f &&
+            ((maxSpan >= 1.45f && absTurn >= 1.45f * MathF.Tau) ||
+             absTurn >= 1.95f * MathF.Tau ||
+             (inflections >= 5 && maxSpan >= 1.25f));
+
+        if (isIntricateRuler)
+        {
+            techniqueType = TechniqueTypes.Ruler;
+        }
+        // 2. FORGER: Leaves the body into external space to sculpt a distinct shape (Blade, Shield, or Orb)
+        else if (externalRatio >= 0.38f || (extPoints.Count >= 6 && maxRadius >= 0.86f && armRatio < 0.42f))
+        {
+            techniqueType = TechniqueTypes.Forger;
+            if (extAspectRatio < 0.42f)
+            {
+                forgerShape = ForgerShapes.Blade;
+            }
+            else if (extClosed || absTurn >= 0.78f * MathF.Tau)
+            {
+                forgerShape = extMaxSpan >= 0.56f ? ForgerShapes.Shield : ForgerShapes.Orb;
+            }
+            else
+            {
+                forgerShape = ForgerShapes.Orb;
+            }
+        }
+        // 3. ENFORCER: Loops or coils around legs, arms, or full body
+        else if (absTurn >= 0.82f * MathF.Tau || (isClosed && totalLength >= 0.95f))
+        {
+            techniqueType = TechniqueTypes.Enforcer;
+            if (legRatio >= 0.32f && legRatio >= armRatio)
+            {
+                enforcerTarget = EnforcerTargets.Legs;
+            }
+            else if (armRatio >= 0.32f && armRatio > legRatio)
+            {
+                enforcerTarget = EnforcerTargets.Arms;
+            }
+            else
+            {
+                enforcerTarget = EnforcerTargets.FullBody;
+            }
+        }
+        // 4. STRIKER: Channels outward down the arm(s)/head/limbs to project Madra forward
+        else
+        {
+            techniqueType = TechniqueTypes.Striker;
+        }
+
+        // Compute Personal Resonance Fit (58..100%) comparing path topology & curvature to this player's PersonalPathSignature.
+        var resonanceFit = ComputePersonalResonanceFit(points, techniqueType, signedTurn, minRadius, signature);
+
+        // Weaving rhythm & pressure sweet-spot per technique type (shifted slightly by PersonalPathSignature).
+        var (baseBpm, basePMin, basePMax, baseCost, baseStrain) = techniqueType switch
+        {
+            TechniqueTypes.Striker => (58f, 0.62f, 0.88f, 16f, 10f),
+            TechniqueTypes.Enforcer => (42f, 0.44f, 0.70f, 14f, 8f),
+            TechniqueTypes.Forger => (30f, 0.52f, 0.76f, 22f, 12f),
+            TechniqueTypes.Ruler => (22f, 0.68f, 0.92f, 20f, 15f),
+            _ => (50f, 0.48f, 0.74f, 16f, 10f)
+        };
+
+        var requiredBpm = MathF.Round(Math.Clamp(baseBpm + signature.BpmOffset, 16f, 76f), 1);
+        var pMin = MathF.Round(Math.Clamp(basePMin + signature.PressureBias, 0.15f, 0.80f), 2);
+        var pMax = MathF.Round(Math.Clamp(basePMax + signature.PressureBias, pMin + 0.16f, 0.96f), 2);
+        var preferredDir = MathF.Abs(signedTurn) >= 1.2f ? Math.Sign(signedTurn) : signature.PreferredFlowDirection;
+        var requiresAura = techniqueType == TechniqueTypes.Ruler;
+        var powerMult = MathF.Round(0.85f + (resonanceFit / 100f) * 0.45f, 2);
+
+        // Slightly more intricate/longer paths cost a touch more Madra for higher potency.
+        var lengthScale = Math.Clamp(totalLength / 1.8f, 0.85f, 1.35f);
+        var madraCost = MathF.Round(baseCost * lengthScale, 1);
+        var strainCost = MathF.Round(baseStrain * lengthScale, 1);
+
+        var suggestedName = !string.IsNullOrWhiteSpace(explicitName)
+            ? explicitName.Trim()
+            : SuggestLoreName(normalizedAspect, techniqueType, enforcerTarget, forgerShape);
+
+        var summary = BuildEffectSummary(normalizedAspect, techniqueType, enforcerTarget, forgerShape, requiresAura);
+
+        string? warning = null;
+        if (requiresAura && string.Equals(normalizedAspect, AuraAspects.Pure, StringComparison.OrdinalIgnoreCase))
+        {
+            warning = "Pure Madra has no matching Vital Aura in the world—Ruler techniques require an elemental aspect & ambient aura!";
+        }
+        else if (armRatio < 0.12f && techniqueType == TechniqueTypes.Striker && headCount == 0 && legCount == 0)
+        {
+            warning = "Tip: Extend your Striker path down an arm/hand for higher personal resonance.";
+        }
+
+        return new TechniquePathAnalysis(
+            IsValid: true,
+            TechniqueType: techniqueType,
+            EnforcerTarget: enforcerTarget,
+            ForgerShape: forgerShape,
+            SuggestedName: suggestedName,
+            EffectSummary: summary,
+            ResonanceFit: MathF.Round(resonanceFit, 1),
+            RequiredBpm: requiredBpm,
+            TargetPressureMin: pMin,
+            TargetPressureMax: pMax,
+            PreferredDirection: preferredDir,
+            RequiresAmbientAura: requiresAura,
+            EstimatedMadraCost: madraCost,
+            EstimatedStrainCost: strainCost,
+            PowerMultiplier: powerMult,
+            ValidationMessage: warning);
+    }
+
+    private enum BodyRegion { Core, Torso, Head, Arm, Leg, External }
+
+    private static BodyRegion ClassifyBodyRegion(PathPoint p)
+    {
+        var r = MathF.Sqrt(p.X * p.X + p.Y * p.Y);
+        if (r <= 0.22f)
+        {
+            return BodyRegion.Core;
+        }
+
+        // Head circle centered around (0, -0.96), radius ~0.24
+        var dxHead = p.X;
+        var dyHead = p.Y + 0.96f;
+        if (dxHead * dxHead + dyHead * dyHead <= 0.26f * 0.26f)
+        {
+            return BodyRegion.Head;
+        }
+
+        // Left / Right Arms extending diagonally from shoulders (-0.34, -0.52) -> (-0.74, +0.18)
+        var absX = MathF.Abs(p.X);
+        if (absX >= 0.31f && absX <= 0.80f && p.Y >= -0.62f && p.Y <= 0.26f)
+        {
+            // Check proximity to arm line segment
+            var expectedArmY = -0.56f + ((absX - 0.32f) / 0.44f) * 0.72f;
+            if (MathF.Abs(p.Y - expectedArmY) <= 0.26f)
+            {
+                return BodyRegion.Arm;
+            }
+        }
+
+        // Torso box
+        if (absX <= 0.34f && p.Y >= -0.66f && p.Y <= 0.42f)
+        {
+            return BodyRegion.Torso;
+        }
+
+        // Legs extending downward from hips to y = +1.14
+        if (absX <= 0.38f && p.Y > 0.42f && p.Y <= 1.18f)
+        {
+            return BodyRegion.Leg;
+        }
+
+        return BodyRegion.External;
+    }
+
+    private static float ComputePersonalResonanceFit(
+        IReadOnlyList<PathPoint> points,
+        string techniqueType,
+        float signedTurn,
+        float minRadius,
+        PersonalPathSignature sig)
+    {
+        float score = 70f;
+
+        // Reward anchoring the path near the character's core (proper Sacred Arts channel origin).
+        if (minRadius <= 0.28f)
+        {
+            score += 10f;
+        }
+        else if (minRadius <= 0.44f)
+        {
+            score += 4f;
+        }
+
+        // Reward aligning flow direction with this character's natural PersonalPathSignature bias.
+        if (MathF.Abs(signedTurn) >= 0.8f && Math.Sign(signedTurn) == sig.PreferredFlowDirection)
+        {
+            score += 7f;
+        }
+
+        // Evaluate personal anatomical harmonic alignment (subtle offset match unique to this character's ResonanceSeed).
+        float avgX = points.Average(p => p.X);
+        float avgY = points.Average(p => p.Y);
+        float targetX = techniqueType switch
+        {
+            TechniqueTypes.Forger or TechniqueTypes.Ruler => sig.ExternalBiasX * 3.5f,
+            TechniqueTypes.Striker => sig.ArmBiasX * 4.0f,
+            _ => sig.LegBiasX * 2.5f
+        };
+        float targetY = techniqueType switch
+        {
+            TechniqueTypes.Forger or TechniqueTypes.Ruler => sig.ExternalBiasY * 3.5f,
+            _ => sig.TorsoBiasY * 4.0f
+        };
+
+        var harmonicDist = MathF.Sqrt((avgX - targetX) * (avgX - targetX) + (avgY - targetY) * (avgY - targetY));
+        score += Math.Clamp(13f - harmonicDist * 9f, 0f, 13f);
+
+        return Math.Clamp(score, 58f, 100f);
+    }
+
+    private static (float SignedTurn, float AbsTurn, int Inflections) ComputeAngularMetrics(IReadOnlyList<PathPoint> points)
+    {
+        float signedTurn = 0f;
+        float absTurn = 0f;
+        int inflections = 0;
+        int prevSign = 0;
+
+        for (var i = 1; i < points.Count - 1; i++)
+        {
+            var ax = points[i].X - points[i - 1].X;
+            var ay = points[i].Y - points[i - 1].Y;
+            var bx = points[i + 1].X - points[i].X;
+            var by = points[i + 1].Y - points[i].Y;
+            var lenA = MathF.Sqrt(ax * ax + ay * ay);
+            var lenB = MathF.Sqrt(bx * bx + by * by);
+            if (lenA < 0.015f || lenB < 0.015f)
+            {
+                continue;
+            }
+
+            var cross = (ax * by - ay * bx) / (lenA * lenB);
+            var dot = Math.Clamp((ax * bx + ay * by) / (lenA * lenB), -1f, 1f);
+            var angle = MathF.Atan2(cross, dot);
+
+            signedTurn += angle;
+            absTurn += MathF.Abs(angle);
+
+            if (MathF.Abs(angle) >= 0.38f)
+            {
+                var sign = Math.Sign(angle);
+                if (prevSign != 0 && sign != prevSign)
+                {
+                    inflections++;
+                }
+                prevSign = sign;
+            }
+        }
+
+        return (signedTurn, absTurn, inflections);
+    }
+
+    private static List<PathPoint> ResamplePath(IReadOnlyList<PathPoint> raw, int maxPoints)
+    {
+        var cleaned = new List<PathPoint>();
+        foreach (var pt in raw)
+        {
+            if (!float.IsFinite(pt.X) || !float.IsFinite(pt.Y)) continue;
+            var clamped = new PathPoint(Math.Clamp(pt.X, -1.2f, 1.2f), Math.Clamp(pt.Y, -1.2f, 1.2f));
+            if (cleaned.Count == 0 || Distance(cleaned[^1], clamped) >= 0.035f)
+            {
+                cleaned.Add(clamped);
+            }
+        }
+
+        if (cleaned.Count <= maxPoints)
+        {
+            return cleaned;
+        }
+
+        var sampled = new List<PathPoint>(maxPoints);
+        for (var i = 0; i < maxPoints; i++)
+        {
+            var idx = (int)MathF.Round((i / (float)(maxPoints - 1)) * (cleaned.Count - 1));
+            sampled.Add(cleaned[idx]);
+        }
+        return sampled;
+    }
+
+    private static float ComputeLength(IReadOnlyList<PathPoint> points)
+    {
+        float len = 0f;
+        for (var i = 1; i < points.Count; i++)
+        {
+            len += Distance(points[i - 1], points[i]);
+        }
+        return len;
+    }
+
+    private static float Distance(PathPoint a, PathPoint b)
+    {
+        var dx = a.X - b.X;
+        var dy = a.Y - b.Y;
+        return MathF.Sqrt(dx * dx + dy * dy);
+    }
+
+    private static string SuggestLoreName(string aspect, string type, string enforcerTarget, string forgerShape) =>
+        (aspect, type, enforcerTarget, forgerShape) switch
+        {
+            (AuraAspects.Pure, TechniqueTypes.Striker, _, _) => "Empty Palm",
+            (AuraAspects.Pure, TechniqueTypes.Enforcer, EnforcerTargets.Legs, _) => "Flowing Spirit Step",
+            (AuraAspects.Pure, TechniqueTypes.Enforcer, EnforcerTargets.Arms, _) => "Pure Impact Grip",
+            (AuraAspects.Pure, TechniqueTypes.Enforcer, _, _) => "Soul Cloak",
+            (AuraAspects.Pure, TechniqueTypes.Forger, _, ForgerShapes.Blade) => "Forged Pure Edge",
+            (AuraAspects.Pure, TechniqueTypes.Forger, _, ForgerShapes.Shield) => "Hollow Aegis",
+            (AuraAspects.Pure, TechniqueTypes.Forger, _, _) => "Spirit Lantern",
+
+            (AuraAspects.Fire, TechniqueTypes.Striker, _, _) => "Dragon's Breath",
+            (AuraAspects.Fire, TechniqueTypes.Enforcer, EnforcerTargets.Legs, _) => "Blazing Stride",
+            (AuraAspects.Fire, TechniqueTypes.Enforcer, EnforcerTargets.Arms, _) => "Cinder Fang",
+            (AuraAspects.Fire, TechniqueTypes.Enforcer, _, _) => "Burning Cloak",
+            (AuraAspects.Fire, TechniqueTypes.Forger, _, ForgerShapes.Blade) => "Ember Lance",
+            (AuraAspects.Fire, TechniqueTypes.Forger, _, ForgerShapes.Shield) => "Flame Bulwark",
+            (AuraAspects.Fire, TechniqueTypes.Forger, _, _) => "Sunfire Orb",
+            (AuraAspects.Fire, TechniqueTypes.Ruler, _, _) => "Void Dragon's Dance",
+
+            (AuraAspects.Water, TechniqueTypes.Striker, _, _) => "Tidal Lance",
+            (AuraAspects.Water, TechniqueTypes.Enforcer, EnforcerTargets.Legs, _) => "Flowing Current",
+            (AuraAspects.Water, TechniqueTypes.Enforcer, EnforcerTargets.Arms, _) => "Riptide Strike",
+            (AuraAspects.Water, TechniqueTypes.Enforcer, _, _) => "Mist Veil",
+            (AuraAspects.Water, TechniqueTypes.Forger, _, ForgerShapes.Blade) => "Glacier Spear",
+            (AuraAspects.Water, TechniqueTypes.Forger, _, ForgerShapes.Shield) => "Frost Mirror",
+            (AuraAspects.Water, TechniqueTypes.Forger, _, _) => "Abyssal Pearl",
+            (AuraAspects.Water, TechniqueTypes.Ruler, _, _) => "Maelstrom Surge",
+
+            (AuraAspects.Wind, TechniqueTypes.Striker, _, _) => "Gale Cutter",
+            (AuraAspects.Wind, TechniqueTypes.Enforcer, EnforcerTargets.Legs, _) => "Whisper Step",
+            (AuraAspects.Wind, TechniqueTypes.Enforcer, EnforcerTargets.Arms, _) => "Zephyr Lash",
+            (AuraAspects.Wind, TechniqueTypes.Enforcer, _, _) => "Storm Cloak",
+            (AuraAspects.Wind, TechniqueTypes.Forger, _, ForgerShapes.Blade) => "Sky Razor",
+            (AuraAspects.Wind, TechniqueTypes.Forger, _, ForgerShapes.Shield) => "Squall Barrier",
+            (AuraAspects.Wind, TechniqueTypes.Forger, _, _) => "Cyclone Orb",
+            (AuraAspects.Wind, TechniqueTypes.Ruler, _, _) => "Tempest Domain",
+
+            (AuraAspects.Earth, TechniqueTypes.Striker, _, _) => "Stone Hammer",
+            (AuraAspects.Earth, TechniqueTypes.Enforcer, EnforcerTargets.Legs, _) => "Tremor Stance",
+            (AuraAspects.Earth, TechniqueTypes.Enforcer, EnforcerTargets.Arms, _) => "Granite Fist",
+            (AuraAspects.Earth, TechniqueTypes.Enforcer, _, _) => "Titan's Shell",
+            (AuraAspects.Earth, TechniqueTypes.Forger, _, ForgerShapes.Blade) => "Basalt Pike",
+            (AuraAspects.Earth, TechniqueTypes.Forger, _, ForgerShapes.Shield) => "Obsidian Bulwark",
+            (AuraAspects.Earth, TechniqueTypes.Forger, _, _) => "Monolith Core",
+            (AuraAspects.Earth, TechniqueTypes.Ruler, _, _) => "Tectonic Quake",
+
+            (AuraAspects.Life, TechniqueTypes.Striker, _, _) => "Vital Pulse",
+            (AuraAspects.Life, TechniqueTypes.Enforcer, EnforcerTargets.Legs, _) => "Springbound Step",
+            (AuraAspects.Life, TechniqueTypes.Enforcer, EnforcerTargets.Arms, _) => "Flourishing Palm",
+            (AuraAspects.Life, TechniqueTypes.Enforcer, _, _) => "Verdant Surge",
+            (AuraAspects.Life, TechniqueTypes.Forger, _, ForgerShapes.Blade) => "Thorn Spire",
+            (AuraAspects.Life, TechniqueTypes.Forger, _, ForgerShapes.Shield) => "Briar Ward",
+            (AuraAspects.Life, TechniqueTypes.Forger, _, _) => "Life Blossom",
+            (AuraAspects.Life, TechniqueTypes.Ruler, _, _) => "Blooming Sanctuary",
+
+            (AuraAspects.Sword, TechniqueTypes.Striker, _, _) => "Rippling Sword",
+            (AuraAspects.Sword, TechniqueTypes.Enforcer, EnforcerTargets.Legs, _) => "Flash Step",
+            (AuraAspects.Sword, TechniqueTypes.Enforcer, EnforcerTargets.Arms, _) => "Blade Dancer's Grip",
+            (AuraAspects.Sword, TechniqueTypes.Enforcer, _, _) => "Flowing Edge",
+            (AuraAspects.Sword, TechniqueTypes.Forger, _, ForgerShapes.Blade) => "Forged Spirit Blade",
+            (AuraAspects.Sword, TechniqueTypes.Forger, _, ForgerShapes.Shield) => "Parry Ring",
+            (AuraAspects.Sword, TechniqueTypes.Forger, _, _) => "Sword Star",
+            (AuraAspects.Sword, TechniqueTypes.Ruler, _, _) => "Endless Sword",
+
+            (AuraAspects.Force, TechniqueTypes.Striker, _, _) => "Kinetic Palm",
+            (AuraAspects.Force, TechniqueTypes.Enforcer, EnforcerTargets.Legs, _) => "Momentum Stride",
+            (AuraAspects.Force, TechniqueTypes.Enforcer, EnforcerTargets.Arms, _) => "Crushing Impact",
+            (AuraAspects.Force, TechniqueTypes.Enforcer, _, _) => "Inertia Cloak",
+            (AuraAspects.Force, TechniqueTypes.Forger, _, ForgerShapes.Blade) => "Vector Spear",
+            (AuraAspects.Force, TechniqueTypes.Forger, _, ForgerShapes.Shield) => "Aegis Prism",
+            (AuraAspects.Force, TechniqueTypes.Forger, _, _) => "Pulse Beacon",
+            (AuraAspects.Force, TechniqueTypes.Ruler, _, _) => "Gravity Crush",
+
+            _ => $"{aspect} {type}"
+        };
+
+    private static string BuildEffectSummary(string aspect, string type, string enforcerTarget, string forgerShape, bool requiresAura) =>
+        type switch
+        {
+            TechniqueTypes.Striker => $"Projects focused {aspect} Madra down the limb as a ranged strike.",
+            TechniqueTypes.Enforcer when enforcerTarget == EnforcerTargets.Legs =>
+                $"Enforces the legs with {aspect} Madra (+42% movement speed for 12s).",
+            TechniqueTypes.Enforcer when enforcerTarget == EnforcerTargets.Arms =>
+                $"Enforces the arms with {aspect} Madra (+45% strike range/power & faster cast for 12s).",
+            TechniqueTypes.Enforcer =>
+                $"Wraps the whole body in a {aspect} Cloak (+18% speed & -35% Channel Strain for 14s).",
+            TechniqueTypes.Forger when forgerShape == ForgerShapes.Blade =>
+                $"Forges a solid {aspect} Blade construct in the world (persists 16s).",
+            TechniqueTypes.Forger when forgerShape == ForgerShapes.Shield =>
+                $"Forges a protective {aspect} Barrier ring in the world (persists 18s).",
+            TechniqueTypes.Forger =>
+                $"Forges a lingering {aspect} Madra Orb construct in the world (persists 18s).",
+            TechniqueTypes.Ruler =>
+                requiresAura
+                    ? $"Commands ambient {aspect} Vital Aura into a massive AoE Ruler domain (fails without matching aura!)."
+                    : $"Ruler aura domain ({aspect}).",
+            _ => $"{aspect} technique"
+        };
+
+    private static TechniquePathAnalysis Invalid(string message) => new(
+        IsValid: false,
+        TechniqueType: TechniqueTypes.Striker,
+        EnforcerTarget: EnforcerTargets.None,
+        ForgerShape: ForgerShapes.None,
+        SuggestedName: "Incomplete Path",
+        EffectSummary: message,
+        ResonanceFit: 0f,
+        RequiredBpm: 50f,
+        TargetPressureMin: 0.45f,
+        TargetPressureMax: 0.72f,
+        PreferredDirection: 1,
+        RequiresAmbientAura: false,
+        EstimatedMadraCost: 0f,
+        EstimatedStrainCost: 0f,
+        PowerMultiplier: 1f,
+        ValidationMessage: message);
+}

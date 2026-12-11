@@ -277,19 +277,18 @@
                     <span id="hud-fps-label" class="hud-fps">-- fps</span>
                 </div>
                 <div class="hud-hint">
-                    <strong>WASD / Stick</strong> Move &bull; <strong>Space</strong> Cycle &bull; <strong>F</strong> Focus &bull; <strong>E</strong> Strike &bull; <strong>Q</strong> Swap Core
+                    <strong>WASD / Stick</strong> Move &bull; <strong>Space</strong> Cycle &bull; <strong>F</strong> Focus &bull; <strong>1–8</strong> Skills &bull; <strong>Q</strong> Swap Core
                 </div>
             </div>
         </div>
 
         <!-- Sacred Arts Touch & Mouse Action Controls -->
         <div class="action-pad">
+            <div id="hud-enforcer-banner" class="enforcer-banner hidden"></div>
+            <div id="hud-cast-toast" class="cast-toast hidden"></div>
+            <div id="hud-technique-bar" class="technique-hotbar hidden"></div>
             <button type="button" id="btn-breakthrough" class="btn-breakthrough hidden">Breakthrough (B)</button>
             <div class="action-pad-row">
-                <button type="button" id="btn-strike" class="action-btn action-btn-strike">
-                    <span>Strike</span>
-                    <small>E</small>
-                </button>
                 <button type="button" id="btn-cycle" class="action-btn action-btn-cycle">
                     <span>Cycle</span>
                     <small>Space</small>
@@ -317,7 +316,13 @@
                         <span id="char-modal-stage" class="badge badge-ok">Foundation</span>
                         <span id="char-modal-aspect" class="badge badge-admin">Primary Core: Pure</span>
                     </div>
-                    <button type="button" id="btn-close-character" class="btn-secondary">Close (C / Esc)</button>
+                    <div class="char-modal-header-actions">
+                        <div class="paper-doll-mode-toggle" role="tablist" aria-label="Paper Doll Mode">
+                            <button type="button" id="btn-mode-cycling" class="mode-tab active" role="tab" aria-selected="true">Cycling</button>
+                            <button type="button" id="btn-mode-techniques" class="mode-tab" role="tab" aria-selected="false">Techniques</button>
+                        </div>
+                        <button type="button" id="btn-close-character" class="btn-secondary">Close (C / Esc)</button>
+                    </div>
                 </div>
 
                 <div class="char-modal-body">
@@ -351,7 +356,7 @@
                                         <strong id="cyc-pressure-pct" class="pressure-gauge-pct">0%</strong>
                                     </div>
                                 </div>
-                                <span class="paper-doll-tip">Click a core to switch &bull; Feather Pressure in the green band</span>
+                                <span id="paper-doll-tip" class="paper-doll-tip">Click a core to switch &bull; Feather Pressure in the green band</span>
                             </div>
 
                             <div class="equip-column">
@@ -404,7 +409,7 @@
                         </div>
                     </div>
 
-                    <!-- Secondary Column (below buttons on mobile): Stats, Telemetry, & Cycling Technique Picker -->
+                    <!-- Secondary Column (below buttons on mobile): Stats + Mode-Specific Panel -->
                     <div class="cycling-cockpit">
                         <div class="cycling-mini-stats">
                             <span>Madra: <strong id="cyc-madra-mini">50 / 100.0</strong></span>
@@ -413,50 +418,88 @@
                             <span>Regen: <strong id="cyc-regen-mini">0.180/s</strong></span>
                         </div>
 
-                        <div class="cycling-telemetry-grid">
-                            <div class="tel-box">
-                                <span class="tel-label">Detected Path</span>
-                                <strong id="cyc-detected-pattern">Balanced Cycle</strong>
+                        <!-- Mode A: Cycling Telemetry & Technique Guide -->
+                        <div id="cycling-mode-panel" class="mode-panel">
+                            <div class="cycling-telemetry-grid">
+                                <div class="tel-box">
+                                    <span class="tel-label">Detected Path</span>
+                                    <strong id="cyc-detected-pattern">Balanced Cycle</strong>
+                                </div>
+                                <div class="tel-box">
+                                    <span class="tel-label">Flow Quality</span>
+                                    <strong id="cyc-flow-quality">0%</strong>
+                                </div>
+                                <div class="tel-box">
+                                    <span class="tel-label">Breath Rhythm</span>
+                                    <strong id="cyc-breath-rating">Ready (0%)</strong>
+                                </div>
+                                <div class="tel-box">
+                                    <span class="tel-label">Loops</span>
+                                    <strong id="cyc-loops-count">0</strong>
+                                </div>
                             </div>
-                            <div class="tel-box">
-                                <span class="tel-label">Flow Quality</span>
-                                <strong id="cyc-flow-quality">0%</strong>
-                            </div>
-                            <div class="tel-box">
-                                <span class="tel-label">Breath Rhythm</span>
-                                <strong id="cyc-breath-rating">Ready (0%)</strong>
-                            </div>
-                            <div class="tel-box">
-                                <span class="tel-label">Loops</span>
-                                <strong id="cyc-loops-count">0</strong>
+
+                            <div class="guide-picker">
+                                <label class="field-label" for="cyc-guide-select">Cycling Technique &amp; Guide</label>
+                                <div class="hud-cycling-row">
+                                    <select id="cyc-guide-select" class="compact-select hud-cycling-select">
+                                        <option value="Wellspring">Core Wellspring (38 BPM • +Passive Regen)</option>
+                                        <option value="Focus">Core Focus (44 BPM • Tight Circle → Density)</option>
+                                        <option value="PurificationWheel">Purification Wheel (18 BPM Very Slow • CCW +Cap)</option>
+                                        <option value="RavenousDraw">Ravenous Draw (72 BPM Fast • Expand ↔ Contract)</option>
+                                        <option value="StillWater">Still Water (24 BPM Slow • Low Pressure -Strain)</option>
+                                        <option value="AspectImprint">Aspect Imprint (50 BPM • Outer Ring +Shift)</option>
+                                        <option value="RefiningFilter">Refining Filter (32 BPM • CCW Outer Purify)</option>
+                                        <option value="Balanced">Balanced Cycle (56 BPM • CW Mid Ring)</option>
+                                    </select>
+                                    <select id="cyc-purify-aspect-select" class="compact-select hud-purify-select hidden" aria-label="Filter Target Aspect">
+                                        <option value="Pure">Pure</option>
+                                        <option value="Fire">Fire</option>
+                                        <option value="Water">Water</option>
+                                        <option value="Wind">Wind</option>
+                                        <option value="Earth">Earth</option>
+                                        <option value="Life">Life</option>
+                                        <option value="Sword">Sword</option>
+                                        <option value="Force">Force</option>
+                                    </select>
+                                </div>
+                                <p id="cyc-guide-hint" class="guide-hint"></p>
                             </div>
                         </div>
 
-                        <div class="guide-picker">
-                            <label class="field-label" for="cyc-guide-select">Cycling Technique &amp; Guide</label>
-                            <div class="hud-cycling-row">
-                                <select id="cyc-guide-select" class="compact-select hud-cycling-select">
-                                    <option value="Wellspring">Core Wellspring (38 BPM • +Passive Regen)</option>
-                                    <option value="Focus">Core Focus (44 BPM • Tight Circle → Density)</option>
-                                    <option value="PurificationWheel">Purification Wheel (18 BPM Very Slow • CCW +Cap)</option>
-                                    <option value="RavenousDraw">Ravenous Draw (72 BPM Fast • Expand ↔ Contract)</option>
-                                    <option value="StillWater">Still Water (24 BPM Slow • Low Pressure -Strain)</option>
-                                    <option value="AspectImprint">Aspect Imprint (50 BPM • Outer Ring +Shift)</option>
-                                    <option value="RefiningFilter">Refining Filter (32 BPM • CCW Outer Purify)</option>
-                                    <option value="Balanced">Balanced Cycle (56 BPM • CW Mid Ring)</option>
-                                </select>
-                                <select id="cyc-purify-aspect-select" class="compact-select hud-purify-select hidden" aria-label="Filter Target Aspect">
-                                    <option value="Pure">Pure</option>
-                                    <option value="Fire">Fire</option>
-                                    <option value="Water">Water</option>
-                                    <option value="Wind">Wind</option>
-                                    <option value="Earth">Earth</option>
-                                    <option value="Life">Life</option>
-                                    <option value="Sword">Sword</option>
-                                    <option value="Force">Force</option>
-                                </select>
+                        <!-- Mode B: Draw & Weave Custom Techniques (Striker / Enforcer / Forger / Ruler) -->
+                        <div id="technique-mode-panel" class="mode-panel hidden">
+                            <div class="tech-weave-card">
+                                <div class="tech-weave-head">
+                                    <strong id="tech-classified-label">Draw a Path on the Paper Doll</strong>
+                                    <span id="tech-resonance-badge" class="badge badge-ok">Fit: --%</span>
+                                </div>
+                                <div class="bar-track">
+                                    <div id="tech-weave-fill" class="bar-fill bar-fill-density" style="width: 0%;"></div>
+                                </div>
+                                <p id="tech-status-text" class="guide-hint">Drag on the Paper Doll (arm = Striker, loop body = Enforcer, shape off-body = Forger, intricate outer sigil = Ruler), then hold Pressure + Breath to weave.</p>
                             </div>
-                            <p id="cyc-guide-hint" class="guide-hint"></p>
+
+                            <div class="tech-controls-row">
+                                <input id="tech-name-input" type="text" maxlength="48" placeholder="Technique name (auto if blank)..." />
+                                <button type="button" id="btn-clear-tech-path" class="btn-secondary btn-compact">Clear Path</button>
+                            </div>
+
+                            <div class="guide-picker">
+                                <label class="field-label" for="tech-blueprint-select">Personalized Starter Patterns (Your Path Signature)</label>
+                                <div class="hud-cycling-row">
+                                    <select id="tech-blueprint-select" class="compact-select hud-cycling-select"></select>
+                                    <button type="button" id="btn-load-blueprint" class="btn-secondary btn-compact" title="Copy this starter pattern onto the Paper Doll to weave immediately">Trace</button>
+                                </div>
+                                <p id="tech-blueprint-desc" class="guide-hint"></p>
+                            </div>
+
+                            <div class="tech-bound-section">
+                                <span id="tech-bound-heading" class="field-label">Primary Core Techniques (Cast in World with 1–8)</span>
+                                <div id="tech-bound-list" class="tech-bound-list">
+                                    <span class="guide-hint">No techniques bound to this core yet—draw a path and weave to 100%!</span>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>

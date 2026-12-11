@@ -17,7 +17,9 @@ public sealed record WorldEntitySnapshot(
     int ChunkX,
     int ChunkY,
     string ActiveAction,
-    bool IsBurned);
+    bool IsBurned,
+    string? ActiveEnforcerTarget = null,
+    string? ActiveEnforcerAspect = null);
 
 /// <summary>
 /// Ephemeral authoritative Striker technique visual effect broadcast to nearby players in the 3x3 chunk neighborhood.
@@ -33,6 +35,96 @@ public sealed record StrikerEffectSnapshot(
     float DirY,
     float Range,
     float Progress);
+
+/// <summary>
+/// Persistent Forged Madra construct (Blade, Shield, or Orb) sculpted in the world by a Forger technique.
+/// </summary>
+public sealed record ForgedConstructSnapshot(
+    Guid ConstructId,
+    Guid OwnerCharacterId,
+    string Name,
+    string Aspect,
+    string Shape,
+    float X,
+    float Y,
+    float DirX,
+    float DirY,
+    float Radius,
+    float RemainingRatio);
+
+/// <summary>
+/// Expanding Ruler technique domain commanding ambient Vital Aura across an area.
+/// </summary>
+public sealed record RulerZoneSnapshot(
+    Guid ZoneEffectId,
+    Guid OwnerCharacterId,
+    string Name,
+    string Aspect,
+    float CenterX,
+    float CenterY,
+    float Radius,
+    float Progress);
+
+/// <summary>
+/// Live server-authoritative state of the Paper Doll technique drawing &amp; weaving system.
+/// </summary>
+public sealed record TechniqueWeaveSnapshot(
+    bool IsTechniqueMode,
+    bool HasValidPath,
+    string ClassifiedType,
+    string EnforcerTarget,
+    string ForgerShape,
+    string SuggestedName,
+    string EffectSummary,
+    float ResonanceFit,
+    float WeaveProgress,
+    float PressureLevel,
+    float TargetPressureMin,
+    float TargetPressureMax,
+    bool IsPressureInZone,
+    float BreathPhase,
+    float BreathBpm,
+    float BreathSyncScore,
+    string LastBreathRating,
+    int FlowDirection,
+    bool RequiresAmbientAura,
+    bool CompatibleAuraAvailable,
+    bool IsBlockedByAura,
+    float EstimatedMadraCost,
+    float EstimatedStrainCost,
+    string StatusMessage);
+
+/// <summary>
+/// Summary of a bound Sacred Arts technique saved on the character (for Character Window &amp; quick-cast hotbar).
+/// </summary>
+public sealed record PlayerTechniqueSummarySnapshot(
+    Guid Id,
+    Guid CoreId,
+    int SlotIndex,
+    string Name,
+    string TechniqueType,
+    string Aspect,
+    string EnforcerTarget,
+    string ForgerShape,
+    string PathPointsJson,
+    float ResonanceScore,
+    float BindingMastery,
+    float MadraCost,
+    float StrainCost,
+    float PowerMultiplier);
+
+/// <summary>
+/// Active Enforcer technique buff currently reinforcing the player's Legs, Arms, or Full Body.
+/// </summary>
+public sealed record ActiveEnforcerBuffSnapshot(
+    string Name,
+    string Aspect,
+    string Target,
+    float RemainingSeconds,
+    float TotalSeconds,
+    float MoveSpeedBonus,
+    float StrikePowerBonus,
+    float StrainReduction);
 
 /// <summary>
 /// Player's live manual cycling controls from the Character Paper Doll circulatory system.
@@ -124,7 +216,10 @@ public sealed record PlayerCoreSnapshot(
     Guid ActiveCoreId,
     string ActiveCoreName,
     IReadOnlyList<PlayerCoreSummarySnapshot> Cores,
-    CyclingFlowSnapshot? CyclingFlow = null);
+    CyclingFlowSnapshot? CyclingFlow = null,
+    TechniqueWeaveSnapshot? TechniqueWeave = null,
+    IReadOnlyList<PlayerTechniqueSummarySnapshot>? Techniques = null,
+    ActiveEnforcerBuffSnapshot? ActiveEnforcer = null);
 
 /// <summary>
 /// Stage-filtered world snapshot scoped to a specific player's zone and spatial chunk neighborhood.
@@ -139,4 +234,6 @@ public sealed record WorldStateSnapshot(
     IReadOnlyList<WorldEntitySnapshot> Entities,
     PlayerCoreSnapshot? SelfCore = null,
     IReadOnlyList<VitalAuraCell>? AuraCells = null,
-    IReadOnlyList<StrikerEffectSnapshot>? ActiveEffects = null);
+    IReadOnlyList<StrikerEffectSnapshot>? ActiveEffects = null,
+    IReadOnlyList<ForgedConstructSnapshot>? ForgedConstructs = null,
+    IReadOnlyList<RulerZoneSnapshot>? RulerZones = null);
