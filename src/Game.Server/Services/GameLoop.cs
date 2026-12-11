@@ -21,6 +21,7 @@ public sealed class GameLoop : BackgroundService
     private readonly TickEngine _tickEngine;
     private readonly IPlayerRepository _playerRepository;
     private readonly IWorldTileRepository _worldTileRepository;
+    private readonly IInventoryRepository _inventoryRepository;
     private readonly IDbContextFactory<GameDbContext> _dbContextFactory;
     private readonly IHubContext<GameHub> _hubContext;
     private readonly ILogger<GameLoop> _logger;
@@ -31,6 +32,7 @@ public sealed class GameLoop : BackgroundService
         TickEngine tickEngine,
         IPlayerRepository playerRepository,
         IWorldTileRepository worldTileRepository,
+        IInventoryRepository inventoryRepository,
         IDbContextFactory<GameDbContext> dbContextFactory,
         IHubContext<GameHub> hubContext,
         ILogger<GameLoop> logger)
@@ -38,6 +40,7 @@ public sealed class GameLoop : BackgroundService
         _tickEngine = tickEngine;
         _playerRepository = playerRepository;
         _worldTileRepository = worldTileRepository;
+        _inventoryRepository = inventoryRepository;
         _dbContextFactory = dbContextFactory;
         _hubContext = hubContext;
         _logger = logger;
@@ -108,6 +111,13 @@ public sealed class GameLoop : BackgroundService
                 if (crateredVertices.Count > 0)
                 {
                     await _worldTileRepository.UpsertTerrainVerticesAsync(crateredVertices, stoppingToken).ConfigureAwait(false);
+                }
+
+                // Persist moved carts/pack animals or updated inventory containers to SQL.
+                var dirtyContainers = _tickEngine.DrainDirtyContainers();
+                if (dirtyContainers.Count > 0)
+                {
+                    await _inventoryRepository.SaveContainersAsync(dirtyContainers, stoppingToken).ConfigureAwait(false);
                 }
 
                 _lastKnownDatabaseConnected = await CheckDatabaseConnectivityAsync(stoppingToken)

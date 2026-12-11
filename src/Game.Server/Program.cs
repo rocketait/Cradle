@@ -142,13 +142,34 @@ await using (var scope = app.Services.CreateAsyncScope())
     var allAuraSources = await auraSourceRepository.GetAllAsync();
     tickEngine.LoadAuraSources(allAuraSources);
 
+    // Hydrate SQL item catalog (dbo.ItemDefinitions) and persistent world storage containers (Chest, Cart, PackAnimal).
+    var inventoryRepository = scope.ServiceProvider.GetRequiredService<IInventoryRepository>();
+    await inventoryRepository.SeedItemDefinitionsIfEmptyAsync(InventoryRules.BuildStarterItemDefinitions());
+    var allItemDefs = await inventoryRepository.GetAllItemDefinitionsAsync();
+    tickEngine.LoadItemCatalog(allItemDefs);
+
+    var seededContainersFlag = await configRepository.GetValueAsync("StarterWorldContainersSeeded");
+    var seededContainers = false;
+    if (!string.Equals(seededContainersFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        seededContainers = await inventoryRepository.SeedWorldContainersIfEmptyAsync(
+            gameSettings.StartingZoneId,
+            InventoryRules.BuildStarterWorldContainers(gameSettings.StartingZoneId));
+        await configRepository.SetValueAsync("StarterWorldContainersSeeded", "true");
+    }
+    var allWorldContainers = await inventoryRepository.GetWorldContainersAsync();
+    tickEngine.LoadWorldContainers(allWorldContainers);
+
     app.Logger.LogInformation(
-        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, and {AuraSourceCount} SQL aura sources into TickEngine (seeded tiles: {SeededTiles}, seeded auras: {SeededAuras}).",
+        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded auras: {SeededAuras}, seeded containers: {SeededContainers}).",
         allWorldTiles.Count,
         allTerrainVertices.Count,
         allAuraSources.Count,
+        allItemDefs.Count,
+        allWorldContainers.Count,
         seededTiles,
-        seededAuras);
+        seededAuras,
+        seededContainers);
 }
 
 // Graceful shutdown hook to checkpoint active positions and flush dirty character state before host exit.
@@ -782,6 +803,116 @@ adminGroup.MapGet("/aura/sources", async (
 {
     var list = await auraSources.GetAllAsync(ct);
     return Results.Ok(list);
+});
+
+adminGroup.MapGet("/items", async (
+    IInventoryRepository inventory,
+    CancellationToken ct) =>
+{
+    var items = await inventory.GetAllItemDefinitionsAsync(ct);
+    return Results.Ok(items);
+});
+
+adminGroup.MapGet("/world-containers", async (
+    IInventoryRepository inventory,
+    CancellationToken ct) =>
+{
+    var containers = await inventory.GetWorldContainersAsync(ct: ct);
+    return Results.Ok(containers);
+});
+
+adminGroup.MapPost("/world-containers", async (
+    SpawnWorldContainerRequest request,
+    IInventoryRepository inventory,
+    TickEngine tickEngine,
+    GameSettings settings,
+    CancellationToken ct) =>
+{
+    if (!ContainerTypes.IsWorldContainer(request.ContainerType) ||
+        ContainerTypes.IsGroundItem(request.ContainerType))
+    {
+        return Results.BadRequest(new { error = "ContainerType must be WorldChest, Cart, or PackAnimal." });
+    }
+
+    var (defaultName, maxSlots, maxWeight, maxBulk, stealable, isPrivate) =
+        ContainerTypes.GetDefaults(request.ContainerType);
+    var zoneId = string.IsNullOrWhiteSpace(request.ZoneId) ? settings.StartingZoneId : request.ZoneId.Trim();
+    var resolvedZ = MathF.Abs(request.Z) < 0.001f
+        ? tickEngine.SampleTerrainHeight(zoneId, request.X, request.Y)
+        : request.Z;
+
+    var container = new InventoryContainer
+    {
+        Id = Guid.NewGuid(),
+        OwnerCharacterId = null,
+        ContainerType = request.ContainerType,
+        Name = string.IsNullOrWhiteSpace(request.Name) ? defaultName : request.Name.Trim(),
+        MaxSlots = maxSlots,
+        MaxWeight = maxWeight,
+        MaxItemBulk = maxBulk,
+        IsStealable = stealable,
+        IsPrivate = isPrivate,
+        IsEquipped = false,
+        IsFollowing = false,
+        ZoneId = zoneId,
+        X = request.X,
+        Y = request.Y,
+        Z = resolvedZ,
+        UpdatedAt = DateTime.UtcNow
+    };
+
+    var saved = await inventory.UpsertContainerAsync(container, ct);
+    tickEngine.UpsertWorldContainer(saved);
+    return Results.Ok(saved);
+});
+
+adminGroup.MapDelete("/world-containers/{containerId:guid}", async (
+    Guid containerId,
+    IInventoryRepository inventory,
+    TickEngine tickEngine,
+    CancellationToken ct) =>
+{
+    var deletedSql = await inventory.DeleteContainerAsync(containerId, ct);
+    var removedLive = tickEngine.RemoveWorldContainer(containerId);
+    if (!deletedSql && !removedLive)
+    {
+        return Results.NotFound(new { error = "World container not found." });
+    }
+
+    return Results.Ok(new { deleted = true, containerId });
+});
+
+adminGroup.MapPost("/characters/{characterId:guid}/grant-item", async (
+    Guid characterId,
+    GrantItemRequest request,
+    IPlayerRepository players,
+    IInventoryRepository inventory,
+    TickEngine tickEngine,
+    CancellationToken ct) =>
+{
+    var character = await players.GetByIdAsync(characterId, ct);
+    if (character is null)
+    {
+        return Results.NotFound(new { error = "Character not found." });
+    }
+
+    var personal = await inventory.EnsurePersonalContainersAsync(characterId, includeStarterItems: true, ct);
+    tickEngine.LoadPersonalContainers(characterId, personal);
+
+    if (!tickEngine.TryGrantItemToCharacter(
+            characterId,
+            request.ItemDefinitionId,
+            request.Quantity,
+            request.ContainerId,
+            out var message,
+            out var modified) ||
+        modified is null)
+    {
+        return Results.BadRequest(new { error = message });
+    }
+
+    await inventory.UpsertContainerAsync(modified, ct);
+    return Results.Ok(new { message, container = modified });
 });
 
 adminGroup.MapDelete("/aura/sources/{sourceId:guid}", async (

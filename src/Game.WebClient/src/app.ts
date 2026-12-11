@@ -9,9 +9,11 @@ import {
 import {
     AccountDto,
     BreakthroughResult,
+    CharacterInventorySnapshot,
     CoreOperationResult,
     CyclingFlowSnapshot,
     EnterWorldResult,
+    InventoryActionResult,
     PathPoint,
     PlayerCharacterDto,
     ServerStatusSnapshot,
@@ -20,6 +22,7 @@ import {
     WorldStateSnapshot
 } from "./models.js";
 import { CharacterPaperDollWindow } from "./characterWindow.js";
+import { InventoryWindow } from "./inventoryWindow.js";
 import { WorldCanvasRenderer } from "./worldCanvas.js";
 
 type ClientScreen = "login" | "character-select" | "character-create" | "world";
@@ -812,8 +815,152 @@ const characterWindow = new CharacterPaperDollWindow(
     clearTechniquePath,
     fetchTechniqueBlueprints,
     deleteTechnique,
-    (isOpen) => worldCanvas.setInputPaused(isOpen)
+    (isOpen) => worldCanvas.setInputPaused(isOpen || inventoryWindow.opened)
 );
+
+async function fetchInventory(): Promise<CharacterInventorySnapshot | null> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return null;
+    }
+    try {
+        return await hubConnection.invoke<CharacterInventorySnapshot | null>("GetInventory");
+    } catch {
+        return null;
+    }
+}
+
+async function transferInventoryItem(
+    sourceContainerId: string,
+    itemId: string,
+    destContainerId: string,
+    quantity: number
+): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        return await hubConnection.invoke<InventoryActionResult>(
+            "TransferInventoryItem",
+            sourceContainerId,
+            itemId,
+            destContainerId,
+            quantity
+        );
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
+async function useInventoryItem(containerId: string, itemId: string): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        return await hubConnection.invoke<InventoryActionResult>("UseInventoryItem", containerId, itemId);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
+async function dropInventoryItem(
+    sourceContainerId: string,
+    itemId: string,
+    quantity: number
+): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        return await hubConnection.invoke<InventoryActionResult>(
+            "DropInventoryItem",
+            sourceContainerId,
+            itemId,
+            quantity
+        );
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
+async function pickupWorldItem(
+    groundContainerId: string,
+    preferredDestContainerId?: string | null
+): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        return await hubConnection.invoke<InventoryActionResult>(
+            "PickupWorldItem",
+            groundContainerId,
+            preferredDestContainerId ?? null
+        );
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
+async function toggleContainerEquip(containerId: string): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        return await hubConnection.invoke<InventoryActionResult>("ToggleContainerEquip", containerId);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
+async function toggleContainerFollow(containerId: string): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        return await hubConnection.invoke<InventoryActionResult>("ToggleContainerFollow", containerId);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
+const openInventoryButton = byId<HTMLButtonElement>("btn-open-inventory");
+
+const inventoryWindow = new InventoryWindow(
+    {
+        modal: byId<HTMLElement>("inventory-modal"),
+        closeButton: byId<HTMLButtonElement>("btn-close-inventory"),
+        refreshButton: byId<HTMLButtonElement>("btn-refresh-inventory"),
+        encumbranceBanner: byId<HTMLElement>("inv-encumbrance-banner"),
+        containerTabs: byId<HTMLElement>("inv-container-tabs"),
+        containerMetaCard: byId<HTMLElement>("inv-container-meta"),
+        itemList: byId<HTMLElement>("inv-item-list"),
+        feedback: byId<HTMLParagraphElement>("inv-feedback")
+    },
+    {
+        fetchInventory,
+        transferItem: transferInventoryItem,
+        useItem: useInventoryItem,
+        dropItem: dropInventoryItem,
+        pickupGroundItem: pickupWorldItem,
+        toggleEquip: toggleContainerEquip,
+        toggleFollow: toggleContainerFollow,
+        onOpenChanged: (isOpen) => worldCanvas.setInputPaused(isOpen || characterWindow.opened)
+    }
+);
+
+worldCanvas.setOpenInventoryHandler((containerId) => {
+    if (characterWindow.opened) {
+        characterWindow.close();
+    }
+    void inventoryWindow.open(containerId);
+});
+
+worldCanvas.setPickupWorldItemHandler(async (containerId) => {
+    const res = await pickupWorldItem(containerId, null);
+    worldCanvas.showToast(res.message, !res.success);
+    if (inventoryWindow.opened) {
+        await inventoryWindow.refresh();
+    }
+});
 
 function escapeHtml(text: string): string {
     return text
@@ -1107,6 +1254,7 @@ async function handleLeaveWorld(): Promise<void> {
     }
 
     state.activeCharacter = null;
+    inventoryWindow.close();
     netStats.lastWorldStateAt = 0;
     netStats.lastWorldTick = null;
     netStats.tickGaps = [];
@@ -1256,7 +1404,17 @@ worldLeaveButton.addEventListener("click", () => {
 });
 
 openCharacterButton.addEventListener("click", () => {
+    if (inventoryWindow.opened) {
+        inventoryWindow.close();
+    }
     characterWindow.toggle();
+});
+
+openInventoryButton.addEventListener("click", () => {
+    if (characterWindow.opened) {
+        characterWindow.close();
+    }
+    inventoryWindow.toggle();
 });
 
 retryConnectionButton.addEventListener("click", () => {
@@ -1264,16 +1422,31 @@ retryConnectionButton.addEventListener("click", () => {
 });
 
 window.addEventListener("keydown", (event) => {
-    if (state.screen !== "world" || characterWindow.opened) {
+    if (state.screen !== "world") {
+        return;
+    }
+    if (event.key === "Escape" && inventoryWindow.opened) {
+        event.preventDefault();
+        inventoryWindow.close();
+        return;
+    }
+    if (characterWindow.opened) {
         return;
     }
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
         return;
     }
-    if (event.key.toLowerCase() === "c" && !event.repeat) {
+    const key = event.key.toLowerCase();
+    if (key === "c" && !event.repeat) {
         event.preventDefault();
+        if (inventoryWindow.opened) {
+            inventoryWindow.close();
+        }
         characterWindow.open();
+    } else if (key === "i" && !event.repeat) {
+        event.preventDefault();
+        inventoryWindow.toggle();
     }
 });
 

@@ -1,0 +1,273 @@
+using Game.Core.Models;
+using Game.Core.Simulation;
+using Xunit;
+
+namespace Game.Tests;
+
+public sealed class InventoryTests
+{
+    [Fact]
+    public void Containers_EnforceBulkRoles_HandsEncumbrance_Availability_AndSoulspacePrivacy()
+    {
+        var map = new WorldMap();
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        engine.LoadWorldContainers(InventoryRules.BuildStarterWorldContainers("StartingValley_Center"));
+
+        // 1. Foundation character: Soulspace is LOCKED until Copper stage!
+        var foundation = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Unsouled",
+            Stage = "Foundation",
+            ZoneId = "StartingValley_Center",
+            X = 2.5f,
+            Y = 2.5f, // Standing right next to Valley Supply Chest at (2.5, 2.5)
+            Z = 0f
+        };
+        engine.LoadPersonalContainers(foundation.Id, InventoryRules.BuildDefaultPersonalContainers(foundation.Id));
+        engine.EnterWorld("conn-found", foundation);
+
+        var invFound = engine.GetCharacterInventory("conn-found")!;
+        var soulFound = Assert.Single(invFound.Containers, c => c.ContainerType == ContainerTypes.Soulspace);
+        Assert.False(soulFound.IsAvailable);
+        Assert.Contains("Copper", soulFound.UnavailableReason ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.True(soulFound.IsPrivate);
+        Assert.False(soulFound.IsStealable);
+
+        // 2. Bulk specialization:
+        //    - Valley Supply Chest has a Huge Blackflame Brazier (Bulk 25, 45 kg) & Large Hewn Quarry Stone (Bulk 18, 28 kg)
+        //    - Pockets (max bulk 2) & Backpack (max bulk 10) REJECT them; Hands (max bulk 30) ACCEPTS them!
+        var chest = Assert.Single(invFound.Containers, c => c.ContainerType == ContainerTypes.WorldChest);
+        var hands = Assert.Single(invFound.Containers, c => c.ContainerType == ContainerTypes.Hands);
+        var pockets = Assert.Single(invFound.Containers, c => c.ContainerType == ContainerTypes.Pockets);
+        var backpack = Assert.Single(invFound.Containers, c => c.ContainerType == ContainerTypes.Backpack);
+        Assert.True(chest.IsAvailable);
+
+        var brazier = Assert.Single(chest.Items, i => i.ItemDefinitionId == "blackflame-brazier");
+
+        // Reject into Pockets
+        Assert.False(engine.TryTransferItem("conn-found", chest.ContainerId, brazier.ItemId, pockets.ContainerId, 1, out var pocketReject, out _));
+        Assert.Contains("too large", pocketReject.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Reject into Backpack
+        Assert.False(engine.TryTransferItem("conn-found", chest.ContainerId, brazier.ItemId, backpack.ContainerId, 1, out var packReject, out _));
+        Assert.Contains("too large", packReject.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Accept into Hands -> triggers heavy-carry encumbrance (< 1.0x move speed)
+        Assert.True(engine.TryTransferItem("conn-found", chest.ContainerId, brazier.ItemId, hands.ContainerId, 1, out var handOk, out _));
+        Assert.True(handOk.Success);
+        Assert.True(handOk.Inventory!.HandsEncumbranceMultiplier < 0.90f,
+            $"Expected 45kg brazier in Hands to slow movement (got {handOk.Inventory.HandsEncumbranceMultiplier}).");
+
+        // 3. Backpack Set Down -> temporarily unavailable until re-equipped!
+        Assert.True(engine.TryToggleContainerEquip("conn-found", backpack.ContainerId, out var setDownRes, out _));
+        var bpDown = Assert.Single(setDownRes.Inventory!.Containers, c => c.ContainerId == backpack.ContainerId);
+        Assert.False(bpDown.IsAvailable);
+
+        var scaleInPockets = Assert.Single(pockets.Items, i => i.ItemDefinitionId == "lowgrade-scale");
+        Assert.False(engine.TryTransferItem("conn-found", pockets.ContainerId, scaleInPockets.ItemId, backpack.ContainerId, 1, out _, out _));
+
+        // Re-equip Backpack -> available again!
+        Assert.True(engine.TryToggleContainerEquip("conn-found", backpack.ContainerId, out var equipRes, out _));
+        Assert.True(Assert.Single(equipRes.Inventory!.Containers, c => c.ContainerId == backpack.ContainerId).IsAvailable);
+
+        // 4. Copper character: Soulspace unlocks, accepts Medium sword, and is 100% HIDDEN from other players' inspect!
+        var copper = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "CopperArtist",
+            Stage = "Copper",
+            CoreDensity = 110f,
+            ZoneId = "StartingValley_Center",
+            X = 2.5f,
+            Y = 2.5f,
+            Z = 0f
+        };
+        engine.LoadPersonalContainers(copper.Id, InventoryRules.BuildDefaultPersonalContainers(copper.Id));
+        engine.EnterWorld("conn-copper", copper);
+
+        var invCopper = engine.GetCharacterInventory("conn-copper")!;
+        var copperSoul = Assert.Single(invCopper.Containers, c => c.ContainerType == ContainerTypes.Soulspace);
+        var copperBp = Assert.Single(invCopper.Containers, c => c.ContainerType == ContainerTypes.Backpack);
+        Assert.True(copperSoul.IsAvailable);
+
+        var sword = Assert.Single(copperBp.Items, i => i.ItemDefinitionId == "forged-iron-sword");
+        Assert.True(engine.TryTransferItem("conn-copper", copperBp.ContainerId, sword.ItemId, copperSoul.ContainerId, 1, out var soulRes, out _));
+        Assert.Single(Assert.Single(soulRes.Inventory!.Containers, c => c.ContainerId == copperSoul.ContainerId).Items);
+
+        // Another player inspecting CopperArtist NEVER sees Soulspace!
+        var publicView = engine.InspectPublicContainersForCharacter(copper.Id, foundation.Id);
+        Assert.DoesNotContain(publicView, c => c.ContainerType == ContainerTypes.Soulspace);
+        Assert.Contains(publicView, c => c.ContainerType == ContainerTypes.Hands);
+
+        // Owner inspecting self DOES see Soulspace!
+        var selfView = engine.InspectPublicContainersForCharacter(copper.Id, copper.Id);
+        Assert.Contains(selfView, c => c.ContainerType == ContainerTypes.Soulspace);
+
+        // Another player trying to steal from Copper's Soulspace is strictly rejected!
+        var swordInSoul = Assert.Single(Assert.Single(soulRes.Inventory.Containers, c => c.ContainerId == copperSoul.ContainerId).Items);
+        Assert.False(engine.TryTransferItem("conn-found", copperSoul.ContainerId, swordInSoul.ItemId, hands.ContainerId, 1, out _, out _));
+    }
+
+    [Fact]
+    public void ConsumableUse_RestoresHealthAndMadra_AndPackAnimalFollowsOwner()
+    {
+        var map = new WorldMap();
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        engine.LoadWorldContainers(InventoryRules.BuildStarterWorldContainers("StartingValley_Center"));
+
+        var player = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Traveler",
+            Stage = "Copper",
+            CoreDensity = 100f,
+            Health = 60f,
+            MaxHealth = 140f,
+            MadraCurrent = 30f,
+            MadraMax = 100f,
+            ZoneId = "StartingValley_Center",
+            X = -2.0f,
+            Y = -3.0f, // Standing right next to Valley Pack Mule at (-2.0, -3.0)
+            Z = 0f
+        };
+        engine.LoadPersonalContainers(player.Id, InventoryRules.BuildDefaultPersonalContainers(player.Id));
+        engine.EnterWorld("conn-trav", player);
+
+        // 1. Use Orus Fruit from Pockets -> restores Health (+25) and Madra (+20)!
+        var inv = engine.GetCharacterInventory("conn-trav")!;
+        var pockets = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.Pockets);
+        var fruit = Assert.Single(pockets.Items, i => i.ItemDefinitionId == "orus-fruit");
+        var initialQty = fruit.Quantity;
+
+        Assert.True(engine.TryUseItem("conn-trav", pockets.ContainerId, fruit.ItemId, out var useRes, out _));
+        Assert.True(useRes.Success);
+        engine.TryGetCharacterState("conn-trav", out var afterUse);
+        Assert.True(afterUse!.Health >= 84.9f);
+        Assert.True(afterUse.MadraCurrent >= 49.9f);
+        var updatedFruit = Assert.Single(Assert.Single(useRes.Inventory!.Containers, c => c.ContainerId == pockets.ContainerId).Items, i => i.ItemDefinitionId == "orus-fruit");
+        Assert.Equal(initialQty - 1, updatedFruit.Quantity);
+
+        // 2. Hitch nearby Pack Mule and walk east -> Pack Mule follows owner smoothly!
+        var mule = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.PackAnimal);
+        Assert.True(mule.IsAvailable);
+        Assert.True(engine.TryToggleContainerFollow("conn-trav", mule.ContainerId, out var hitchRes, out _));
+        Assert.True(Assert.Single(hitchRes.Inventory!.Containers, c => c.ContainerId == mule.ContainerId).IsFollowing);
+
+        engine.SetPlayerInput("conn-trav", new MovementInput(1f, 0f));
+        for (var i = 0; i < 40; i++) engine.StepOnce(); // Walk 2 seconds east (~9 units)
+        engine.SetPlayerInput("conn-trav", MovementInput.Zero);
+        for (var i = 0; i < 40; i++) engine.StepOnce(); // Give mule 2 seconds to trot right up
+
+        var snap = engine.BuildWorldSnapshotForConnection("conn-trav")!;
+        var muleSnap = Assert.Single(snap.WorldContainers!, c => c.ContainerId == mule.ContainerId);
+        Assert.True(muleSnap.X > 1.0f, $"Expected hitched Pack Mule to follow owner east from X=-2.0 (got X={muleSnap.X:F2}).");
+        Assert.NotEmpty(engine.DrainDirtyContainers());
+    }
+
+    [Fact]
+    public void DropAndPlace_CreatesGroundItem_RadiatesAura_AndPickupRestoresIt()
+    {
+        var map = new WorldMap();
+        var auraField = new Game.Core.Spatial.VitalAuraField();
+        var engine = new TickEngine(tickRatePerSecond: 20, auraField: auraField, worldMap: map);
+        engine.LoadWorldContainers(InventoryRules.BuildStarterWorldContainers("StartingValley_Center"));
+
+        var player = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Placer",
+            Stage = "Copper",
+            CoreDensity = 100f,
+            ZoneId = "StartingValley_Center",
+            X = 2.5f,
+            Y = 2.5f,
+            Z = 0f
+        };
+        engine.LoadPersonalContainers(player.Id, InventoryRules.BuildDefaultPersonalContainers(player.Id));
+        engine.EnterWorld("conn-place", player);
+
+        // Grab the Ancient Sword Rack from the nearby chest into Hands.
+        var inv = engine.GetCharacterInventory("conn-place")!;
+        var chest = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.WorldChest);
+        var hands = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.Hands);
+        var rack = Assert.Single(chest.Items, i => i.ItemDefinitionId == "ancient-sword-rack");
+        Assert.True(engine.TryTransferItem("conn-place", chest.ContainerId, rack.ItemId, hands.ContainerId, 1, out var grabRes, out _));
+        var rackInHands = Assert.Single(Assert.Single(grabRes.Inventory!.Containers, c => c.ContainerId == hands.ContainerId).Items);
+
+        // Place it in the world -> GroundItem appears in snapshot and radiates Sword aura.
+        Assert.True(engine.TryDropItem("conn-place", hands.ContainerId, rackInHands.ItemId, 1, out var dropRes, out var srcAfter, out var ground));
+        Assert.True(dropRes.Success);
+        Assert.NotNull(ground);
+        Assert.Empty(srcAfter!.Items);
+
+        var snap = engine.BuildWorldSnapshotForConnection("conn-place")!;
+        var groundSnap = Assert.Single(snap.WorldContainers!, c => c.ContainerType == ContainerTypes.GroundItem);
+        Assert.Equal("ancient-sword-rack", groundSnap.ItemDefinitionId);
+
+        var aura = engine.SampleAuraAt("StartingValley_Center", ground!.X, ground.Y, 0f);
+        Assert.Equal(AuraAspects.Sword, aura.Aspect);
+        Assert.True(aura.Amount > 0f);
+
+        // Pick it back up -> lands in Hands, ground prop and its aura disappear.
+        Assert.True(engine.TryPickupGroundItem("conn-place", ground.Id, null, out var pickRes, out var dest, out var deleted));
+        Assert.True(pickRes.Success);
+        Assert.True(deleted);
+        Assert.Equal(ContainerTypes.Hands, dest!.ContainerType);
+
+        var snapAfter = engine.BuildWorldSnapshotForConnection("conn-place")!;
+        Assert.DoesNotContain(snapAfter.WorldContainers ?? [], c => c.ContainerType == ContainerTypes.GroundItem);
+        var auraAfter = engine.SampleAuraAt("StartingValley_Center", ground.X, ground.Y, 0f);
+        Assert.Equal(0f, auraAfter.Amount);
+    }
+
+    [Fact]
+    public void TransferFromGroundItem_IsRejected_AndPartialStackDropWorks()
+    {
+        var map = new WorldMap();
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+
+        var player = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Dropper",
+            Stage = "Copper",
+            CoreDensity = 100f,
+            ZoneId = "StartingValley_Center",
+            X = 0f,
+            Y = 0f,
+            Z = 0f
+        };
+        engine.LoadPersonalContainers(player.Id, InventoryRules.BuildDefaultPersonalContainers(player.Id));
+        engine.EnterWorld("conn-drop", player);
+
+        var inv = engine.GetCharacterInventory("conn-drop")!;
+        var pockets = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.Pockets);
+        var fruit = Assert.Single(pockets.Items, i => i.ItemDefinitionId == "orus-fruit");
+        Assert.True(fruit.Quantity >= 2);
+
+        // Drop 1 of the stack -> leaves remainder in Pockets and creates a GroundItem with quantity 1.
+        Assert.True(engine.TryDropItem("conn-drop", pockets.ContainerId, fruit.ItemId, 1, out var dropRes, out var srcAfter, out var ground));
+        Assert.True(dropRes.Success);
+        Assert.NotNull(ground);
+        Assert.Equal(fruit.Quantity - 1, Assert.Single(srcAfter!.Items, i => i.ItemDefinitionId == "orus-fruit").Quantity);
+
+        var groundItem = Assert.Single(ground!.Items);
+        Assert.Equal(1, groundItem.Quantity);
+
+        // TryTransferItem must reject GroundItem as source so callers use TryPickupGroundItem.
+        Assert.False(engine.TryTransferItem("conn-drop", ground.Id, groundItem.Id, pockets.ContainerId, 1, out var badMove, out _));
+        Assert.False(badMove.Success);
+
+        // Picking up via TryPickupGroundItem restores the stack in Pockets and deletes the GroundItem.
+        Assert.True(engine.TryPickupGroundItem("conn-drop", ground.Id, pockets.ContainerId, out var pickRes, out var destAfter, out var deleted));
+        Assert.True(pickRes.Success);
+        Assert.True(deleted);
+        Assert.Equal(fruit.Quantity, Assert.Single(destAfter!.Items, i => i.ItemDefinitionId == "orus-fruit").Quantity);
+    }
+}

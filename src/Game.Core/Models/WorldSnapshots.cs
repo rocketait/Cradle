@@ -280,4 +280,5 @@ public sealed record WorldStateSnapshot(
     IReadOnlyList<RulerZoneSnapshot>? RulerZones = null,
     IReadOnlyList<WorldTileSnapshot>? WorldTiles = null,
     IReadOnlyList<TerrainVertexSnapshot>? TerrainVertices = null,
-    IReadOnlyList<DamageEventSnapshot>? DamageEvents = null);
+    IReadOnlyList<DamageEventSnapshot>? DamageEvents = null,
+    IReadOnlyList<WorldContainerSnapshot>? WorldContainers = null);

@@ -416,6 +416,109 @@ export interface DamageEventSnapshot {
     progress: number;
 }
 
+export interface WorldContainerSnapshot {
+    containerId: string;
+    containerType: string;
+    name: string;
+    ownerCharacterId?: string | null;
+    x: number;
+    y: number;
+    z: number;
+    itemCount: number;
+    maxSlots: number;
+    isFollowing: boolean;
+    itemDefinitionId?: string | null;
+    iconGlyph?: string | null;
+    colorHex?: string | null;
+    quantity?: number;
+    emittedAuraAspect?: string | null;
+}
+
+export interface InventoryItemView {
+    itemId: string;
+    itemDefinitionId: string;
+    name: string;
+    description: string;
+    category: string;
+    sizeCategory: string;
+    bulk: number;
+    unitWeight: number;
+    totalWeight: number;
+    quantity: number;
+    maxStack: number;
+    slotIndex: number;
+    healHealth: number;
+    restoreMadra: number;
+    emittedAuraAspect?: string | null;
+    iconGlyph: string;
+    colorHex: string;
+}
+
+export interface InventoryContainerView {
+    containerId: string;
+    containerType: string;
+    name: string;
+    isWorldContainer: boolean;
+    isAvailable: boolean;
+    unavailableReason?: string | null;
+    isPrivate: boolean;
+    isStealable: boolean;
+    isEquipped: boolean;
+    isFollowing: boolean;
+    usedSlots: number;
+    maxSlots: number;
+    currentWeight: number;
+    maxWeight: number;
+    maxItemBulk: number;
+    distance?: number | null;
+    items: InventoryItemView[];
+}
+
+export interface CharacterInventorySnapshot {
+    characterId: string;
+    handsEncumbranceMultiplier: number;
+    containers: InventoryContainerView[];
+}
+
+export interface InventoryActionResult {
+    success: boolean;
+    message: string;
+    inventory: CharacterInventorySnapshot | null;
+}
+
+export interface ItemDefinitionDto {
+    id: string;
+    name: string;
+    description: string;
+    category: string;
+    sizeCategory: string;
+    bulk: number;
+    weight: number;
+    maxStack: number;
+    healHealth: number;
+    restoreMadra: number;
+    emittedAuraAspect?: string | null;
+    emittedAuraStrength: number;
+    iconGlyph: string;
+    colorHex: string;
+}
+
+export interface WorldContainerAdminDto {
+    id: string;
+    ownerCharacterId?: string | null;
+    containerType: string;
+    name: string;
+    maxSlots: number;
+    maxWeight: number;
+    maxItemBulk: number;
+    isFollowing: boolean;
+    zoneId?: string | null;
+    x: number;
+    y: number;
+    z: number;
+    items: Array<{ id: string; itemDefinitionId: string; quantity: number; slotIndex: number }>;
+}
+
 export interface TerrainVertexSnapshot {
     vertexX: number;
     vertexY: number;
@@ -457,6 +560,7 @@ export interface WorldStateSnapshot {
     worldTiles?: WorldTileSnapshot[] | null;
     terrainVertices?: TerrainVertexSnapshot[] | null;
     damageEvents?: DamageEventSnapshot[] | null;
+    worldContainers?: WorldContainerSnapshot[] | null;
 }
 
 export interface WorldEntityView {

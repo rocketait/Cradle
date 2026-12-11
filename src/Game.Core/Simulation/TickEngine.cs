@@ -8,7 +8,7 @@ namespace Game.Core.Simulation;
 /// Instance-scoped authoritative simulation loop, spatial chunk index, Sacred Arts core cycling engine,
 /// Striker effect runner, and active session tracker. Uses <see cref="PeriodicTimer"/> with zero static state.
 /// </summary>
-public sealed class TickEngine
+public sealed partial class TickEngine
 {
     public const int MinTickRatePerSecond = 1;
     public const int MaxTickRatePerSecond = 60;
@@ -97,6 +97,8 @@ public sealed class TickEngine
             _worldMap = new WorldMap();
             _worldMap.LoadTiles(WorldMap.BuildStarterValleyTiles());
         }
+
+        InitializeDefaultInventoryCatalog();
     }
 
     /// <summary>
@@ -332,6 +334,7 @@ public sealed class TickEngine
             }
 
             StepActiveEffects(dt);
+            StepFollowingContainersLocked(dt);
             _auraField.StepRegeneration(dt * _tuning.AuraRegenMultiplier);
         }
 
@@ -1858,7 +1861,7 @@ public sealed class TickEngine
         {
             speedMultiplier *= 1f + enforcer.MoveSpeedBonus;
         }
-        var speed = ruleSet.BaseMoveSpeed * speedMultiplier * _tuning.MoveSpeedMultiplier;
+        var speed = ruleSet.BaseMoveSpeed * speedMultiplier * _tuning.MoveSpeedMultiplier * GetHandsEncumbranceMultiplierLocked(player.Character.Id);
 
         var targetX = player.Character.X + player.Input.MoveX * speed * dt;
         var targetY = player.Character.Y + player.Input.MoveY * speed * dt;
@@ -3348,6 +3351,8 @@ public sealed class TickEngine
             }
         }
 
+        var visibleWorldContainers = GetVisibleWorldContainersLocked(viewer, ruleSet.PerceptionChunkRadius);
+
         var raw = new WorldStateSnapshot(
             ServerTick: tick,
             ZoneId: ch.ZoneId,
@@ -3362,7 +3367,8 @@ public sealed class TickEngine
             RulerZones: visibleRulerZones,
             WorldTiles: visibleTiles,
             TerrainVertices: visibleTerrain.Count > 0 ? visibleTerrain : null,
-            DamageEvents: visibleDamageEvents);
+            DamageEvents: visibleDamageEvents,
+            WorldContainers: visibleWorldContainers.Count > 0 ? visibleWorldContainers : null);
 
         return ruleSet.FilterSnapshot(raw);
     }

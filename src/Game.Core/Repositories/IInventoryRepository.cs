@@ -1,0 +1,31 @@
+using Game.Core.Models;
+
+namespace Game.Core.Repositories;
+
+/// <summary>
+/// Storage-agnostic persistence contract for SQL item definitions, personal &amp; world storage containers,
+/// and their stored item stacks.
+/// </summary>
+public interface IInventoryRepository
+{
+    Task<IReadOnlyList<ItemDefinition>> GetAllItemDefinitionsAsync(CancellationToken ct = default);
+
+    Task<bool> SeedItemDefinitionsIfEmptyAsync(IEnumerable<ItemDefinition> definitions, CancellationToken ct = default);
+
+    Task<IReadOnlyList<InventoryContainer>> EnsurePersonalContainersAsync(
+        Guid characterId,
+        bool includeStarterItems = true,
+        CancellationToken ct = default);
+
+    Task<IReadOnlyList<InventoryContainer>> GetPersonalContainersAsync(Guid characterId, CancellationToken ct = default);
+
+    Task<IReadOnlyList<InventoryContainer>> GetWorldContainersAsync(string? zoneId = null, CancellationToken ct = default);
+
+    Task<bool> SeedWorldContainersIfEmptyAsync(string zoneId, IEnumerable<InventoryContainer> containers, CancellationToken ct = default);
+
+    Task<InventoryContainer> UpsertContainerAsync(InventoryContainer container, CancellationToken ct = default);
+
+    Task SaveContainersAsync(IEnumerable<InventoryContainer> containers, CancellationToken ct = default);
+
+    Task<bool> DeleteContainerAsync(Guid containerId, CancellationToken ct = default);
+}

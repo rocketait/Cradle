@@ -29,6 +29,12 @@ public sealed class GameDbContext : DbContext
 
     public DbSet<ServerConfig> ServerConfigs => Set<ServerConfig>();
 
+    public DbSet<ItemDefinition> ItemDefinitions => Set<ItemDefinition>();
+
+    public DbSet<InventoryContainer> InventoryContainers => Set<InventoryContainer>();
+
+    public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -232,6 +238,93 @@ public sealed class GameDbContext : DbContext
             entity.Property(s => s.Value)
                 .IsRequired()
                 .HasMaxLength(1000);
+        });
+
+        modelBuilder.Entity<ItemDefinition>(entity =>
+        {
+            entity.ToTable("ItemDefinitions");
+            entity.HasKey(i => i.Id);
+
+            entity.Property(i => i.Id)
+                .HasMaxLength(64);
+
+            entity.Property(i => i.Name)
+                .IsRequired()
+                .HasMaxLength(80);
+
+            entity.Property(i => i.Description)
+                .IsRequired()
+                .HasMaxLength(256);
+
+            entity.Property(i => i.Category)
+                .IsRequired()
+                .HasMaxLength(32);
+
+            entity.Property(i => i.SizeCategory)
+                .IsRequired()
+                .HasMaxLength(16);
+
+            entity.Property(i => i.EmittedAuraAspect)
+                .HasMaxLength(32);
+
+            entity.Property(i => i.IconGlyph)
+                .IsRequired()
+                .HasMaxLength(16);
+
+            entity.Property(i => i.ColorHex)
+                .IsRequired()
+                .HasMaxLength(16);
+        });
+
+        modelBuilder.Entity<InventoryContainer>(entity =>
+        {
+            entity.ToTable("InventoryContainers");
+            entity.HasKey(c => c.Id);
+
+            entity.Property(c => c.ContainerType)
+                .IsRequired()
+                .HasMaxLength(32);
+
+            entity.Property(c => c.Name)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.Property(c => c.ZoneId)
+                .HasMaxLength(64);
+
+            entity.HasIndex(c => c.OwnerCharacterId);
+            entity.HasIndex(c => new { c.ZoneId, c.ContainerType });
+
+            entity.HasOne<PlayerCharacter>()
+                .WithMany()
+                .HasForeignKey(c => c.OwnerCharacterId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired(false);
+
+            entity.HasMany(c => c.Items)
+                .WithOne()
+                .HasForeignKey(i => i.ContainerId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+        });
+
+        modelBuilder.Entity<InventoryItem>(entity =>
+        {
+            entity.ToTable("InventoryItems");
+            entity.HasKey(i => i.Id);
+
+            entity.Property(i => i.ItemDefinitionId)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.HasIndex(i => new { i.ContainerId, i.SlotIndex });
+            entity.HasIndex(i => i.ItemDefinitionId);
+
+            entity.HasOne<ItemDefinition>()
+                .WithMany()
+                .HasForeignKey(i => i.ItemDefinitionId)
+                .OnDelete(DeleteBehavior.NoAction)
+                .IsRequired();
         });
     }
 }

@@ -1,0 +1,566 @@
+using Game.Core.Models;
+
+namespace Game.Core.Simulation;
+
+/// <summary>
+/// Pure, deterministic inventory rules engine: evaluates container availability (stage gates,
+/// Channel Burn lockout, equipped state, 3D proximity), enforces item bulk/weight/slot constraints,
+/// computes Hands carry encumbrance, and guarantees Soulspace privacy.
+/// </summary>
+public static class InventoryRules
+{
+    public const float WorldContainerReachDistance = 3.5f;
+    public const float WorldContainerMaxVerticalDelta = 1.25f;
+
+    /// <summary>
+    /// Starter SQL item definitions seeded once on a brand-new database (<c>dbo.ItemDefinitions</c>).
+    /// Covers Tiny/Small (Pockets), Medium (Backpack/Soulspace), and Large/Huge (Hands/Cart/Chest) items.
+    /// </summary>
+    public static IReadOnlyList<ItemDefinition> BuildStarterItemDefinitions() =>
+    [
+        // --- Tiny & Small (ideal for Pockets!) ---
+        new ItemDefinition
+        {
+            Id = "lowgrade-scale",
+            Name = "Lowgrade Scale",
+            Description = "Forged coin of condensed Madra traded across the Sacred Valley.",
+            Category = "Treasure",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.05f,
+            MaxStack = 50,
+            IconGlyph = "◈",
+            ColorHex = "#38bdf8"
+        },
+        new ItemDefinition
+        {
+            Id = "orus-fruit",
+            Name = "Orus Fruit",
+            Description = "Sweet spiritual fruit that restores Health (+25) and Madra (+20).",
+            Category = "Consumable",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.30f,
+            MaxStack = 10,
+            HealHealth = 25f,
+            RestoreMadra = 20f,
+            EmittedAuraAspect = AuraAspects.Life,
+            EmittedAuraStrength = 0.25f,
+            IconGlyph = "●",
+            ColorHex = "#4ade80"
+        },
+        new ItemDefinition
+        {
+            Id = "healing-salve",
+            Name = "Spirit Healing Salve",
+            Description = "Herbal balm infused with Life Madra; mends wounds (+45 Health).",
+            Category = "Consumable",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.20f,
+            MaxStack = 10,
+            HealHealth = 45f,
+            IconGlyph = "✚",
+            ColorHex = "#34d399"
+        },
+        new ItemDefinition
+        {
+            Id = "spirit-water-flask",
+            Name = "Spirit Water Flask",
+            Description = "Cool spring water steeped in pure essence; restores +35 Madra.",
+            Category = "Consumable",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.75f,
+            MaxStack = 5,
+            RestoreMadra = 35f,
+            EmittedAuraAspect = AuraAspects.Water,
+            EmittedAuraStrength = 0.2f,
+            IconGlyph = "💧",
+            ColorHex = "#60a5fa"
+        },
+        new ItemDefinition
+        {
+            Id = "flint-tinder",
+            Name = "Flint & Tinder",
+            Description = "Compact fire-starting kit that fits easily in any pocket.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.15f,
+            MaxStack = 5,
+            IconGlyph = "✦",
+            ColorHex = "#fb923c"
+        },
+
+        // --- Medium (ideal for Backpack & Soulspace!) ---
+        new ItemDefinition
+        {
+            Id = "forged-iron-sword",
+            Name = "Forged Iron Sword",
+            Description = "Balanced jian blade carrying a keen edge of Sword aura.",
+            Category = "Weapon",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 6,
+            Weight = 3.0f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Sword,
+            EmittedAuraStrength = 0.8f,
+            IconGlyph = "⚔",
+            ColorHex = "#cbd5e1"
+        },
+        new ItemDefinition
+        {
+            Id = "sacred-artist-robes",
+            Name = "Sacred Artist Robes",
+            Description = "Woven sect robes reinforced to endure stray Madra sparks.",
+            Category = "Armor",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 5,
+            Weight = 1.8f,
+            MaxStack = 1,
+            IconGlyph = "❖",
+            ColorHex = "#a78bfa"
+        },
+        new ItemDefinition
+        {
+            Id = "ember-hearthstone",
+            Name = "Ember Hearthstone",
+            Description = "Dense volcanic stone glowing with lingering Fire Vital Aura.",
+            Category = "Relic",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 5,
+            Weight = 4.5f,
+            MaxStack = 3,
+            EmittedAuraAspect = AuraAspects.Fire,
+            EmittedAuraStrength = 1.1f,
+            IconGlyph = "🔥",
+            ColorHex = "#f97316"
+        },
+
+        // --- Large & Huge (require Hands/Carrying, Cart, Pack Animal, or Chest!) ---
+        new ItemDefinition
+        {
+            Id = "hewn-quarry-stone",
+            Name = "Hewn Quarry Stone",
+            Description = "Heavy dressed limestone block too bulky for a backpack. Carry in Hands or haul in a Cart.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Large,
+            Bulk = 18,
+            Weight = 28.0f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Earth,
+            EmittedAuraStrength = 0.7f,
+            IconGlyph = "■",
+            ColorHex = "#d6b88d"
+        },
+        new ItemDefinition
+        {
+            Id = "timber-beam",
+            Name = "Ironwood Timber Beam",
+            Description = "Long seasoned beam for building halls and bridges. Requires Hands, Pack Mule, Cart, or Chest.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Large,
+            Bulk = 16,
+            Weight = 20.0f,
+            MaxStack = 1,
+            IconGlyph = "▬",
+            ColorHex = "#b45309"
+        },
+        new ItemDefinition
+        {
+            Id = "ancient-sword-rack",
+            Name = "Ancient Sword Rack",
+            Description = "Heavy rack bristling with sharp practice blades; radiates intense Sword aura.",
+            Category = "Relic",
+            SizeCategory = ItemSizeCategories.Large,
+            Bulk = 20,
+            Weight = 32.0f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Sword,
+            EmittedAuraStrength = 1.6f,
+            IconGlyph = "╬",
+            ColorHex = "#e2e8f0"
+        },
+        new ItemDefinition
+        {
+            Id = "blackflame-brazier",
+            Name = "Blackflame Brazier",
+            Description = "Massive iron fire-bowl forged to burn sacred coals. Only fits in Hands, Cart, or Chest.",
+            Category = "Relic",
+            SizeCategory = ItemSizeCategories.Huge,
+            Bulk = 25,
+            Weight = 45.0f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Fire,
+            EmittedAuraStrength = 2.0f,
+            IconGlyph = "⬡",
+            ColorHex = "#ef4444"
+        }
+    ];
+
+    /// <summary>
+    /// Creates the 4 default personal containers for a character (Hands, Pockets, Backpack, Soulspace)
+    /// along with starter supplies so new characters can immediately use Pockets &amp; Backpack.
+    /// </summary>
+    public static IReadOnlyList<InventoryContainer> BuildDefaultPersonalContainers(Guid characterId, bool includeStarterItems = true)
+    {
+        var now = DateTime.UtcNow;
+        var containers = new List<InventoryContainer>(ContainerTypes.PersonalTypes.Count);
+
+        foreach (var type in ContainerTypes.PersonalTypes)
+        {
+            var (name, maxSlots, maxWeight, maxBulk, stealable, isPrivate) = ContainerTypes.GetDefaults(type);
+            var container = new InventoryContainer
+            {
+                Id = Guid.NewGuid(),
+                OwnerCharacterId = characterId,
+                ContainerType = type,
+                Name = name,
+                MaxSlots = maxSlots,
+                MaxWeight = maxWeight,
+                MaxItemBulk = maxBulk,
+                IsStealable = stealable,
+                IsPrivate = isPrivate,
+                IsEquipped = true,
+                IsFollowing = false,
+                UpdatedAt = now
+            };
+
+            if (includeStarterItems && type == ContainerTypes.Pockets)
+            {
+                container.Items.Add(new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    ContainerId = container.Id,
+                    ItemDefinitionId = "lowgrade-scale",
+                    Quantity = 12,
+                    SlotIndex = 0,
+                    UpdatedAt = now
+                });
+                container.Items.Add(new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    ContainerId = container.Id,
+                    ItemDefinitionId = "orus-fruit",
+                    Quantity = 2,
+                    SlotIndex = 1,
+                    UpdatedAt = now
+                });
+                container.Items.Add(new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    ContainerId = container.Id,
+                    ItemDefinitionId = "healing-salve",
+                    Quantity = 2,
+                    SlotIndex = 2,
+                    UpdatedAt = now
+                });
+            }
+            else if (includeStarterItems && type == ContainerTypes.Backpack)
+            {
+                container.Items.Add(new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    ContainerId = container.Id,
+                    ItemDefinitionId = "forged-iron-sword",
+                    Quantity = 1,
+                    SlotIndex = 0,
+                    UpdatedAt = now
+                });
+                container.Items.Add(new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    ContainerId = container.Id,
+                    ItemDefinitionId = "spirit-water-flask",
+                    Quantity = 2,
+                    SlotIndex = 1,
+                    UpdatedAt = now
+                });
+                container.Items.Add(new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    ContainerId = container.Id,
+                    ItemDefinitionId = "ember-hearthstone",
+                    Quantity = 1,
+                    SlotIndex = 2,
+                    UpdatedAt = now
+                });
+            }
+
+            containers.Add(container);
+        }
+
+        return containers;
+    }
+
+    /// <summary>
+    /// Creates starter world containers (Nearby Chest, Hand Cart, Pack Mule) seeded ONCE into SQL
+    /// for the starting valley so players can test heavy hauling, proximity storage, and following.
+    /// </summary>
+    public static IReadOnlyList<InventoryContainer> BuildStarterWorldContainers(string zoneId = "StartingValley_Center")
+    {
+        var now = DateTime.UtcNow;
+
+        var chestDef = ContainerTypes.GetDefaults(ContainerTypes.WorldChest);
+        var chest = new InventoryContainer
+        {
+            Id = Guid.NewGuid(),
+            OwnerCharacterId = null,
+            ContainerType = ContainerTypes.WorldChest,
+            Name = "Valley Supply Chest",
+            MaxSlots = chestDef.MaxSlots,
+            MaxWeight = chestDef.MaxWeight,
+            MaxItemBulk = chestDef.MaxItemBulk,
+            IsStealable = true,
+            IsPrivate = false,
+            IsEquipped = false,
+            IsFollowing = false,
+            ZoneId = zoneId,
+            X = 2.5f,
+            Y = 2.5f,
+            Z = 0f,
+            UpdatedAt = now
+        };
+        chest.Items.AddRange(
+        [
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "hewn-quarry-stone", Quantity = 1, SlotIndex = 0, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "timber-beam", Quantity = 1, SlotIndex = 1, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "blackflame-brazier", Quantity = 1, SlotIndex = 2, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "ancient-sword-rack", Quantity = 1, SlotIndex = 3, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "lowgrade-scale", Quantity = 25, SlotIndex = 4, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "orus-fruit", Quantity = 4, SlotIndex = 5, UpdatedAt = now }
+        ]);
+
+        var cartDef = ContainerTypes.GetDefaults(ContainerTypes.Cart);
+        var cart = new InventoryContainer
+        {
+            Id = Guid.NewGuid(),
+            OwnerCharacterId = null,
+            ContainerType = ContainerTypes.Cart,
+            Name = "Merchant Hand Cart",
+            MaxSlots = cartDef.MaxSlots,
+            MaxWeight = cartDef.MaxWeight,
+            MaxItemBulk = cartDef.MaxItemBulk,
+            IsStealable = true,
+            IsPrivate = false,
+            IsEquipped = false,
+            IsFollowing = false,
+            ZoneId = zoneId,
+            X = -3.5f,
+            Y = 2.0f,
+            Z = 0f,
+            UpdatedAt = now
+        };
+        cart.Items.AddRange(
+        [
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = cart.Id, ItemDefinitionId = "timber-beam", Quantity = 2, SlotIndex = 0, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = cart.Id, ItemDefinitionId = "hewn-quarry-stone", Quantity = 1, SlotIndex = 1, UpdatedAt = now }
+        ]);
+
+        var muleDef = ContainerTypes.GetDefaults(ContainerTypes.PackAnimal);
+        var mule = new InventoryContainer
+        {
+            Id = Guid.NewGuid(),
+            OwnerCharacterId = null,
+            ContainerType = ContainerTypes.PackAnimal,
+            Name = "Valley Pack Mule",
+            MaxSlots = muleDef.MaxSlots,
+            MaxWeight = muleDef.MaxWeight,
+            MaxItemBulk = muleDef.MaxItemBulk,
+            IsStealable = true,
+            IsPrivate = false,
+            IsEquipped = false,
+            IsFollowing = false,
+            ZoneId = zoneId,
+            X = -2.0f,
+            Y = -3.0f,
+            Z = 0f,
+            UpdatedAt = now
+        };
+        mule.Items.AddRange(
+        [
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = mule.Id, ItemDefinitionId = "spirit-water-flask", Quantity = 3, SlotIndex = 0, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = mule.Id, ItemDefinitionId = "healing-salve", Quantity = 3, SlotIndex = 1, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = mule.Id, ItemDefinitionId = "sacred-artist-robes", Quantity = 1, SlotIndex = 2, UpdatedAt = now }
+        ]);
+
+        return [chest, cart, mule];
+    }
+
+    /// <summary>
+    /// Evaluates whether <paramref name="container"/> can be used right now by <paramref name="character"/>.
+    /// Explains clearly when a container is temporarily unavailable (KO, Foundation Soulspace lock,
+    /// Channel Burn sealing Soulspace, unequipped Backpack, or out-of-range Chest/Cart/Pack Animal).
+    /// </summary>
+    public static (bool IsAvailable, string? Reason, float? Distance) EvaluateAvailability(
+        InventoryContainer container,
+        PlayerCharacter character,
+        bool isBurned,
+        bool isKnockedOut)
+    {
+        if (isKnockedOut)
+        {
+            return (false, "Unavailable while knocked out", null);
+        }
+
+        if (string.Equals(container.ContainerType, ContainerTypes.Soulspace, StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(character.Stage, "Foundation", StringComparison.OrdinalIgnoreCase))
+            {
+                return (false, "Locked until Copper stage", null);
+            }
+
+            if (isBurned)
+            {
+                return (false, "Sealed during Channel Burn", null);
+            }
+
+            return (true, null, null);
+        }
+
+        if (string.Equals(container.ContainerType, ContainerTypes.Backpack, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!container.IsEquipped)
+            {
+                return (false, "Backpack is set down (equip to access)", null);
+            }
+
+            return (true, null, null);
+        }
+
+        if (ContainerTypes.IsWorldContainer(container.ContainerType))
+        {
+            if (!string.Equals(container.ZoneId, character.ZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                return (false, "In another zone", null);
+            }
+
+            var dx = container.X - character.X;
+            var dy = container.Y - character.Y;
+            var dist = MathF.Sqrt(dx * dx + dy * dy);
+            var dz = MathF.Abs(container.Z - character.Z);
+
+            if (dz > WorldContainerMaxVerticalDelta)
+            {
+                return (false, $"Different elevation (ΔZ {dz:F1})", MathF.Round(dist, 1));
+            }
+
+            if (dist > WorldContainerReachDistance)
+            {
+                return (false, $"Out of reach ({dist:F1}m > {WorldContainerReachDistance:F1}m)", MathF.Round(dist, 1));
+            }
+
+            return (true, null, MathF.Round(dist, 1));
+        }
+
+        return (true, null, null);
+    }
+
+    public static float ComputeTotalWeight(
+        InventoryContainer container,
+        IReadOnlyDictionary<string, ItemDefinition> catalog)
+    {
+        float total = 0f;
+        foreach (var item in container.Items)
+        {
+            if (catalog.TryGetValue(item.ItemDefinitionId, out var def))
+            {
+                total += def.Weight * Math.Max(1, item.Quantity);
+            }
+        }
+        return MathF.Round(total, 2);
+    }
+
+    /// <summary>
+    /// Validates whether <paramref name="quantity"/> of <paramref name="itemDef"/> can be placed into
+    /// <paramref name="destination"/>, enforcing bulk size limits, weight limits, and slot counts.
+    /// </summary>
+    public static (bool CanPlace, string? ErrorMessage) ValidateCanPlaceItem(
+        InventoryContainer destination,
+        ItemDefinition itemDef,
+        int quantity,
+        IReadOnlyDictionary<string, ItemDefinition> catalog)
+    {
+        if (quantity <= 0)
+        {
+            return (false, "Quantity must be at least 1.");
+        }
+
+        if (itemDef.Bulk > destination.MaxItemBulk)
+        {
+            var suggestion = itemDef.Bulk > 20
+                ? "Hands (Carrying), Cart, or Chest"
+                : itemDef.Bulk > 10
+                    ? "Hands (Carrying), Pack Animal, Cart, or Chest"
+                    : "Backpack, Soulspace, or Hands";
+            return (false, $"{itemDef.Name} ({itemDef.SizeCategory}, Bulk {itemDef.Bulk}) is too large for {destination.Name} (max bulk {destination.MaxItemBulk}) — use {suggestion}.");
+        }
+
+        var currentWeight = ComputeTotalWeight(destination, catalog);
+        var addedWeight = itemDef.Weight * quantity;
+        if (currentWeight + addedWeight > destination.MaxWeight + 0.01f)
+        {
+            return (false, $"{destination.Name} is too heavy ({currentWeight:F1}/{destination.MaxWeight:F0} kg; needs +{addedWeight:F1} kg).");
+        }
+
+        // Check how many new slots are needed after topping up existing stacks of the same item.
+        var remaining = quantity;
+        var maxStack = Math.Max(1, itemDef.MaxStack);
+        if (maxStack > 1)
+        {
+            foreach (var existing in destination.Items)
+            {
+                if (string.Equals(existing.ItemDefinitionId, itemDef.Id, StringComparison.OrdinalIgnoreCase) &&
+                    existing.Quantity < maxStack)
+                {
+                    var space = maxStack - existing.Quantity;
+                    var take = Math.Min(space, remaining);
+                    remaining -= take;
+                    if (remaining <= 0)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        var newSlotsNeeded = remaining > 0 ? (int)Math.Ceiling(remaining / (double)maxStack) : 0;
+        var freeSlots = Math.Max(0, destination.MaxSlots - destination.Items.Count);
+        if (newSlotsNeeded > freeSlots)
+        {
+            return (false, $"{destination.Name} has no free slots ({destination.Items.Count}/{destination.MaxSlots}).");
+        }
+
+        return (true, null);
+    }
+
+    /// <summary>
+    /// Carrying heavy items in Hands gradually slows movement above 25 kg (down to 0.65x at 85 kg),
+    /// rewarding Carts, Pack Animals, and Chests for hauling massive loads.
+    /// </summary>
+    public static float ComputeHandsEncumbranceMultiplier(float handsWeight)
+    {
+        if (handsWeight <= 25f)
+        {
+            return 1.0f;
+        }
+
+        var excessRatio = Math.Clamp((handsWeight - 25f) / 60f, 0f, 1f);
+        return MathF.Round(1.0f - excessRatio * 0.35f, 3);
+    }
+
+    /// <summary>
+    /// Privacy guard: checks whether <paramref name="viewerCharacterId"/> is permitted to see
+    /// <paramref name="container"/>. Private containers (Soulspace) can NEVER be viewed or stolen by anyone else.
+    /// </summary>
+    public static bool CanViewerInspectContainer(InventoryContainer container, Guid viewerCharacterId)
+    {
+        if (container.IsPrivate)
+        {
+            return container.OwnerCharacterId.HasValue && container.OwnerCharacterId.Value == viewerCharacterId;
+        }
+
+        return true;
+    }
+}

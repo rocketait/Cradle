@@ -205,6 +205,53 @@ public sealed class PersistenceTests
         Assert.Equal("60% Fire / 40% Sword", reloaded.Cores[1].GetTargetRatioSummary());
     }
 
+    [Fact]
+    public async Task InventoryRepository_Persists_AndDeletes_GroundItemContainer()
+    {
+        var factory = new InMemoryGameDbContextFactory();
+        var repo = new InventoryRepository(factory);
+        await repo.SeedItemDefinitionsIfEmptyAsync(Game.Core.Simulation.InventoryRules.BuildStarterItemDefinitions());
+
+        var groundId = Guid.NewGuid();
+        var ground = new InventoryContainer
+        {
+            Id = groundId,
+            OwnerCharacterId = null,
+            ContainerType = ContainerTypes.GroundItem,
+            Name = "Ancient Sword Rack",
+            MaxSlots = 1,
+            MaxWeight = 50f,
+            MaxItemBulk = 30,
+            IsStealable = true,
+            IsPrivate = false,
+            ZoneId = "StartingValley_Center",
+            X = 3.5f,
+            Y = 4.2f,
+            Z = 0f,
+            Items =
+            [
+                new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    ContainerId = groundId,
+                    ItemDefinitionId = "ancient-sword-rack",
+                    Quantity = 1,
+                    SlotIndex = 0
+                }
+            ]
+        };
+
+        await repo.SaveContainersAsync([ground]);
+        var loaded = await repo.GetWorldContainersAsync("StartingValley_Center");
+        var savedGround = Assert.Single(loaded, c => c.Id == groundId);
+        Assert.Equal(ContainerTypes.GroundItem, savedGround.ContainerType);
+        Assert.Single(savedGround.Items);
+
+        Assert.True(await repo.DeleteContainerAsync(groundId));
+        var afterDelete = await repo.GetWorldContainersAsync("StartingValley_Center");
+        Assert.DoesNotContain(afterDelete, c => c.Id == groundId);
+    }
+
     private sealed class InMemoryGameDbContextFactory : IDbContextFactory<GameDbContext>
     {
         private readonly DbContextOptions<GameDbContext> _options = new DbContextOptionsBuilder<GameDbContext>()

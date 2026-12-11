@@ -20,6 +20,7 @@ public sealed class GameHub : Hub
     private readonly IPlayerRepository _playerRepository;
     private readonly IAccountRepository _accountRepository;
     private readonly IWorldTileRepository _worldTileRepository;
+    private readonly IInventoryRepository _inventoryRepository;
     private readonly GameLoop _gameLoop;
     private readonly ILogger<GameHub> _logger;
 
@@ -28,6 +29,7 @@ public sealed class GameHub : Hub
         IPlayerRepository playerRepository,
         IAccountRepository accountRepository,
         IWorldTileRepository worldTileRepository,
+        IInventoryRepository inventoryRepository,
         GameLoop gameLoop,
         ILogger<GameHub> logger)
     {
@@ -35,6 +37,7 @@ public sealed class GameHub : Hub
         _playerRepository = playerRepository;
         _accountRepository = accountRepository;
         _worldTileRepository = worldTileRepository;
+        _inventoryRepository = inventoryRepository;
         _gameLoop = gameLoop;
         _logger = logger;
     }
@@ -71,6 +74,12 @@ public sealed class GameHub : Hub
 
         character.LastSeenAt = DateTime.UtcNow;
         _playerRepository.MarkStateUpdated(character);
+
+        // Ensure personal storage containers (Hands, Pockets, Backpack, Soulspace) exist in SQL and hydrate live.
+        var personalContainers = await _inventoryRepository
+            .EnsurePersonalContainersAsync(character.Id, includeStarterItems: true)
+            .ConfigureAwait(false);
+        _tickEngine.LoadPersonalContainers(character.Id, personalContainers);
 
         _tickEngine.EnterWorld(Context.ConnectionId, character);
 
@@ -336,6 +345,188 @@ public sealed class GameHub : Hub
             updated.Cores.Count);
 
         return new CoreOperationResult(true, message, updated);
+    }
+
+    /// <summary>
+    /// Returns the caller's full multi-container inventory (Hands, Pockets, Backpack, Soulspace,
+    /// plus nearby Chests, Carts, and Pack Animals) with live availability &amp; privacy metadata.
+    /// </summary>
+    public CharacterInventorySnapshot? GetInventory() =>
+        _tickEngine.GetCharacterInventory(Context.ConnectionId);
+
+    /// <summary>
+    /// Transfers items between two accessible containers (enforcing bulk, weight, slot, availability,
+    /// and Soulspace privacy rules) and persists modified containers immediately to SQL.
+    /// </summary>
+    public async Task<InventoryActionResult> TransferInventoryItem(
+        Guid sourceContainerId,
+        Guid itemId,
+        Guid destContainerId,
+        int quantity)
+    {
+        var ok = _tickEngine.TryTransferItem(
+            Context.ConnectionId,
+            sourceContainerId,
+            itemId,
+            destContainerId,
+            quantity,
+            out var result,
+            out var modified);
+
+        if (ok && modified.Count > 0)
+        {
+            await _inventoryRepository.SaveContainersAsync(modified).ConfigureAwait(false);
+            var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+            if (snap is not null)
+            {
+                await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Consumes 1 unit of a consumable item (Orus Fruit, Healing Salve, Spirit Water Flask) from an available container.
+    /// </summary>
+    public async Task<InventoryActionResult> UseInventoryItem(Guid containerId, Guid itemId)
+    {
+        var ok = _tickEngine.TryUseItem(
+            Context.ConnectionId,
+            containerId,
+            itemId,
+            out var result,
+            out var modified);
+
+        if (ok && modified is not null)
+        {
+            await _inventoryRepository.UpsertContainerAsync(modified).ConfigureAwait(false);
+            var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+            if (snap is not null)
+            {
+                await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Equips or sets down a wearable container (e.g. Backpack), toggling its live availability.
+    /// </summary>
+    public async Task<InventoryActionResult> ToggleContainerEquip(Guid containerId)
+    {
+        var ok = _tickEngine.TryToggleContainerEquip(
+            Context.ConnectionId,
+            containerId,
+            out var result,
+            out var modified);
+
+        if (ok && modified is not null)
+        {
+            await _inventoryRepository.UpsertContainerAsync(modified).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Hitches (Follow Me) or Parks a nearby Cart or Pack Animal in the 3D world.
+    /// </summary>
+    public async Task<InventoryActionResult> ToggleContainerFollow(Guid containerId)
+    {
+        var ok = _tickEngine.TryToggleContainerFollow(
+            Context.ConnectionId,
+            containerId,
+            out var result,
+            out var modified);
+
+        if (ok && modified is not null)
+        {
+            await _inventoryRepository.UpsertContainerAsync(modified).ConfigureAwait(false);
+            var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+            if (snap is not null)
+            {
+                await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Drops or places an item from an accessible container onto the 3D world in front of the player,
+    /// persisting it to SQL and activating dynamic Vital Aura if the item radiates an aspect.
+    /// </summary>
+    public async Task<InventoryActionResult> DropInventoryItem(
+        Guid sourceContainerId,
+        Guid itemId,
+        int quantity)
+    {
+        var ok = _tickEngine.TryDropItem(
+            Context.ConnectionId,
+            sourceContainerId,
+            itemId,
+            quantity,
+            out var result,
+            out var modifiedSource,
+            out var createdGround);
+
+        if (ok)
+        {
+            var toSave = new List<InventoryContainer>(2);
+            if (modifiedSource is not null) toSave.Add(modifiedSource);
+            if (createdGround is not null) toSave.Add(createdGround);
+            if (toSave.Count > 0)
+            {
+                await _inventoryRepository.SaveContainersAsync(toSave).ConfigureAwait(false);
+            }
+
+            var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+            if (snap is not null)
+            {
+                await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Picks up a placed/dropped ground item within reach into an optional destination container
+    /// (or the best-fitting personal container), deleting the ground prop from SQL and removing its aura.
+    /// </summary>
+    public async Task<InventoryActionResult> PickupWorldItem(
+        Guid groundContainerId,
+        Guid? preferredDestContainerId = null)
+    {
+        var ok = _tickEngine.TryPickupGroundItem(
+            Context.ConnectionId,
+            groundContainerId,
+            preferredDestContainerId,
+            out var result,
+            out var modifiedDest,
+            out var deletedGround);
+
+        if (ok)
+        {
+            if (modifiedDest is not null)
+            {
+                await _inventoryRepository.UpsertContainerAsync(modifiedDest).ConfigureAwait(false);
+            }
+            if (deletedGround)
+            {
+                await _inventoryRepository.DeleteContainerAsync(groundContainerId).ConfigureAwait(false);
+            }
+
+            var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+            if (snap is not null)
+            {
+                await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+            }
+        }
+
+        return result;
     }
 
     /// <summary>

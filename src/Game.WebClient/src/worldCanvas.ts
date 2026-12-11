@@ -9,6 +9,7 @@ import {
     StrikerEffectSnapshot,
     TerrainVertexSnapshot,
     VitalAuraCell,
+    WorldContainerSnapshot,
     WorldEntityView,
     WorldStateSnapshot,
     WorldTileSnapshot
@@ -117,10 +118,11 @@ export interface WorldHudElements {
 }
 
 interface InspectedTarget {
-    kind: "entity" | "construct" | "ruler" | "tile";
+    kind: "entity" | "construct" | "ruler" | "container" | "tile";
     entityId?: string;
     constructId?: string;
     rulerZoneId?: string;
+    containerId?: string;
     tileX: number;
     tileY: number;
     focusZ: number;
@@ -173,6 +175,9 @@ export class WorldCanvasRenderer {
     private activeEffects: StrikerEffectSnapshot[] = [];
     private forgedConstructs: ForgedConstructSnapshot[] = [];
     private rulerZones: RulerZoneSnapshot[] = [];
+    private worldContainers: WorldContainerSnapshot[] = [];
+    private onOpenInventoryContainer: ((containerId: string) => void) | null = null;
+    private onPickupWorldItem: ((containerId: string) => Promise<void>) | null = null;
     private worldTiles: WorldTileSnapshot[] = [];
     private damageEvents: DamageEventSnapshot[] = [];
     private readonly terrainOverrides = new Map<string, number>();
@@ -261,6 +266,14 @@ export class WorldCanvasRenderer {
         if (!isAdmin && this.isBuildMode) {
             this.setBuildMode(false);
         }
+    }
+
+    public setOpenInventoryHandler(handler: (containerId: string) => void): void {
+        this.onOpenInventoryContainer = handler;
+    }
+
+    public setPickupWorldItemHandler(handler: (containerId: string) => Promise<void>): void {
+        this.onPickupWorldItem = handler;
     }
 
     public mount(character: PlayerCharacterDto): void {
@@ -359,6 +372,7 @@ export class WorldCanvasRenderer {
         this.rulerZones = [];
         this.worldTiles = [];
         this.damageEvents = [];
+        this.worldContainers = [];
 
         this.cameraX = character.x;
         this.cameraY = character.y;
@@ -509,6 +523,7 @@ export class WorldCanvasRenderer {
         this.activeEffects = [];
         this.worldTiles = [];
         this.damageEvents = [];
+        this.worldContainers = [];
         this.terrainOverrides.clear();
         this.localCharacterId = null;
         this.isMounted = false;
@@ -544,6 +559,7 @@ export class WorldCanvasRenderer {
         this.rulerZones = snapshot.rulerZones ?? [];
         this.worldTiles = snapshot.worldTiles ?? [];
         this.damageEvents = snapshot.damageEvents ?? [];
+        this.worldContainers = snapshot.worldContainers ?? [];
         this.syncTerrainOverrides(snapshot.terrainVertices);
 
         const seenIds = new Set<string>();
@@ -1153,6 +1169,23 @@ export class WorldCanvasRenderer {
             return;
         }
 
+        // 1.5 Check World Storage Containers (Chests, Carts, Pack Animals)
+        for (const wc of this.worldContainers) {
+            const cx = this.worldToScreenX(wc.x, w);
+            const cy = this.worldToScreenY(wc.y, h, wc.z ?? 0);
+            if (Math.hypot(sx - cx, sy - cy) <= 28) {
+                this.inspectedTarget = {
+                    kind: "container",
+                    containerId: wc.containerId,
+                    tileX: Math.floor(wc.x),
+                    tileY: Math.floor(wc.y),
+                    focusZ: wc.z ?? 0
+                };
+                this.renderInspectCard(true);
+                return;
+            }
+        }
+
         // 2. Check active Forged Constructs
         for (const c of this.forgedConstructs) {
             const cx = this.worldToScreenX(c.x, w);
@@ -1352,6 +1385,82 @@ export class WorldCanvasRenderer {
             }
             this.hud.inspectBody.innerHTML = "";
             this.hud.inspectBody.appendChild(this.buildKvGrid(rows));
+            return;
+        }
+
+        if (target.kind === "container" && target.containerId) {
+            const wc = this.worldContainers.find((x) => x.containerId === target.containerId);
+            if (!wc) {
+                this.clearInspectSelection();
+                return;
+            }
+            const dist = localPlayer ? Math.hypot(wc.x - localPlayer.renderX, wc.y - localPlayer.renderY) : 0;
+            const inReach = dist <= 3.5 && Math.abs((wc.z ?? 0) - selfZ) <= 1.25;
+            const key = `wc:${wc.containerId}:${wc.itemCount}:${wc.isFollowing}:${wc.x.toFixed(1)},${wc.y.toFixed(1)}:${inReach}`;
+            if (!force && key === this.lastInspectRenderKey) {
+                return;
+            }
+            this.lastInspectRenderKey = key;
+
+            this.hud.inspectCard.classList.remove("hidden");
+            const isGround = wc.containerType === "GroundItem";
+            const qtySuffix = isGround && (wc.quantity ?? 0) > 1 ? ` ×${wc.quantity}` : "";
+            this.hud.inspectTitle.textContent = `${wc.name}${qtySuffix}`;
+            const typeLabel = isGround
+                ? "Placed Item"
+                : wc.containerType === "WorldChest"
+                    ? "Chest"
+                    : wc.containerType === "PackAnimal"
+                        ? "Pack Animal"
+                        : "Cart";
+            this.hud.inspectBadge.textContent = wc.isFollowing ? `${typeLabel} • Following` : typeLabel;
+            this.hud.inspectBadge.className = inReach ? "badge badge-ok" : "badge badge-warn";
+
+            const rows: [string, string][] = isGround
+                ? [
+                      ["Quantity", `${wc.quantity ?? 1}`],
+                      ...(wc.emittedAuraAspect ? [["Vital Aura", `Radiating ${wc.emittedAuraAspect} Aura`] as [string, string]] : []),
+                      ["Reach", inReach ? `In reach (${dist.toFixed(1)}m)` : `Too far (${dist.toFixed(1)}m — move within 3.5m)`],
+                      ["Elevation", `Z ${(wc.z ?? 0).toFixed(2)}`]
+                  ]
+                : [
+                      ["Storage", `${wc.itemCount} / ${wc.maxSlots} slots used`],
+                      ["Reach", inReach ? `In reach (${dist.toFixed(1)}m)` : `Too far (${dist.toFixed(1)}m — move within 3.5m)`],
+                      ["Elevation", `Z ${(wc.z ?? 0).toFixed(2)}`]
+                  ];
+            if (this.isAdminUser) {
+                rows.push(["Position", `(${wc.x.toFixed(2)}, ${wc.y.toFixed(2)}, Z:${(wc.z ?? 0).toFixed(2)})`]);
+            }
+
+            this.hud.inspectBody.innerHTML = "";
+            this.hud.inspectBody.appendChild(this.buildKvGrid(rows));
+
+            const actionBar = document.createElement("div");
+            actionBar.className = "inspect-admin-bar";
+            if (isGround) {
+                const pickBtn = document.createElement("button");
+                pickBtn.type = "button";
+                pickBtn.className = "btn-primary btn-compact";
+                pickBtn.textContent = "Pick Up";
+                pickBtn.disabled = !inReach;
+                pickBtn.addEventListener("click", () => {
+                    if (this.onPickupWorldItem) {
+                        void this.onPickupWorldItem(wc.containerId).then(() => {
+                            this.clearInspectSelection();
+                        });
+                    }
+                });
+                actionBar.appendChild(pickBtn);
+            }
+            const openBtn = document.createElement("button");
+            openBtn.type = "button";
+            openBtn.className = isGround ? "btn-secondary btn-compact" : "btn-primary btn-compact";
+            openBtn.textContent = inReach ? "Open in Inventory" : "View in Inventory";
+            openBtn.addEventListener("click", () => {
+                this.onOpenInventoryContainer?.(wc.containerId);
+            });
+            actionBar.appendChild(openBtn);
+            this.hud.inspectBody.appendChild(actionBar);
             return;
         }
 
@@ -1936,6 +2045,9 @@ export class WorldCanvasRenderer {
         for (const c of this.forgedConstructs) {
             layerSet.add(Math.round((c.z ?? 0) * 4) / 4);
         }
+        for (const wc of this.worldContainers) {
+            layerSet.add(Math.round((wc.z ?? 0) * 4) / 4);
+        }
         for (const rz of this.rulerZones) {
             layerSet.add(Math.round((rz.centerZ ?? 0) * 4) / 4);
         }
@@ -2157,6 +2269,27 @@ export class WorldCanvasRenderer {
                             ctx.save();
                             ctx.globalAlpha = (isOutdoorHill || !isAbove) ? 1.0 : upperStoryAlpha;
                             this.drawForgedConstructs(ctx, w, h, [c]);
+                            ctx.restore();
+                        }
+                    });
+                }
+            }
+
+            for (const wc of this.worldContainers) {
+                if (Math.abs(Math.round((wc.z ?? 0) * 4) / 4 - layerZ) <= 0.01) {
+                    const wcGroundZ = this.getTerrainHeight(wc.x, wc.y);
+                    const wcSubterranean = (wc.z ?? 0) < wcGroundZ - 0.15;
+                    if (!isUnderground && wcSubterranean) {
+                        continue;
+                    }
+                    const isOutdoorHill = Math.abs((wc.z ?? 0) - wcGroundZ) <= 0.35;
+                    drawables.push({
+                        sortY: wc.y + 0.01,
+                        sortX: wc.x,
+                        draw: () => {
+                            ctx.save();
+                            ctx.globalAlpha = (isOutdoorHill || !isAbove) ? 1.0 : upperStoryAlpha;
+                            this.drawWorldContainer(ctx, w, h, wc, localPlayer);
                             ctx.restore();
                         }
                     });
@@ -3662,6 +3795,200 @@ export class WorldCanvasRenderer {
             this.hud.castToast.classList.add("hidden");
             this.castToastTimer = null;
         }, 3200);
+    }
+
+    private drawWorldContainer(
+        ctx: CanvasRenderingContext2D,
+        w: number,
+        h: number,
+        wc: WorldContainerSnapshot,
+        localPlayer: WorldEntityView | null
+    ): void {
+        const sx = this.worldToScreenX(wc.x, w);
+        const sy = this.worldToScreenY(wc.y, h, wc.z ?? 0);
+        if (sx < -64 || sx > w + 64 || sy < -64 || sy > h + 64) {
+            return;
+        }
+
+        const inReach = localPlayer !== null &&
+            Math.hypot(wc.x - localPlayer.renderX, wc.y - localPlayer.renderY) <= 3.5 &&
+            Math.abs((wc.z ?? 0) - localPlayer.renderZ) <= 1.25;
+
+        // Ground shadow
+        ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
+        ctx.beginPath();
+        ctx.ellipse(sx, sy + 9, 17, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle reach highlight ring when standing close enough to open
+        if (inReach) {
+            ctx.strokeStyle = wc.isFollowing ? "rgba(56, 189, 248, 0.72)" : "rgba(74, 222, 128, 0.58)";
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.ellipse(sx, sy + 7, 21, 10, 0, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+
+        if (wc.containerType === "WorldChest") {
+            // Wooden banded storage chest with brass clasp
+            ctx.fillStyle = "#7c4a21";
+            ctx.strokeStyle = "#3b210e";
+            ctx.lineWidth = 1.6;
+            ctx.fillRect(sx - 13, sy - 9, 26, 17);
+            ctx.strokeRect(sx - 13, sy - 9, 26, 17);
+            ctx.fillStyle = "#9a5d2a";
+            ctx.fillRect(sx - 13, sy - 11, 26, 6);
+            ctx.strokeRect(sx - 13, sy - 11, 26, 6);
+            // Iron straps & gold lock
+            ctx.fillStyle = "#cbd5e1";
+            ctx.fillRect(sx - 9, sy - 11, 2.5, 19);
+            ctx.fillRect(sx + 6.5, sy - 11, 2.5, 19);
+            ctx.fillStyle = "#facc15";
+            ctx.fillRect(sx - 2.5, sy - 6, 5, 5);
+        } else if (wc.containerType === "Cart") {
+            // Wooden hand cart with spoked wheels & cargo bed
+            ctx.fillStyle = "#6b3e1b";
+            ctx.strokeStyle = "#2f1a0a";
+            ctx.lineWidth = 1.6;
+            ctx.fillRect(sx - 16, sy - 10, 30, 15);
+            ctx.strokeRect(sx - 16, sy - 10, 30, 15);
+            // Cart slats
+            ctx.strokeStyle = "#9a5d2a";
+            ctx.beginPath();
+            ctx.moveTo(sx - 14, sy - 5);
+            ctx.lineTo(sx + 12, sy - 5);
+            ctx.moveTo(sx + 14, sy - 3);
+            ctx.lineTo(sx + 21, sy - 7);
+            ctx.stroke();
+            // Two wheels
+            ctx.fillStyle = "#1e293b";
+            ctx.strokeStyle = "#b45309";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(sx - 9, sy + 7, 5, 0, Math.PI * 2);
+            ctx.arc(sx + 7, sy + 7, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+        } else if (wc.containerType === "GroundItem") {
+            const defId = wc.itemDefinitionId ?? "";
+            if (defId === "ancient-sword-rack") {
+                // Wooden weapon rack bristling with sharp upright steel blades!
+                ctx.fillStyle = "#5c3416";
+                ctx.strokeStyle = "#2b1608";
+                ctx.lineWidth = 1.4;
+                ctx.fillRect(sx - 14, sy + 2, 28, 5);
+                ctx.fillRect(sx - 12, sy - 7, 24, 3);
+                ctx.fillRect(sx - 13, sy - 11, 3, 18);
+                ctx.fillRect(sx + 10, sy - 11, 3, 18);
+                // 4 gleaming steel blades standing upright in the rack
+                for (const ox of [-7, -2.5, 2.5, 7]) {
+                    ctx.fillStyle = "#e2e8f0";
+                    ctx.fillRect(sx + ox - 1, sy - 18, 2.2, 20);
+                    ctx.fillStyle = "#94a3b8";
+                    ctx.fillRect(sx + ox - 3, sy - 2, 6.2, 2);
+                }
+            } else if (defId === "blackflame-brazier") {
+                // Heavy iron fire-bowl with live flickering embers & flame!
+                const flicker = Math.sin(this.animTime * 9 + sx) * 2.5;
+                ctx.fillStyle = "rgba(239, 68, 68, 0.25)";
+                ctx.beginPath();
+                ctx.arc(sx, sy - 6, 17 + flicker * 0.5, 0, Math.PI * 2);
+                ctx.fill();
+                // Iron tripod + cauldron
+                ctx.fillStyle = "#1e293b";
+                ctx.strokeStyle = "#0f172a";
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.ellipse(sx, sy - 1, 13, 8, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                // Flickering flame core
+                ctx.fillStyle = "#f97316";
+                ctx.beginPath();
+                ctx.moveTo(sx - 8, sy - 3);
+                ctx.quadraticCurveTo(sx - 4, sy - 16 - flicker, sx, sy - 19 - flicker);
+                ctx.quadraticCurveTo(sx + 5, sy - 15 - flicker, sx + 8, sy - 3);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = "#fde047";
+                ctx.beginPath();
+                ctx.arc(sx, sy - 6, 4.2, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (defId === "hewn-quarry-stone") {
+                // Dressed limestone block
+                ctx.fillStyle = "#b8a68e";
+                ctx.strokeStyle = "#4b4237";
+                ctx.lineWidth = 1.5;
+                ctx.fillRect(sx - 12, sy - 9, 24, 16);
+                ctx.strokeRect(sx - 12, sy - 9, 24, 16);
+                ctx.fillStyle = "#d6c7b2";
+                ctx.fillRect(sx - 12, sy - 11, 24, 6);
+                ctx.strokeRect(sx - 12, sy - 11, 24, 6);
+            } else if (defId === "timber-beam") {
+                // Heavy ironwood timber beam
+                ctx.fillStyle = "#854d0e";
+                ctx.strokeStyle = "#422006";
+                ctx.lineWidth = 1.5;
+                ctx.fillRect(sx - 16, sy - 4, 32, 9);
+                ctx.strokeRect(sx - 16, sy - 4, 32, 9);
+                ctx.fillStyle = "#a16207";
+                ctx.beginPath();
+                ctx.ellipse(sx + 16, sy + 0.5, 3, 4.5, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+            } else {
+                // Crisp glowing ground item parcel/token with item glyph & aspect color
+                const color = wc.colorHex || "#94a3b8";
+                ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                ctx.arc(sx, sy - 2, 11, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.fillStyle = color;
+                ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(wc.iconGlyph || "◆", sx, sy - 1.5);
+                ctx.textBaseline = "alphabetic";
+            }
+        } else {
+            // Pack Animal (Pack Mule with saddlebags!)
+            ctx.fillStyle = "#8d6e63";
+            ctx.strokeStyle = "#3e2723";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.ellipse(sx, sy - 2, 13, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Head + ears
+            ctx.beginPath();
+            ctx.ellipse(sx + 12, sy - 7, 5.5, 4.5, -0.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(sx + 10, sy - 11);
+            ctx.lineTo(sx + 9, sy - 16);
+            ctx.moveTo(sx + 13, sy - 11);
+            ctx.lineTo(sx + 14, sy - 16);
+            ctx.stroke();
+            // Saddlebags
+            ctx.fillStyle = "#b45309";
+            ctx.fillRect(sx - 6, sy - 8, 12, 9);
+            ctx.strokeRect(sx - 6, sy - 8, 12, 9);
+        }
+
+        // Crisp label above container
+        ctx.font = "600 10.5px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        const qtyTag = wc.containerType === "GroundItem" && (wc.quantity ?? 0) > 1 ? ` ×${wc.quantity}` : "";
+        const label = wc.isFollowing ? `${wc.name} (Follow)` : `${wc.name}${qtyTag}`;
+        const tw = ctx.measureText(label).width;
+        ctx.fillStyle = "rgba(11, 17, 23, 0.78)";
+        ctx.fillRect(sx - tw * 0.5 - 4, sy - 27, tw + 8, 13);
+        ctx.fillStyle = inReach ? "#86efac" : "#e2e8f0";
+        ctx.fillText(label, sx, sy - 17);
     }
 
     private updateFps(now: number): void {

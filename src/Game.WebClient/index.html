@@ -180,6 +180,7 @@
                 <span id="hud-tick-rate-badge" class="badge badge-ok">Live 30 tps</span>
                 <button type="button" id="btn-toggle-copper-sight" class="btn-secondary hidden" aria-pressed="false" title="Toggle Copper Sight to perceive Vital Aura (V)">Sight (V)</button>
                 <button type="button" id="btn-toggle-build" class="btn-secondary hidden" title="Admin 3D Map Builder (paint walls, floors &amp; stairs at any Z height)">Build</button>
+                <button type="button" id="btn-open-inventory" class="btn-secondary" title="Open Multi-Container Inventory (I)">Bag (I)</button>
                 <button type="button" id="btn-open-character" class="btn-primary">Character (C)</button>
                 <button type="button" id="world-leave-btn" class="btn-danger">Leave World</button>
             </div>
@@ -571,6 +572,31 @@
                             </div>
                         </div>
                     </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Multi-Container Inventory Modal (Hands, Pockets, Backpack, Soulspace, Chests, Carts, Pack Animals) -->
+        <div id="inventory-modal" class="char-modal inv-modal hidden" role="dialog" aria-modal="true" aria-labelledby="inv-modal-title">
+            <div class="char-modal-card inv-modal-card">
+                <div class="char-modal-header inv-modal-header">
+                    <div class="char-modal-title-group inv-title-group">
+                        <h2 id="inv-modal-title">Inventory</h2>
+                        <span class="badge badge-muted inv-subtitle-badge">Hands &bull; Pockets &bull; Backpack &bull; Soulspace &bull; Nearby</span>
+                    </div>
+                    <div class="char-modal-header-actions">
+                        <button type="button" id="btn-refresh-inventory" class="btn-secondary btn-compact">Refresh</button>
+                        <button type="button" id="btn-close-inventory" class="btn-secondary btn-compact">Close</button>
+                    </div>
+                </div>
+
+                <div id="inv-container-tabs" class="inv-container-tabs"></div>
+
+                <div class="inv-scroll-body">
+                    <div id="inv-encumbrance-banner" class="inv-encumbrance-banner hidden"></div>
+                    <div id="inv-container-meta" class="inv-container-meta"></div>
+                    <p id="inv-feedback" class="feedback"></p>
+                    <div id="inv-item-list" class="inv-item-list"></div>
                 </div>
             </div>
         </div>

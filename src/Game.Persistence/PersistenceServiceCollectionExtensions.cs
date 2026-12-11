@@ -44,6 +44,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddSingleton<IWorldTileRepository, WorldTileRepository>();
         services.AddSingleton<IAuraSourceRepository, AuraSourceRepository>();
         services.AddSingleton<IServerConfigRepository, ServerConfigRepository>();
+        services.AddSingleton<IInventoryRepository, InventoryRepository>();
 
         services.AddHostedService<WriteBehindFlushWorker>();
 
