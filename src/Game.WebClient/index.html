@@ -163,16 +163,22 @@
 
             <div class="hud-overlay hud-controls">
                 <span id="hud-tick-rate-badge" class="badge badge-ok">Live 30 tps</span>
+                <button type="button" id="btn-open-character" class="btn-primary">Character (C)</button>
                 <button type="button" id="world-leave-btn" class="btn-danger">Leave World</button>
             </div>
         </div>
 
-        <div class="hud-overlay hud-bottom-bar">
+        <div id="hud-bottom-bar" class="hud-overlay hud-bottom-bar">
             <div class="core-switcher-row">
                 <div id="hud-core-switcher" class="core-switcher"></div>
-                <button type="button" id="btn-split-core" class="btn-split-core hidden" title="Split active core (Foundation/Copper only: 40%/40% Max Madra, 20% lost, keeps Density)">
-                    Split Core
-                </button>
+                <div class="hud-bar-actions">
+                    <button type="button" id="btn-split-core" class="btn-split-core hidden" title="Split active core (Foundation/Copper only: 40%/40% Max Madra, 20% lost, keeps Density)">
+                        Split Core
+                    </button>
+                    <button type="button" id="btn-toggle-hud-info" class="btn-hud-minimize" title="Minimize or expand debug &amp; cultivation info">
+                        Hide Info
+                    </button>
+                </div>
             </div>
 
             <div class="core-bars">
@@ -219,79 +225,60 @@
                 </div>
             </div>
 
-            <div class="hud-cycling-row">
-                <select id="hud-cycling-select" class="compact-select hud-cycling-select" aria-label="Cycling Technique">
-                    <option value="Balanced">Cycle: Balanced</option>
-                    <option value="Wellspring">Cycle: Core Wellspring (+Regen)</option>
-                    <option value="PurificationWheel">Cycle: Purification Wheel (+Cap / +Strain)</option>
-                    <option value="RavenousDraw">Cycle: Ravenous Draw (+Speed / Burns Aura)</option>
-                    <option value="StillWater">Cycle: Still Water (-Strain / Slow)</option>
-                    <option value="AspectImprint">Cycle: Aspect Imprint (+Affinity Shift)</option>
-                    <option value="RefiningFilter">Cycle: Refining Filter (Purify / Isolate)</option>
-                </select>
-                <select id="hud-purify-aspect-select" class="compact-select hud-purify-select hidden" aria-label="Filter Target Aspect">
-                    <option value="Pure">Pure</option>
-                    <option value="Fire">Fire</option>
-                    <option value="Water">Water</option>
-                    <option value="Wind">Wind</option>
-                    <option value="Earth">Earth</option>
-                    <option value="Life">Life</option>
-                    <option value="Sword">Sword</option>
-                    <option value="Force">Force</option>
-                </select>
-            </div>
-            <div id="hud-cycling-desc" class="hud-swing">Regen: 1.40/s &bull; Balanced all-around cycling</div>
+            <div id="hud-debug-details" class="hud-debug-details">
+                <div id="hud-cycling-desc" class="hud-swing">Last Cycle: Balanced Cycle &bull; Regen 0.18/s</div>
 
-            <div class="hud-goal-row">
-                <span id="hud-goal-text" class="hud-swing">Path Goal: None</span>
-                <button type="button" id="btn-toggle-goal" class="btn-goal-toggle">Set Goal</button>
-            </div>
-            <div id="hud-goal-editor" class="hud-goal-editor hidden">
-                <div class="hud-goal-inputs">
-                    <select id="goal-primary-select" class="compact-select hud-purify-select" aria-label="Goal Primary Aspect">
-                        <option value="Fire">Fire</option>
-                        <option value="Water">Water</option>
-                        <option value="Wind">Wind</option>
-                        <option value="Earth">Earth</option>
-                        <option value="Life">Life</option>
-                        <option value="Sword">Sword</option>
-                        <option value="Force">Force</option>
-                        <option value="Pure">Pure</option>
-                    </select>
-                    <select id="goal-secondary-select" class="compact-select hud-purify-select" aria-label="Goal Secondary Aspect">
-                        <option value="">Single (100%)</option>
-                        <option value="Fire">Fire</option>
-                        <option value="Water">Water</option>
-                        <option value="Wind">Wind</option>
-                        <option value="Earth">Earth</option>
-                        <option value="Life">Life</option>
-                        <option value="Sword">Sword</option>
-                        <option value="Force">Force</option>
-                        <option value="Pure">Pure</option>
-                    </select>
+                <div class="hud-goal-row">
+                    <span id="hud-goal-text" class="hud-swing">Path Goal: None</span>
+                    <button type="button" id="btn-toggle-goal" class="btn-goal-toggle">Set Goal</button>
                 </div>
-                <div id="goal-ratio-slider-row" class="hud-goal-slider-row hidden">
-                    <input id="goal-ratio-slider" type="range" min="50" max="95" step="5" value="60" />
-                    <span id="goal-ratio-preview" class="hud-swing">60% / 40%</span>
+                <div id="hud-goal-editor" class="hud-goal-editor hidden">
+                    <div class="hud-goal-inputs">
+                        <select id="goal-primary-select" class="compact-select hud-purify-select" aria-label="Goal Primary Aspect">
+                            <option value="Fire">Fire</option>
+                            <option value="Water">Water</option>
+                            <option value="Wind">Wind</option>
+                            <option value="Earth">Earth</option>
+                            <option value="Life">Life</option>
+                            <option value="Sword">Sword</option>
+                            <option value="Force">Force</option>
+                            <option value="Pure">Pure</option>
+                        </select>
+                        <select id="goal-secondary-select" class="compact-select hud-purify-select" aria-label="Goal Secondary Aspect">
+                            <option value="">Single (100%)</option>
+                            <option value="Fire">Fire</option>
+                            <option value="Water">Water</option>
+                            <option value="Wind">Wind</option>
+                            <option value="Earth">Earth</option>
+                            <option value="Life">Life</option>
+                            <option value="Sword">Sword</option>
+                            <option value="Force">Force</option>
+                            <option value="Pure">Pure</option>
+                        </select>
+                    </div>
+                    <div id="goal-ratio-slider-row" class="hud-goal-slider-row hidden">
+                        <input id="goal-ratio-slider" type="range" min="50" max="95" step="5" value="60" />
+                        <span id="goal-ratio-preview" class="hud-swing">60% / 40%</span>
+                    </div>
+                    <div class="hud-goal-actions">
+                        <button type="button" id="btn-save-goal" class="btn-goal-save">Save Goal</button>
+                        <button type="button" id="btn-clear-goal" class="btn-goal-toggle">Clear</button>
+                    </div>
+                    <div id="goal-error-text" class="hud-goal-error hidden"></div>
                 </div>
-                <div class="hud-goal-actions">
-                    <button type="button" id="btn-save-goal" class="btn-goal-save">Save Goal</button>
-                    <button type="button" id="btn-clear-goal" class="btn-goal-toggle">Clear</button>
-                </div>
-                <div id="goal-error-text" class="hud-goal-error hidden"></div>
-            </div>
 
-            <div id="hud-resonance-text" class="hud-resonance">Resonance: Neutral</div>
-            <div id="hud-swing-text" class="hud-swing">Core Stretch: Over 100% &bull; Deficit 100% (Swing @ 50%)</div>
+                <div id="hud-resonance-text" class="hud-resonance">Resonance: Neutral</div>
+                <div id="hud-swing-text" class="hud-swing">Core Stretch: Over 100% &bull; Deficit 100% (Swing @ 50%)</div>
 
-            <div class="hud-stats">
-                <span>Pos <strong id="hud-coords-label">(0.00, 0.00)</strong></span>
-                <span>Chunk <strong id="hud-chunk-label">(0, 0)</strong></span>
-                <span>Nearby <strong id="hud-nearby-label">1</strong></span>
-                <span id="hud-fps-label" class="hud-fps">-- fps</span>
-            </div>
-            <div class="hud-hint">
-                <strong>WASD / Stick</strong> Move &bull; <strong>Space</strong> Cycle &bull; <strong>F</strong> Focus &bull; <strong>E</strong> Strike &bull; <strong>Q</strong> Swap Core
+                <div class="hud-stats">
+                    <span>Pos <strong id="hud-coords-label">(0.00, 0.00)</strong></span>
+                    <span>Chunk <strong id="hud-chunk-label">(0, 0)</strong></span>
+                    <span>Nearby <strong id="hud-nearby-label">1</strong></span>
+                    <span id="hud-fps-label" class="hud-fps">-- fps</span>
+                </div>
+                <div class="hud-hint">
+                    <strong>WASD / Stick</strong> Move &bull; <strong>Space</strong> Cycle &bull; <strong>F</strong> Focus &bull; <strong>E</strong> Strike &bull; <strong>Q</strong> Swap Core
+                </div>
             </div>
         </div>
 
@@ -318,6 +305,161 @@
         <div id="touch-joystick" class="touch-joystick" aria-label="Movement joystick">
             <div class="touch-joystick-ring">
                 <div id="touch-joystick-knob" class="touch-joystick-knob"></div>
+            </div>
+        </div>
+
+        <!-- Character Paper Doll, Equipment Slots, & Interactive Circulatory Cycling Modal -->
+        <div id="character-modal" class="char-modal hidden" role="dialog" aria-modal="true" aria-label="Character & Circulatory Cycling">
+            <div class="char-modal-card">
+                <div class="char-modal-header">
+                    <div class="char-modal-title">
+                        <strong id="char-modal-name">---</strong>
+                        <span id="char-modal-stage" class="badge badge-ok">Foundation</span>
+                        <span id="char-modal-aspect" class="badge badge-admin">Primary Core: Pure</span>
+                    </div>
+                    <button type="button" id="btn-close-character" class="btn-secondary">Close (C / Esc)</button>
+                </div>
+
+                <div class="char-modal-body">
+                    <!-- Primary Column: Paper Doll + Equipment Slots + Cycling Controls right underneath -->
+                    <div class="paper-doll-column">
+                        <div class="paper-doll-stage">
+                            <div class="equip-column">
+                                <div class="equip-slot" title="Head slot (coming soon)">
+                                    <span class="equip-label">Head</span>
+                                    <small>Empty</small>
+                                </div>
+                                <div class="equip-slot" title="Spirit / Amulet slot (coming soon)">
+                                    <span class="equip-label">Amulet</span>
+                                    <small>Empty</small>
+                                </div>
+                                <div class="equip-slot" title="Weapon slot (coming soon)">
+                                    <span class="equip-label">Weapon</span>
+                                    <small>Empty</small>
+                                </div>
+                            </div>
+
+                            <div class="paper-doll-canvas-wrap">
+                                <div class="paper-doll-visual-row">
+                                    <canvas id="paper-doll-canvas" class="paper-doll-canvas"></canvas>
+                                    <div class="pressure-gauge" title="Keep Pressure inside the green sweet-spot band; holding Pressure raises it, releasing lets it decay">
+                                        <span class="pressure-gauge-title">Press</span>
+                                        <div class="pressure-track">
+                                            <div id="cyc-pressure-zone" class="pressure-target-zone"></div>
+                                            <div id="cyc-pressure-fill" class="pressure-fill"></div>
+                                        </div>
+                                        <strong id="cyc-pressure-pct" class="pressure-gauge-pct">0%</strong>
+                                    </div>
+                                </div>
+                                <span class="paper-doll-tip">Click a core to switch &bull; Feather Pressure in the green band</span>
+                            </div>
+
+                            <div class="equip-column">
+                                <div class="equip-slot" title="Robe / Armor slot (coming soon)">
+                                    <span class="equip-label">Robe</span>
+                                    <small>Empty</small>
+                                </div>
+                                <div class="equip-slot" title="Ring slot (coming soon)">
+                                    <span class="equip-label">Ring</span>
+                                    <small>Empty</small>
+                                </div>
+                                <div class="equip-slot" title="Boots slot (coming soon)">
+                                    <span class="equip-label">Boots</span>
+                                    <small>Empty</small>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="cycling-pad">
+                            <div class="cycling-pad-row">
+                                <button type="button" id="cyc-btn-contract" class="cyc-btn">
+                                    <strong>Contract</strong>
+                                    <small>Q &bull; Inward</small>
+                                </button>
+                                <button type="button" id="cyc-btn-expand" class="cyc-btn">
+                                    <strong>Expand</strong>
+                                    <small>E &bull; Outward</small>
+                                </button>
+                                <button type="button" id="cyc-btn-toggle-dir" class="cyc-btn cyc-btn-dir">
+                                    <strong id="cyc-dir-label">Dir: CW ↻</strong>
+                                    <small>R &bull; Flip</small>
+                                </button>
+                            </div>
+
+                            <div class="cycling-pad-row">
+                                <button type="button" id="cyc-btn-pressure" class="cyc-btn cyc-btn-pressure">
+                                    <strong>Hold Pressure</strong>
+                                    <small>W &bull; Raise Intensity</small>
+                                </button>
+                                <button type="button" id="cyc-btn-breath" class="cyc-btn cyc-btn-breath">
+                                    <span class="breath-btn-head">
+                                        <strong>BREATH</strong>
+                                        <small id="cyc-breath-bpm-label">56 BPM &bull; Space</small>
+                                    </span>
+                                    <span class="breath-meter-track">
+                                        <span id="cyc-breath-meter-fill" class="breath-meter-fill"></span>
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Secondary Column (below buttons on mobile): Stats, Telemetry, & Cycling Technique Picker -->
+                    <div class="cycling-cockpit">
+                        <div class="cycling-mini-stats">
+                            <span>Madra: <strong id="cyc-madra-mini">50 / 100.0</strong></span>
+                            <span>Density: <strong id="cyc-density-mini">0%</strong></span>
+                            <span>Strain: <strong id="cyc-strain-mini">0%</strong></span>
+                            <span>Regen: <strong id="cyc-regen-mini">0.180/s</strong></span>
+                        </div>
+
+                        <div class="cycling-telemetry-grid">
+                            <div class="tel-box">
+                                <span class="tel-label">Detected Path</span>
+                                <strong id="cyc-detected-pattern">Balanced Cycle</strong>
+                            </div>
+                            <div class="tel-box">
+                                <span class="tel-label">Flow Quality</span>
+                                <strong id="cyc-flow-quality">0%</strong>
+                            </div>
+                            <div class="tel-box">
+                                <span class="tel-label">Breath Rhythm</span>
+                                <strong id="cyc-breath-rating">Ready (0%)</strong>
+                            </div>
+                            <div class="tel-box">
+                                <span class="tel-label">Loops</span>
+                                <strong id="cyc-loops-count">0</strong>
+                            </div>
+                        </div>
+
+                        <div class="guide-picker">
+                            <label class="field-label" for="cyc-guide-select">Cycling Technique &amp; Guide</label>
+                            <div class="hud-cycling-row">
+                                <select id="cyc-guide-select" class="compact-select hud-cycling-select">
+                                    <option value="Wellspring">Core Wellspring (38 BPM • +Passive Regen)</option>
+                                    <option value="Focus">Core Focus (44 BPM • Tight Circle → Density)</option>
+                                    <option value="PurificationWheel">Purification Wheel (18 BPM Very Slow • CCW +Cap)</option>
+                                    <option value="RavenousDraw">Ravenous Draw (72 BPM Fast • Expand ↔ Contract)</option>
+                                    <option value="StillWater">Still Water (24 BPM Slow • Low Pressure -Strain)</option>
+                                    <option value="AspectImprint">Aspect Imprint (50 BPM • Outer Ring +Shift)</option>
+                                    <option value="RefiningFilter">Refining Filter (32 BPM • CCW Outer Purify)</option>
+                                    <option value="Balanced">Balanced Cycle (56 BPM • CW Mid Ring)</option>
+                                </select>
+                                <select id="cyc-purify-aspect-select" class="compact-select hud-purify-select hidden" aria-label="Filter Target Aspect">
+                                    <option value="Pure">Pure</option>
+                                    <option value="Fire">Fire</option>
+                                    <option value="Water">Water</option>
+                                    <option value="Wind">Wind</option>
+                                    <option value="Earth">Earth</option>
+                                    <option value="Life">Life</option>
+                                    <option value="Sword">Sword</option>
+                                    <option value="Force">Force</option>
+                                </select>
+                            </div>
+                            <p id="cyc-guide-hint" class="guide-hint"></p>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </section>

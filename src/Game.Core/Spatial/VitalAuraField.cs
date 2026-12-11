@@ -63,19 +63,19 @@ public sealed class VitalAuraField
     public const float MinUsableAmount = 0.05f;
     public const float MinVisibleAmount = 1.0f;
     public const float MinVisibleDensity = 0.12f;
-    public const float MaxCellAmount = 5000f;
+    public const float MaxCellAmount = 25000f;
     public const float MaxCellDensity = 5.0f;
 
     private static readonly (float X, float Y, string Aspect, float PeakDensity, float PeakAmount, float Radius)[] StartingValleyLandmarks =
     [
         // Only elemental/path Vital Aura exists in the world; Pure Madra is generated solely by internal core regeneration.
-        (11f, 6f, AuraAspects.Fire, 0.95f, 320f, 6.5f),
-        (-8f, -10f, AuraAspects.Water, 0.92f, 300f, 6.5f),
-        (16f, -10f, AuraAspects.Sword, 0.96f, 320f, 6.5f),
-        (-15f, -2f, AuraAspects.Earth, 0.88f, 280f, 6.5f),
-        (2f, 14f, AuraAspects.Wind, 0.90f, 290f, 6.5f),
-        (-2f, -16f, AuraAspects.Life, 0.92f, 300f, 6.5f),
-        (19f, 15f, AuraAspects.Force, 0.94f, 310f, 6.5f)
+        (11f, 6f, AuraAspects.Fire, 0.95f, 1800f, 6.5f),
+        (-8f, -10f, AuraAspects.Water, 0.92f, 1700f, 6.5f),
+        (16f, -10f, AuraAspects.Sword, 0.96f, 1800f, 6.5f),
+        (-15f, -2f, AuraAspects.Earth, 0.88f, 1600f, 6.5f),
+        (2f, 14f, AuraAspects.Wind, 0.90f, 1650f, 6.5f),
+        (-2f, -16f, AuraAspects.Life, 0.92f, 1700f, 6.5f),
+        (19f, 15f, AuraAspects.Force, 0.94f, 1750f, 6.5f)
     ];
 
     private readonly Dictionary<AuraCellKey, MutableAuraCell> _cells = new(AuraCellKeyComparer.Instance);
@@ -426,7 +426,9 @@ public sealed class VitalAuraField
             {
                 var falloff = 1f - (dist / radius);
                 var density = Math.Clamp(0.95f * (0.45f + 0.55f * falloff) * MathF.Max(1f, zoneMultiplier), 0f, MaxCellDensity);
-                var amount = 200f * falloff * (0.35f + 0.65f * falloff) * MathF.Max(1f, zoneMultiplier);
+                // Substantial natural aura reservoirs (1,400–2,200 peak per cell) so pockets last through sustained cycling.
+                var pocketPeakAmount = 1400f + ((hash >> 16) % 9) * 100f;
+                var amount = pocketPeakAmount * falloff * (0.45f + 0.55f * falloff) * MathF.Max(1f, zoneMultiplier);
                 if (amount > bestAmount)
                 {
                     bestAspect = pocketAspect;

@@ -84,7 +84,7 @@ public sealed class PlayerCharacter
     /// <summary>
     /// Base passive core-affinity Madra regeneration per second.
     /// </summary>
-    public float MadraRegenRate { get; set; } = 1.4f;
+    public float MadraRegenRate { get; set; } = 0.18f;
 
     /// <summary>
     /// Multiplier on Madra drawn while actively Cycling.
@@ -104,7 +104,7 @@ public sealed class PlayerCharacter
     /// <summary>
     /// Base Channel Strain recovery per second when channels are resting.
     /// </summary>
-    public float ChannelRecoveryRate { get; set; } = 22.0f;
+    public float ChannelRecoveryRate { get; set; } = 3.5f;
 
     /// <summary>
     /// Multiplier on permanent <see cref="MadraMax"/> expansion during overcharge/undercharge swings.

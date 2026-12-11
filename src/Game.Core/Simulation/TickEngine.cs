@@ -13,30 +13,31 @@ public sealed class TickEngine
     public const int MinTickRatePerSecond = 1;
     public const int MaxTickRatePerSecond = 60;
 
-    // Baseline tuning constants (modulated by per-character stats stored on PlayerCharacter)
-    private const float OverchargeBaseGrowthPerSecond = 2.6f; // Base MadraMax growth/sec when freshly overcharging
-    private const float UnderchargeBaseGrowthPerSecond = 2.0f;// Base MadraMax growth/sec while freshly in negative deficit
-    private const float UnderchargeCastGrowthBurst = 1.4f;    // Immediate MadraMax stretch when plunging negative via cast
-    private const float OverchargeFatiguePerSecond = 0.24f;   // Slows overcharge growth until core swings below threshold
-    private const float UnderchargeFatiguePerSecond = 0.28f;  // Slows deficit growth until core swings above threshold
-    private const float UnderchargeCastFatigueBurst = 0.22f;
+    // Baseline tuning constants (modulated by per-character stats stored on PlayerCharacter).
+    // Meditative Cradle pacing: players spend 25–45+ seconds (20–35+ rhythmic breaths) per fill or focus session.
+    private const float OverchargeBaseGrowthPerSecond = 0.32f;// Base MadraMax growth/sec when freshly overcharging
+    private const float UnderchargeBaseGrowthPerSecond = 0.25f;// Base MadraMax growth/sec while freshly in negative deficit
+    private const float UnderchargeCastGrowthBurst = 0.25f;   // Immediate MadraMax stretch when plunging negative via cast
+    private const float OverchargeFatiguePerSecond = 0.028f;  // Slows overcharge growth until core swings below threshold
+    private const float UnderchargeFatiguePerSecond = 0.035f; // Slows deficit growth until core swings above threshold
+    private const float UnderchargeCastFatigueBurst = 0.10f;
     private const float MaxCoreCapacityCap = 500f;
-    private const float BaseCycleAuraDrawPerSecond = 14f;     // Aura units consumed from the local cell per second
-    private const float OpposedAuraDrawPerSecond = 2.5f;      // Minimal rejected draw when cycling opposite aura
-    private const float DepletedGroundCycleMadraPerSec = 1.2f;// Bare trace trickle when cycling empty ground
-    private const float CoreRegenCapacityRatio = 0.008f;
-    private const float FocusMadraCostPerSecond = 18f;
-    private const float FocusDensityGainPerSecond = 11f;
-    private const float PureShiftPerSecond = 14f;
-    private const float AspectShiftPerSecond = 4.5f;
-    private const float AttunementDecayPerSecond = 6f;
+    private const float BaseCycleAuraDrawPerSecond = 1.6f;    // Aura units consumed from the local cell per second
+    private const float OpposedAuraDrawPerSecond = 0.35f;     // Minimal rejected draw when cycling opposite aura
+    private const float DepletedGroundCycleMadraPerSec = 0.15f;// Bare trace trickle when cycling empty ground
+    private const float CoreRegenCapacityRatio = 0.0008f;
+    private const float FocusMadraCostPerSecond = 2.0f;
+    private const float FocusDensityGainPerSecond = 1.25f;
+    private const float PureShiftPerSecond = 1.8f;
+    private const float AspectShiftPerSecond = 0.65f;
+    private const float AttunementDecayPerSecond = 1.5f;
     private const float BurnLockoutSeconds = 4.0f;
 
     // Placeholder default Striker technique constants
     public const float StrikerMadraCost = 18f;
     public const float StrikerAuraReleaseAmount = 10f;        // Released Vital Aura (< StrikerMadraCost) on cast
-    private const float StrikerBaseStrainCost = 12f;
-    private const float StrikerDeficitStrainCost = 48f;       // Negative Madra inflicts far more strain than anything else
+    private const float StrikerBaseStrainCost = 10f;
+    private const float StrikerDeficitStrainCost = 42f;       // Negative Madra inflicts far more strain than anything else
     private const float StrikerCooldownSeconds = 0.65f;
     private const float StrikerEffectDurationSeconds = 0.45f;
 
@@ -45,7 +46,7 @@ public sealed class TickEngine
     public const float MinMadraMaxToSplit = 60f;
     private const float CoreSwitchWindowSeconds = 3.5f;       // Rapid-switch strain decays across this window
     private const float CoreSplitStrainCost = 25f;
-    private const float PurifyProgressPerSecond = 0.22f;      // Core purification rate when using Refining Filter
+    private const float PurifyProgressPerSecond = 0.032f;     // Core purification rate when using Refining Filter
 
     private readonly object _simLock = new();
     private readonly Dictionary<string, SimulatedPlayer> _players = new(StringComparer.Ordinal);
@@ -254,6 +255,117 @@ public sealed class TickEngine
     }
 
     /// <summary>
+    /// Updates the player's live manual circulatory controls (Pressure, Rotate Left/Right, Expand/Contract).
+    /// </summary>
+    public bool SetCyclingControl(string connectionId, CyclingControlInput input)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return false;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return false;
+            }
+
+            if (player.BurnSecondsRemaining > 0f)
+            {
+                player.Circulator.ResetControls();
+                return false;
+            }
+
+            player.Circulator.SetControl(input);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Triggers a rhythmic Breath pulse in the player's circulatory cycling system.
+    /// </summary>
+    public CyclingFlowSnapshot? TriggerBreathPulse(string connectionId)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return null;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return null;
+            }
+
+            if (player.BurnSecondsRemaining > 0f)
+            {
+                player.Circulator.ResetControls();
+                return player.Circulator.ToSnapshot();
+            }
+
+            var penalty = player.Circulator.TriggerBreathPulse();
+            if (penalty > 0f)
+            {
+                player.Character.ChannelHeat = MathF.Min(
+                    100f,
+                    player.Character.ChannelHeat + penalty * player.Character.ChannelStrainMultiplier);
+                player.IsDirtyForPersistence = true;
+            }
+
+            return player.Circulator.ToSnapshot();
+        }
+    }
+
+    /// <summary>
+    /// Flips the player's persistent circulatory flow direction between Clockwise (+1) and Counter-Clockwise (-1).
+    /// </summary>
+    public CyclingFlowSnapshot? ToggleCyclingDirection(string connectionId)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return null;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return null;
+            }
+
+            if (player.BurnSecondsRemaining > 0f)
+            {
+                player.Circulator.ResetControls();
+                return player.Circulator.ToSnapshot();
+            }
+
+            player.Circulator.ToggleFlowDirection();
+            return player.Circulator.ToSnapshot();
+        }
+    }
+
+    /// <summary>
+    /// Stops active manual circulatory cycling controls cleanly (e.g., when closing the Character Window).
+    /// </summary>
+    public void StopManualCycling(string connectionId)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return;
+        }
+
+        lock (_simLock)
+        {
+            if (_players.TryGetValue(connectionId, out var player))
+            {
+                player.Circulator.ResetControls();
+            }
+        }
+    }
+
+    /// <summary>
     /// Switches the player's currently active core. Switching rapidly after using another core
     /// applies adjustable Channel Strain scaled by <see cref="PlayerCharacter.CoreSwitchStrainCost"/>.
     /// </summary>
@@ -309,6 +421,7 @@ public sealed class TickEngine
             ch.SyncMirrorsFromActiveCore();
             ch.LastSeenAt = DateTime.UtcNow;
 
+            player.Circulator.SelectPreferredPattern(target.ActiveCyclingTechnique);
             player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
             player.IsDirtyForPersistence = true;
 
@@ -331,7 +444,9 @@ public sealed class TickEngine
     }
 
     /// <summary>
-    /// Selects the cycling technique (and optional purify target aspect) for the character's currently active core.
+    /// Selects the cycling technique (and optional purify target aspect) for the character's currently active core,
+    /// immediately syncing the circulatory Breath tempo and Pressure target zone.
+    /// Selecting "Focus" tunes the circulatory guide/metronome without overwriting the last-used Cycle technique.
     /// </summary>
     public bool TrySetCyclingTechnique(
         string connectionId,
@@ -345,7 +460,8 @@ public sealed class TickEngine
             return false;
         }
 
-        if (!CyclingTechniques.IsValid(techniqueId))
+        var isFocusGuide = string.Equals(techniqueId?.Trim(), "Focus", StringComparison.OrdinalIgnoreCase);
+        if (!isFocusGuide && !CyclingTechniques.IsValid(techniqueId))
         {
             message = $"Unknown cycling technique '{techniqueId}'.";
             return false;
@@ -361,10 +477,19 @@ public sealed class TickEngine
 
             var ch = player.Character;
             var core = ch.EnsureActiveCore();
+
+            if (isFocusGuide)
+            {
+                player.Circulator.SelectPreferredPattern("Focus");
+                message = $"Circulatory guide tuned to Core Focus (last cycle remains {CyclingTechniques.Get(core.ActiveCyclingTechnique).DisplayName}).";
+                return true;
+            }
+
             var normalized = CyclingTechniques.Normalize(techniqueId);
             var def = CyclingTechniques.Get(normalized);
 
             core.ActiveCyclingTechnique = normalized;
+            player.Circulator.SelectPreferredPattern(normalized);
 
             if (!string.IsNullOrWhiteSpace(targetPurifyAspect) && AuraAspects.IsValid(targetPurifyAspect))
             {
@@ -1039,6 +1164,8 @@ public sealed class TickEngine
             player.CoreSwitchStressWindow = MathF.Max(0f, player.CoreSwitchStressWindow - dt);
         }
 
+        var (loopCompleted, turbulenceStrain) = player.Circulator.Step(dt);
+
         var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y);
         player.LastAmbientAspect = ambient.Aspect;
         player.LastAmbientSecondaryAspect = ambient.SecondaryAspect;
@@ -1053,7 +1180,36 @@ public sealed class TickEngine
         Dictionary<string, float>? targetMix = string.IsNullOrWhiteSpace(core.TargetAspectRatioJson)
             ? null
             : CoreAspectMix.Parse(core.TargetAspectRatioJson);
-        var tech = CyclingTechniques.Get(core.ActiveCyclingTechnique);
+
+        var isManualFlow = player.Circulator.IsManualActive && player.Circulator.FlowQuality >= 0.12f;
+        var isManualFocus = isManualFlow && string.Equals(player.Circulator.DetectedPattern, "Focus", StringComparison.OrdinalIgnoreCase);
+        var isManualCycle = isManualFlow && !isManualFocus;
+        var effectiveAction = isManualFocus
+            ? CoreAction.Focus
+            : isManualCycle
+                ? CoreAction.Cycle
+                : player.ActiveAction;
+
+        // When manually circulating, the detected physical path drives the active cycling technique & FlowQuality multiplier,
+        // and updates the core's remembered last-used cycling technique for quick external cycling!
+        var activeTechniqueId = isManualCycle
+            ? player.Circulator.DetectedPattern
+            : core.ActiveCyclingTechnique;
+        if (isManualCycle && CyclingTechniques.IsValid(activeTechniqueId))
+        {
+            var normalizedManual = CyclingTechniques.Normalize(activeTechniqueId);
+            if (!string.Equals(core.ActiveCyclingTechnique, normalizedManual, StringComparison.OrdinalIgnoreCase))
+            {
+                core.ActiveCyclingTechnique = normalizedManual;
+                player.Circulator.SyncPreferredPattern(normalizedManual);
+                player.IsDirtyForPersistence = true;
+            }
+        }
+        var tech = CyclingTechniques.Get(activeTechniqueId);
+        var flowMult = isManualFlow ? Math.Clamp(player.Circulator.FlowQuality, 0.35f, 1.50f) : 1.0f;
+        var rhythmStrainMult = isManualFlow ? (1.15f - 0.35f * player.Circulator.BreathSyncScore) : 1.0f;
+        var loopBonusDt = isManualFlow && loopCompleted && player.Circulator.FlowQuality >= 0.65f ? dt * 1.8f : 0f;
+        var effectiveDt = (dt + loopBonusDt) * flowMult;
 
         // Determine effective incoming aspect (Refining Filter isolates a chosen aspect from mixed ambient aura).
         var purifyTarget = !string.IsNullOrWhiteSpace(core.TargetPurifyAspect)
@@ -1115,9 +1271,13 @@ public sealed class TickEngine
         }
 
         // Enforce Focus guard: cannot Focus when active core's Madra is <= 0.
-        if (player.ActiveAction == CoreAction.Focus && core.MadraCurrent <= 0.05f)
+        if (effectiveAction == CoreAction.Focus && core.MadraCurrent <= 0.05f)
         {
-            player.ActiveAction = CoreAction.None;
+            if (player.ActiveAction == CoreAction.Focus)
+            {
+                player.ActiveAction = CoreAction.None;
+            }
+            effectiveAction = CoreAction.None;
         }
 
         // Handle active Channel Burn lockout first (overcharge stays intact—no decay).
@@ -1125,17 +1285,24 @@ public sealed class TickEngine
         {
             player.BurnSecondsRemaining = MathF.Max(0f, player.BurnSecondsRemaining - dt);
             player.ActiveAction = CoreAction.None;
+            player.Circulator.ResetControls();
             ch.ChannelHeat = MathF.Max(0f, ch.ChannelHeat - ch.ChannelRecoveryRate * 1.15f * dt);
             ch.SyncMirrorsFromActiveCore();
             player.IsDirtyForPersistence = true;
             return;
         }
 
+        if (turbulenceStrain > 0f)
+        {
+            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + turbulenceStrain * ch.ChannelStrainMultiplier);
+            player.IsDirtyForPersistence = true;
+        }
+
         // Passive core Madra trickle runs independently for EVERY core owned by the character
         // (never overcharges past each core's MadraMax).
         foreach (var c in ch.Cores)
         {
-            var isFocusingThisCore = c.Id == core.Id && player.ActiveAction == CoreAction.Focus;
+            var isFocusingThisCore = c.Id == core.Id && effectiveAction == CoreAction.Focus;
             if (!isFocusingThisCore && c.MadraCurrent < c.MadraMax)
             {
                 var passiveRegen = (c.MadraRegenRate + c.MadraMax * CoreRegenCapacityRatio) * dt;
@@ -1161,7 +1328,7 @@ public sealed class TickEngine
             }
         }
 
-        if (player.ActiveAction == CoreAction.Cycle)
+        if (effectiveAction == CoreAction.Cycle)
         {
             player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
             var fullnessRatio = core.MadraMax > 0f ? core.MadraCurrent / core.MadraMax : 0f;
@@ -1170,23 +1337,23 @@ public sealed class TickEngine
             // Strain curve uses core's CoreSwingThreshold: gentle below threshold, moderate above,
             // steep while overcharging, and severest when pulling out of negative Madra.
             float baseCycleStrain = isNegative
-                ? 36f
+                ? 5.5f
                 : fullnessRatio < core.CoreSwingThreshold
-                    ? 4.5f
+                    ? 0.55f
                     : isOvercharging
-                        ? 26f
-                        : 11f;
+                        ? 3.2f
+                        : 1.35f;
 
             float madraGain = 0f;
-            float strainGainRate = baseCycleStrain * tech.StrainMultiplier;
+            float strainGainRate = baseCycleStrain * tech.StrainMultiplier * rhythmStrainMult;
             float relativeDensity = 0f;
             float consumedAura = 0f;
 
             if (hasUsableAura)
             {
                 var requestedAura = (isOpposite
-                    ? OpposedAuraDrawPerSecond
-                    : BaseCycleAuraDrawPerSecond * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier) * dt;
+                    ? OpposedAuraDrawPerSecond * dt
+                    : BaseCycleAuraDrawPerSecond * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier * effectiveDt);
 
                 var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, requestedAura);
                 consumedAura = drawn.ConsumedAmount;
@@ -1205,7 +1372,7 @@ public sealed class TickEngine
                 if (isOpposite)
                 {
                     madraGain = consumedAura * 0.15f;
-                    strainGainRate = MathF.Max(strainGainRate, 38f * tech.StrainMultiplier);
+                    strainGainRate = MathF.Max(strainGainRate, 6.0f * tech.StrainMultiplier);
                 }
                 else
                 {
@@ -1220,14 +1387,14 @@ public sealed class TickEngine
 
                     if (!isHarmonious)
                     {
-                        strainGainRate += (hasPure ? 3f : 9f) * tech.StrainMultiplier;
+                        strainGainRate += (hasPure ? 0.4f : 1.2f) * tech.StrainMultiplier * rhythmStrainMult;
                     }
 
                     // Refining Filter purifies a mixed core toward the target aspect (and rejects unwanted secondary aura).
                     if (tech.IsPurifier)
                     {
                         var purifyResistance = CoreDensityScale.GetAffinityShiftResistance(core.CoreDensity);
-                        CoreAspectMix.PurifyToward(coreMix, purifyTarget, (PurifyProgressPerSecond / purifyResistance) * dt);
+                        CoreAspectMix.PurifyToward(coreMix, purifyTarget, (PurifyProgressPerSecond / purifyResistance) * effectiveDt);
 
                         if (purifierFoundTarget && CoreAspectMix.GetWeight(coreMix, purifyTarget) < 0.98f)
                         {
@@ -1236,7 +1403,7 @@ public sealed class TickEngine
                             var drawFrac = requestedAura > 0f ? Math.Clamp(consumedAura / requestedAura, 0f, 1f) : 0f;
                             var blendDelta = ((shiftBase * tech.AffinityShiftMultiplier * targetRatioMult *
                                 (0.5f + MathF.Min(2.5f, drawn.Density)) * drawFrac) /
-                                (purifyResistance * 100f)) * dt;
+                                (purifyResistance * 100f)) * effectiveDt;
                             CoreAspectMix.BlendIn(coreMix, purifyTarget, blendDelta);
                         }
                     }
@@ -1254,7 +1421,7 @@ public sealed class TickEngine
                             var primaryRatioMult = CoreAspectMix.GetTargetRatioSpeedMultiplier(coreMix, targetMix, effectiveAspect);
                             var blendDelta = ((shiftBase * tech.AffinityShiftMultiplier * primaryRatioMult * primaryShare *
                                 (0.5f + MathF.Min(2.5f, drawn.Density)) * drawFrac) /
-                                (densityResistance * 100f)) * dt;
+                                (densityResistance * 100f)) * effectiveDt;
                             CoreAspectMix.BlendIn(coreMix, effectiveAspect, blendDelta);
                         }
 
@@ -1265,7 +1432,7 @@ public sealed class TickEngine
                             var secondaryRatioMult = CoreAspectMix.GetTargetRatioSpeedMultiplier(coreMix, targetMix, effectiveSecondary);
                             var secDelta = ((shiftBase * tech.AffinityShiftMultiplier * secondaryRatioMult * effectiveSecondaryRatio *
                                 (0.5f + MathF.Min(2.5f, drawn.Density)) * drawFrac) /
-                                (densityResistance * 100f)) * dt;
+                                (densityResistance * 100f)) * effectiveDt;
                             CoreAspectMix.BlendIn(coreMix, effectiveSecondary, secDelta);
                         }
                     }
@@ -1276,7 +1443,7 @@ public sealed class TickEngine
                         var regenDiminish = MathF.Max(0.15f, 1f - (core.MadraRegenRate / (CyclingTechniques.MaxPassiveRegenRate + 2f)));
                         core.MadraRegenRate = MathF.Min(
                             CyclingTechniques.MaxPassiveRegenRate,
-                            core.MadraRegenRate + tech.PassiveRegenGrowthPerSecond * regenDiminish * dt);
+                            core.MadraRegenRate + tech.PassiveRegenGrowthPerSecond * regenDiminish * effectiveDt);
                     }
                 }
             }
@@ -1285,22 +1452,23 @@ public sealed class TickEngine
                 // No ambient Vital Aura here: Pure cores circulate & overcharge internally (there is no Pure aura in the world),
                 // while aspected cores receive only minimal trickle unless using Wellspring/RefiningFilter internally.
                 madraGain = coreIsPure
-                    ? (core.MadraRegenRate * 1.4f + 2.0f) * core.CycleEfficiencyMultiplier * tech.AuraToMadraEfficiency * dt
-                    : DepletedGroundCycleMadraPerSec * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier * dt;
+                    ? (core.MadraRegenRate * 1.4f + 0.45f) * core.CycleEfficiencyMultiplier * tech.AuraToMadraEfficiency * effectiveDt
+                    : DepletedGroundCycleMadraPerSec * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier * effectiveDt;
 
                 if (tech.IsPurifier)
                 {
                     var purifyResistance = CoreDensityScale.GetAffinityShiftResistance(core.CoreDensity);
-                    CoreAspectMix.PurifyToward(coreMix, purifyTarget, (PurifyProgressPerSecond * 0.75f / purifyResistance) * dt);
+                    CoreAspectMix.PurifyToward(coreMix, purifyTarget, (PurifyProgressPerSecond * 0.75f / purifyResistance) * effectiveDt);
                 }
 
                 if (tech.PassiveRegenGrowthPerSecond > 0f && core.MadraRegenRate < CyclingTechniques.MaxPassiveRegenRate)
                 {
                     var regenDiminish = MathF.Max(0.15f, 1f - (core.MadraRegenRate / (CyclingTechniques.MaxPassiveRegenRate + 2f)));
-                    var internalBonus = coreIsPure ? 1.0f : 0.55f;
+                    // Dry-ground internal cycling still strengthens passive regen, just slower than cycling rich ambient aura.
+                    var internalBonus = coreIsPure ? 0.65f : 0.45f;
                     core.MadraRegenRate = MathF.Min(
                         CyclingTechniques.MaxPassiveRegenRate,
-                        core.MadraRegenRate + tech.PassiveRegenGrowthPerSecond * internalBonus * regenDiminish * dt);
+                        core.MadraRegenRate + tech.PassiveRegenGrowthPerSecond * internalBonus * regenDiminish * effectiveDt);
                 }
             }
 
@@ -1308,8 +1476,10 @@ public sealed class TickEngine
             core.AspectCompositionJson = CoreAspectMix.Serialize(coreMix);
             SyncAttunementReadout(ch, coreMix, effectiveAspect, isOpposite);
 
-            // Overcharging expands MadraMax with diminishing returns (OverchargeFatigue) until core swings below threshold.
-            // Pure cores can overcharge internally via circulation (e.g., Purification Wheel); aspected cores need real aura.
+            // Core capacity expansion:
+            // 1. Overcharging with Vital Aura (or Pure internal overcharge) stretches MadraMax at full speed.
+            // 2. Internal dry-ground / non-overcharged cycling (e.g., Purification Wheel with no aura, like Lindon)
+            //    still slowly presses your own Madra against the core walls to stretch MadraMax (~0.30x slower so Aura stays vital!).
             var canOverchargeHere = !isOpposite && (consumedAura > 0f || coreIsPure);
             if (isOvercharging && canOverchargeHere)
             {
@@ -1321,12 +1491,26 @@ public sealed class TickEngine
                     {
                         var auraBonus = consumedAura > 0f
                             ? (isHarmonious ? Math.Clamp(relativeDensity, 0.4f, 2.2f) : 0.65f)
-                            : 0.90f; // Internal Pure core circulation (e.g., Heaven & Earth Purification Wheel)
+                            : 0.75f; // Internal Pure core overcharge circulation
                         core.MadraMax = MathF.Min(
                             MaxCoreCapacityCap,
-                            core.MadraMax + OverchargeBaseGrowthPerSecond * auraBonus * overEff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * dt);
+                            core.MadraMax + OverchargeBaseGrowthPerSecond * auraBonus * overEff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * effectiveDt);
                         core.OverchargeFatigue = MathF.Min(1f, core.OverchargeFatigue + OverchargeFatiguePerSecond * tech.FatigueBuildMultiplier * dt);
                     }
+                }
+            }
+            else if (!isOpposite && core.MadraCurrent > 0.05f && tech.CoreGrowthMultiplier >= 0.70f && core.MadraMax < MaxCoreCapacityCap)
+            {
+                // Internal dry-ground / sub-capacity grinding: stretches MadraMax slowly using your own stored Madra!
+                var overEff = GetFatigueEfficiency(core.OverchargeFatigue);
+                if (overEff > 0.001f)
+                {
+                    var fullnessFactor = Math.Clamp(core.MadraCurrent / MathF.Max(1f, core.MadraMax), 0.25f, 1.0f);
+                    var internalScale = hasUsableAura ? 0.22f : 0.30f; // Slower than aura overcharging so finding Vital Aura remains essential
+                    core.MadraMax = MathF.Min(
+                        MaxCoreCapacityCap,
+                        core.MadraMax + OverchargeBaseGrowthPerSecond * internalScale * fullnessFactor * overEff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * effectiveDt);
+                    core.OverchargeFatigue = MathF.Min(1f, core.OverchargeFatigue + OverchargeFatiguePerSecond * 0.35f * tech.FatigueBuildMultiplier * dt);
                 }
             }
 
@@ -1341,7 +1525,7 @@ public sealed class TickEngine
             ch.LastSeenAt = now;
             player.IsDirtyForPersistence = true;
         }
-        else if (player.ActiveAction == CoreAction.Focus)
+        else if (effectiveAction == CoreAction.Focus)
         {
             player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
             var (_, stageCeiling) = CoreDensityScale.GetStageRange(ch.Stage);
@@ -1349,15 +1533,15 @@ public sealed class TickEngine
             // Focus requires positive Madra and compresses up to the current stage's density breakpoint.
             if (core.MadraCurrent > 0.05f && core.CoreDensity < stageCeiling)
             {
-                var madraSpent = MathF.Min(core.MadraCurrent, FocusMadraCostPerSecond * dt);
-                var spendRatio = madraSpent / (FocusMadraCostPerSecond * dt);
+                var madraSpent = MathF.Min(core.MadraCurrent, FocusMadraCostPerSecond * effectiveDt);
+                var spendRatio = effectiveDt > 0f ? madraSpent / (FocusMadraCostPerSecond * effectiveDt) : 0f;
                 var pressureBonus = core.MadraCurrent >= core.MadraMax ? 1.3f : 1.0f;
-                var focusStrainRate = core.MadraCurrent >= core.MadraMax ? 30f : 24f;
+                var focusStrainRate = (core.MadraCurrent >= core.MadraMax ? 4.0f : 3.2f) * rhythmStrainMult;
 
                 core.MadraCurrent = MathF.Max(0f, core.MadraCurrent - madraSpent);
                 core.CoreDensity = MathF.Min(
                     stageCeiling,
-                    core.CoreDensity + FocusDensityGainPerSecond * spendRatio * pressureBonus * core.FocusEfficiencyMultiplier * dt);
+                    core.CoreDensity + FocusDensityGainPerSecond * spendRatio * pressureBonus * core.FocusEfficiencyMultiplier * effectiveDt);
                 ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + focusStrainRate * ch.ChannelStrainMultiplier * dt);
                 ch.LastSeenAt = now;
                 player.IsDirtyForPersistence = true;
@@ -1460,7 +1644,7 @@ public sealed class TickEngine
     private static void SanitizeCharacterStats(PlayerCharacter ch)
     {
         if (ch.ChannelStrainMultiplier <= 0f) ch.ChannelStrainMultiplier = 1.0f;
-        if (ch.ChannelRecoveryRate <= 0f) ch.ChannelRecoveryRate = 22.0f;
+        if (ch.ChannelRecoveryRate <= 0f) ch.ChannelRecoveryRate = 3.5f;
         if (ch.CoreSplitRetentionRatio < 0.25f || ch.CoreSplitRetentionRatio > 0.50f) ch.CoreSplitRetentionRatio = 0.40f;
         if (ch.CoreSwitchStrainCost < 0f || ch.CoreSwitchStrainCost > 60f) ch.CoreSwitchStrainCost = 14.0f;
 
@@ -1488,7 +1672,7 @@ public sealed class TickEngine
             if (core.CoreSwingThreshold <= 0.05f || core.CoreSwingThreshold >= 0.95f) core.CoreSwingThreshold = 0.50f;
             if (core.OverchargeLimitRatio <= 1.0f) core.OverchargeLimitRatio = 1.25f;
             if (core.UnderchargeLimitRatio <= 0f) core.UnderchargeLimitRatio = 0.25f;
-            if (core.MadraRegenRate <= 0f) core.MadraRegenRate = 1.4f;
+            if (core.MadraRegenRate <= 0f) core.MadraRegenRate = 0.18f;
             if (core.CycleEfficiencyMultiplier <= 0f) core.CycleEfficiencyMultiplier = 1.0f;
             if (core.FocusEfficiencyMultiplier <= 0f) core.FocusEfficiencyMultiplier = 1.0f;
             if (core.CoreGrowthMultiplier <= 0f) core.CoreGrowthMultiplier = 1.0f;
@@ -1528,6 +1712,10 @@ public sealed class TickEngine
                 continue;
             }
 
+            var visibleAction = other.Circulator.IsManualActive && other.Circulator.FlowQuality >= 0.12f
+                ? (string.Equals(other.Circulator.DetectedPattern, "Focus", StringComparison.OrdinalIgnoreCase) ? "Focus" : "Cycle")
+                : other.ActiveAction.ToString();
+
             entities.Add(new WorldEntitySnapshot(
                 CharacterId: other.Character.Id,
                 Name: other.Character.Name,
@@ -1539,7 +1727,7 @@ public sealed class TickEngine
                 FacingY: other.FacingY,
                 ChunkX: other.CurrentChunk.X,
                 ChunkY: other.CurrentChunk.Y,
-                ActiveAction: other.ActiveAction.ToString(),
+                ActiveAction: visibleAction,
                 IsBurned: other.BurnSecondsRemaining > 0f));
         }
 
@@ -1629,7 +1817,8 @@ public sealed class TickEngine
             PerceivedAmbientAmount: MathF.Round(viewer.LastAmbientAmount, 1),
             ActiveCoreId: activeCore.Id,
             ActiveCoreName: activeCore.Name,
-            Cores: coreSummaries);
+            Cores: coreSummaries,
+            CyclingFlow: viewer.Circulator.ToSnapshot());
 
         IReadOnlyList<VitalAuraCell>? auraCells = ruleSet.CanPerceiveVitalAura
             ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius)
@@ -1685,10 +1874,12 @@ public sealed class TickEngine
             Session = session;
             Character = character;
             CurrentChunk = initialChunk;
+            Circulator = new CyclingCirculator(character.ResonanceSeed, character.EnsureActiveCore().ActiveCyclingTechnique);
         }
 
         public ActiveSession Session { get; }
         public PlayerCharacter Character { get; }
+        public CyclingCirculator Circulator { get; }
         public ChunkCoord CurrentChunk { get; set; }
         public MovementInput Input { get; set; } = MovementInput.Zero;
         public CoreAction ActiveAction { get; set; } = CoreAction.None;

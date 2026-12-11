@@ -54,7 +54,7 @@ public sealed class PlayerCore
 
     public float UnderchargeLimitRatio { get; set; } = 0.25f;
 
-    public float MadraRegenRate { get; set; } = 1.4f;
+    public float MadraRegenRate { get; set; } = 0.18f;
 
     public float CycleEfficiencyMultiplier { get; set; } = 1.0f;
 

@@ -46,7 +46,7 @@ public static class CyclingTechniques
                 CoreGrowthMultiplier: 1.0f,
                 FatigueBuildMultiplier: 1.0f,
                 AffinityShiftMultiplier: 1.0f,
-                PassiveRegenGrowthPerSecond: 0f,
+                PassiveRegenGrowthPerSecond: 0.004f,
                 IsPurifier: false),
 
             [Wellspring] = new(
@@ -59,7 +59,7 @@ public static class CyclingTechniques
                 CoreGrowthMultiplier: 0.25f,
                 FatigueBuildMultiplier: 1.0f,
                 AffinityShiftMultiplier: 0.50f,
-                PassiveRegenGrowthPerSecond: 0.16f,
+                PassiveRegenGrowthPerSecond: 0.020f,
                 IsPurifier: false),
 
             [PurificationWheel] = new(
@@ -72,7 +72,7 @@ public static class CyclingTechniques
                 CoreGrowthMultiplier: 2.40f,
                 FatigueBuildMultiplier: 0.65f,
                 AffinityShiftMultiplier: 0.70f,
-                PassiveRegenGrowthPerSecond: 0f,
+                PassiveRegenGrowthPerSecond: 0.005f,
                 IsPurifier: false),
 
             [RavenousDraw] = new(
@@ -98,7 +98,7 @@ public static class CyclingTechniques
                 CoreGrowthMultiplier: 0.75f,
                 FatigueBuildMultiplier: 0.90f,
                 AffinityShiftMultiplier: 0.65f,
-                PassiveRegenGrowthPerSecond: 0f,
+                PassiveRegenGrowthPerSecond: 0.005f,
                 IsPurifier: false),
 
             [AspectImprint] = new(

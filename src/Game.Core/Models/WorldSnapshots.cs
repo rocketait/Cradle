@@ -35,6 +35,37 @@ public sealed record StrikerEffectSnapshot(
     float Progress);
 
 /// <summary>
+/// Player's live manual cycling controls from the Character Paper Doll circulatory system.
+/// </summary>
+public readonly record struct CyclingControlInput(
+    bool Pressure,
+    int FlowDirection, // -1 = CCW, +1 = CW (0 = keep current persistent direction)
+    int RadialDir);    // -1 = Contract inward, 0 = Hold, +1 = Expand outward
+
+/// <summary>
+/// Live server-authoritative snapshot of the player's Madra circulating through their body channels.
+/// </summary>
+public sealed record CyclingFlowSnapshot(
+    bool IsManualActive,
+    float StreamAngle,
+    float AngularVelocity,
+    float StreamRadius,
+    float PressureLevel,
+    float TargetPressureMin,
+    float TargetPressureMax,
+    bool IsPressureInZone,
+    float BreathPhase,
+    float BreathBpm,
+    float BreathSyncScore,
+    string LastBreathRating,
+    float FlowQuality,
+    string DetectedPattern,
+    int CompletedLoops,
+    bool PressureActive,
+    int FlowDirection,
+    int RadialDir);
+
+/// <summary>
 /// Compact per-core summary included in <see cref="PlayerCoreSnapshot"/> so players can view and switch split cores.
 /// </summary>
 public sealed record PlayerCoreSummarySnapshot(
@@ -92,7 +123,8 @@ public sealed record PlayerCoreSnapshot(
     float? PerceivedAmbientAmount,
     Guid ActiveCoreId,
     string ActiveCoreName,
-    IReadOnlyList<PlayerCoreSummarySnapshot> Cores);
+    IReadOnlyList<PlayerCoreSummarySnapshot> Cores,
+    CyclingFlowSnapshot? CyclingFlow = null);
 
 /// <summary>
 /// Stage-filtered world snapshot scoped to a specific player's zone and spatial chunk neighborhood.

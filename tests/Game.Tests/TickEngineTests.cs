@@ -293,7 +293,7 @@ public sealed class TickEngineTests
         engine.EnterWorld("conn-opposed", opposedChar);
         Assert.True(engine.SetCoreAction("conn-opposed", CoreAction.Cycle));
 
-        for (var i = 0; i < 90; i++) // 3s at 38 heat/sec -> hits 100% and burns
+        for (var i = 0; i < 540; i++) // 18s at 6 heat/sec -> hits 100% and burns
         {
             engine.StepOnce();
         }
@@ -353,12 +353,12 @@ public sealed class TickEngineTests
             "Expected Pure -> Fire to shift significantly faster than Sword -> Fire.");
 
         // Continue cycling (cooling briefly between bursts) until Pure completes shift to Fire.
-        for (var burst = 0; burst < 4; burst++)
+        for (var burst = 0; burst < 20; burst++)
         {
             engine.SetCoreAction("conn-p", CoreAction.None);
             for (var cool = 0; cool < 60; cool++) engine.StepOnce();
             engine.SetCoreAction("conn-p", CoreAction.Cycle);
-            for (var cyc = 0; cyc < 75; cyc++) engine.StepOnce();
+            for (var cyc = 0; cyc < 180; cyc++) engine.StepOnce();
         }
 
         Assert.True(engine.TryGetCharacterState("conn-p", out var shifted));
@@ -384,14 +384,14 @@ public sealed class TickEngineTests
 
         engine.EnterWorld("conn-regen", character);
 
-        // Idle for 2 seconds -> passive regen trickles upward.
+        // Idle for 2 seconds -> passive regen trickles upward slowly.
         for (var i = 0; i < 60; i++)
         {
             engine.StepOnce();
         }
 
         Assert.True(engine.TryGetCharacterState("conn-regen", out var afterIdle));
-        Assert.True(afterIdle!.MadraCurrent > 53f, "Expected passive core Madra trickle regen.");
+        Assert.True(afterIdle!.MadraCurrent > 50.3f, $"Expected passive core Madra trickle regen, got {afterIdle.MadraCurrent}");
         Assert.True(afterIdle.MadraCurrent <= 100f, "Passive regen must never overfill past MadraMax.");
     }
 
@@ -561,7 +561,7 @@ public sealed class TickEngineTests
 
         var afterCast = engine.BuildWorldSnapshotForConnection("conn-def")!.SelfCore!;
         Assert.True(afterCast.MadraCurrent < 0f, "Expected Striker cast to push Madra negative.");
-        Assert.True(afterCast.ChannelStrain >= 45f, $"Expected severest Channel Strain on deficit cast, got {afterCast.ChannelStrain}");
+        Assert.True(afterCast.ChannelStrain >= 40f, $"Expected severest Channel Strain on deficit cast, got {afterCast.ChannelStrain}");
         Assert.True(afterCast.MadraMax > 100f, "Expected negative Madra plunge to expand MadraMax.");
         Assert.True(afterCast.UnderchargeGrowthEfficiency < 100f, "Expected undercharge fatigue to accumulate.");
         Assert.False(afterCast.CanFocus, "Cannot Focus while Madra is negative.");
@@ -606,7 +606,7 @@ public sealed class TickEngineTests
 
         // Focusing from small positive Madra compresses until 0, then automatically stops without going negative.
         Assert.True(engine.SetCoreAction("conn-tiny", CoreAction.Focus));
-        for (var i = 0; i < 45; i++) // 1.5 seconds (more than enough to drain 6 Madra)
+        for (var i = 0; i < 120; i++) // 4 seconds (at 2.0 Madra/s -> drains 6 Madra cleanly)
         {
             engine.StepOnce();
         }
@@ -709,28 +709,28 @@ public sealed class TickEngineTests
         engine.EnterWorld("conn-swing", character);
         engine.SetCoreAction("conn-swing", CoreAction.Cycle);
 
-        // Measure first 1s of overcharge growth vs third 1s of sustained overcharge growth.
+        // Measure first 3s of overcharge growth vs later 3s of sustained overcharge growth.
         var startMax = 100f;
-        for (var i = 0; i < 30; i++) engine.StepOnce();
-        engine.TryGetCharacterState("conn-swing", out var after1s);
-        var firstSecondGain = after1s!.MadraMax - startMax;
-
-        for (var i = 0; i < 60; i++) engine.StepOnce();
+        for (var i = 0; i < 90; i++) engine.StepOnce();
         engine.TryGetCharacterState("conn-swing", out var after3s);
-        var prevMax = after3s!.MadraMax;
+        var firstWindowGain = after3s!.MadraMax - startMax;
 
-        for (var i = 0; i < 30; i++) engine.StepOnce();
-        engine.TryGetCharacterState("conn-swing", out var after4s);
-        var fourthSecondGain = after4s!.MadraMax - prevMax;
+        for (var i = 0; i < 300; i++) engine.StepOnce();
+        engine.TryGetCharacterState("conn-swing", out var after13s);
+        var prevMax = after13s!.MadraMax;
 
-        Assert.True(firstSecondGain > 0f, "Expected initial overcharge growth.");
-        Assert.True(after4s.OverchargeFatigue > 0.3f, "Expected overcharge fatigue to accumulate.");
-        Assert.True(fourthSecondGain < firstSecondGain * 0.65f,
-            $"Expected diminishing returns while staying overcharged (1st sec: {firstSecondGain}, 4th sec: {fourthSecondGain}).");
+        for (var i = 0; i < 90; i++) engine.StepOnce();
+        engine.TryGetCharacterState("conn-swing", out var after16s);
+        var lateWindowGain = after16s!.MadraMax - prevMax;
+
+        Assert.True(firstWindowGain > 0f, "Expected initial overcharge growth.");
+        Assert.True(after16s.OverchargeFatigue > 0.3f, "Expected overcharge fatigue to accumulate.");
+        Assert.True(lateWindowGain < firstWindowGain * 0.65f,
+            $"Expected diminishing returns while staying overcharged (1st window: {firstWindowGain}, late window: {lateWindowGain}).");
 
         // Now spend Madra via Focus/Striker down to 65% (still ABOVE custom 60% threshold): fatigue must NOT reset yet.
         engine.SetCoreAction("conn-swing", CoreAction.Focus);
-        for (var i = 0; i < 150; i++)
+        for (var i = 0; i < 900; i++)
         {
             engine.StepOnce();
             engine.TryGetCharacterState("conn-swing", out var check);
@@ -741,7 +741,7 @@ public sealed class TickEngineTests
         Assert.True(aboveThreshold.OverchargeFatigue > 0.3f, "Fatigue must stay active above custom 60% threshold.");
 
         // Drop below custom 60% threshold: OverchargeFatigue must immediately reset to 0!
-        for (var i = 0; i < 150; i++)
+        for (var i = 0; i < 900; i++)
         {
             engine.StepOnce();
             engine.TryGetCharacterState("conn-swing", out var check);
@@ -774,7 +774,7 @@ public sealed class TickEngineTests
 
         // Cycle back up past 60% threshold -> UnderchargeFatigue resets to 0.
         engine.SetCoreAction("conn-uswing", CoreAction.Cycle);
-        for (var i = 0; i < 120; i++)
+        for (var i = 0; i < 600; i++)
         {
             engine.StepOnce();
             engine.TryGetCharacterState("conn-uswing", out var check);
@@ -895,7 +895,7 @@ public sealed class TickEngineTests
         engine.EnterWorld("conn-bt", character);
         Assert.True(engine.SetCoreAction("conn-bt", CoreAction.Focus));
 
-        for (var i = 0; i < 30; i++) // 1 second of compression -> +11–14% density -> reaches 100%
+        for (var i = 0; i < 180; i++) // 6 seconds of compression -> reaches 100%
         {
             engine.StepOnce();
         }
@@ -922,7 +922,7 @@ public sealed class TickEngineTests
 
         // Focusing as Copper advances continuous CoreDensity into the 100..200 bracket.
         Assert.True(engine.SetCoreAction("conn-bt", CoreAction.Focus));
-        for (var i = 0; i < 30; i++) engine.StepOnce();
+        for (var i = 0; i < 150; i++) engine.StepOnce();
         var copperAfterFocus = engine.BuildWorldSnapshotForConnection("conn-bt")!.SelfCore!;
         Assert.True(copperAfterFocus.CoreDensity > 105f);
         Assert.True(copperAfterFocus.CoreDensityStagePercent > 5f);
@@ -965,8 +965,8 @@ public sealed class TickEngineTests
         engine.EnterWorld("conn-drain", cycler);
         engine.SetCoreAction("conn-drain", CoreAction.Cycle);
 
-        // Cycle for 2 seconds (requests ~28 aura -> fully exhausts the 20-unit pocket).
-        for (var i = 0; i < 60; i++)
+        // Cycle for 14 seconds (at 1.6 aura/s -> fully exhausts the 20-unit pocket).
+        for (var i = 0; i < 420; i++)
         {
             engine.StepOnce();
         }
@@ -1237,8 +1237,8 @@ public sealed class TickEngineTests
         var core1Id = split!.Cores[0].Id;
         var core2Id = split.Cores[1].Id;
 
-        // Rest 5 seconds (150 ticks) so split strain and switch window clear completely.
-        for (var i = 0; i < 150; i++) engine.StepOnce();
+        // Rest 8 seconds (240 ticks at 3.5/s recovery) so 25% split strain and switch window clear completely.
+        for (var i = 0; i < 240; i++) engine.StepOnce();
         engine.TryGetCharacterState("conn-swap", out var rested);
         Assert.Equal(0f, rested!.ChannelHeat);
 
@@ -1298,7 +1298,7 @@ public sealed class TickEngineTests
             engine.SetCoreAction(conn, CoreAction.Cycle);
         }
 
-        for (var i = 0; i < 45; i++) engine.StepOnce(); // 1.5 seconds
+        for (var i = 0; i < 300; i++) engine.StepOnce(); // 10 seconds
 
         engine.TryGetCharacterState("c-bal", out var bal);
         engine.TryGetCharacterState("c-well", out var well);
@@ -1405,7 +1405,7 @@ public sealed class TickEngineTests
         engine.SetCoreAction("conn-ip", CoreAction.Cycle);
         engine.SetCoreAction("conn-mp", CoreAction.Cycle);
 
-        for (var i = 0; i < 60; i++) engine.StepOnce(); // 2 seconds
+        for (var i = 0; i < 150; i++) engine.StepOnce(); // 5 seconds
 
         engine.TryGetCharacterState("conn-fp", out var fpState);
         engine.TryGetCharacterState("conn-ip", out var ipState);
@@ -1468,11 +1468,11 @@ public sealed class TickEngineTests
         engine.EnterWorld("conn-pw", pureWheel);
         Assert.True(engine.TrySetCyclingTechnique("conn-pw", CyclingTechniques.PurificationWheel, null, out _));
         engine.SetCoreAction("conn-pw", CoreAction.Cycle);
-        for (var i = 0; i < 45; i++) engine.StepOnce();
+        for (var i = 0; i < 120; i++) engine.StepOnce(); // 4 seconds
 
         var wheelSnap = engine.BuildWorldSnapshotForConnection("conn-pw")!.SelfCore!;
         Assert.Equal("Internal", wheelSnap.AuraResonanceStatus);
-        Assert.True(wheelSnap.MadraMax > 102f, "Expected Pure core to stretch capacity internally with Purification Wheel.");
+        Assert.True(wheelSnap.MadraMax > 101.5f, "Expected Pure core to stretch capacity internally with Purification Wheel.");
 
         // 4. Inside a mixed core (60% Fire / 40% Pure), Pure acts like water: effective aspect is Fire,
         // potency is diluted (< 100%), and Fire Flame range scales with potency.
@@ -1649,5 +1649,249 @@ public sealed class TickEngineTests
         Assert.True(gaFire > 0.605f, $"Expected deliberate cycling to still be able to push past goal (got {gaFire:F3}).");
         Assert.True((gaFire - 0.60f) < (faFire - 0.60f) * 0.45f,
             $"Expected overshooting target ratio ({gaFire - 0.60f:F3}) to be much slower than freeform ({faFire - 0.60f:F3}).");
+    }
+
+    [Fact]
+    public void ManualCycling_ContractedCircleDrivesFocus_AndCompletesCirculatoryLoops()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        var artist = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "ManualFocuser",
+            CoreAspect = AuraAspects.Pure,
+            MadraCurrent = 80f,
+            MadraMax = 100f,
+            CoreDensity = 0f,
+            ResonanceSeed = 6, // 60 BPM -> 1.0 beat/sec (every 30 ticks)
+            ZoneId = "StartingValley_Center"
+        };
+
+        engine.EnterWorld("conn-mf", artist);
+
+        // Contract inward tightly (r <= 0.36) and feather Pressure inside Focus's sweet spot (65–90%) with rhythmic Breath!
+        Assert.True(engine.SetCyclingControl("conn-mf", new CyclingControlInput(Pressure: true, FlowDirection: 1, RadialDir: -1)));
+        engine.TriggerBreathPulse("conn-mf");
+        var lastBeatTick = 0;
+
+        for (var i = 1; i <= 90; i++) // 3 seconds
+        {
+            // Feather Pressure: hold while below 80%, release above 80% so we stay right in Focus's green sweet spot.
+            var cur = engine.BuildWorldSnapshotForConnection("conn-mf")!.SelfCore!.CyclingFlow!;
+            var shouldPress = cur.PressureLevel < 0.80f;
+            engine.SetCyclingControl("conn-mf", new CyclingControlInput(Pressure: shouldPress, FlowDirection: 0, RadialDir: -1));
+
+            // Fire Breath once per beat peak (never double-tapping inside cooldown).
+            if (i - lastBeatTick >= 20 && (cur.BreathPhase < 0.06f || cur.BreathPhase > 0.94f))
+            {
+                engine.TriggerBreathPulse("conn-mf");
+                lastBeatTick = i;
+            }
+            engine.StepOnce();
+        }
+
+        var snap = engine.BuildWorldSnapshotForConnection("conn-mf")!.SelfCore!;
+        Assert.NotNull(snap.CyclingFlow);
+        Assert.Equal("Focus", snap.CyclingFlow!.DetectedPattern);
+        Assert.True(snap.CyclingFlow.CompletedLoops >= 1, $"Expected at least 1 completed circulatory loop, got {snap.CyclingFlow.CompletedLoops}");
+        Assert.True(snap.CyclingFlow.FlowQuality > 0.6f, $"Expected strong FlowQuality, got {snap.CyclingFlow.FlowQuality}");
+        Assert.True(snap.CoreDensity > 2.5f, $"Expected tight contracted circle to compress Madra into CoreDensity, got {snap.CoreDensity}");
+    }
+
+    [Fact]
+    public void ManualCycling_ExpandContractPumpDrivesRavenousDraw_AndCCWInnerGrindDrivesPurificationWheel()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+        engine.SpawnAdminAuraField("StartingValley_Center", 802f, 802f, AuraAspects.Fire, 4f, 500f, 1.4f);
+
+        // 1. Expand -> Contract pump detects RavenousDraw (fast ~72 BPM) and rapidly pulls Fire aura!
+        var pumper = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "AuraPumper",
+            CoreAspect = AuraAspects.Fire,
+            MadraCurrent = 15f,
+            MadraMax = 100f,
+            ResonanceSeed = 2, // 0 personal BPM offset
+            ZoneId = "StartingValley_Center",
+            X = 802f,
+            Y = 802f
+        };
+        engine.EnterWorld("conn-pump", pumper);
+
+        engine.SetCyclingControl("conn-pump", new CyclingControlInput(Pressure: true, FlowDirection: 1, RadialDir: 1));
+        engine.TriggerBreathPulse("conn-pump");
+        for (var i = 0; i < 30; i++) engine.StepOnce();
+
+        engine.SetCyclingControl("conn-pump", new CyclingControlInput(Pressure: true, FlowDirection: 1, RadialDir: -1));
+        engine.TriggerBreathPulse("conn-pump");
+        for (var i = 0; i < 35; i++) engine.StepOnce();
+
+        // Hold mid-radius briefly so BPM smoothly finishes accelerating to RavenousDraw's fast ~72 BPM tempo.
+        engine.SetCyclingControl("conn-pump", new CyclingControlInput(Pressure: false, FlowDirection: 1, RadialDir: 0));
+        for (var i = 0; i < 15; i++) engine.StepOnce();
+
+        var pumpSnap = engine.BuildWorldSnapshotForConnection("conn-pump")!.SelfCore!;
+        Assert.Equal(CyclingTechniques.RavenousDraw, pumpSnap.CyclingFlow!.DetectedPattern);
+        Assert.Equal(CyclingTechniques.RavenousDraw, pumpSnap.ActiveCyclingTechnique);
+        Assert.True(pumpSnap.CyclingFlow.BreathBpm > 64f, $"Expected fast RavenousDraw breath tempo, got {pumpSnap.CyclingFlow.BreathBpm}");
+        Assert.True(pumpSnap.MadraCurrent > 22f, $"Expected RavenousDraw pump to pull Madra rapidly, got {pumpSnap.MadraCurrent}");
+
+        // 2. Toggle direction to CCW -> Breath ALWAYS pulses CCW (never CW), and inner-mid grind detects
+        //    PurificationWheel with a very slow breath tempo (~18 BPM) and remembers it as last-used cycling.
+        var grinder = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "WheelGrinder",
+            CoreAspect = AuraAspects.Pure,
+            MadraCurrent = 102f,
+            MadraMax = 100f,
+            ResonanceSeed = 2, // 0 personal BPM offset
+            ZoneId = "StartingValley_Center"
+        };
+        engine.EnterWorld("conn-grind", grinder);
+
+        var flipped = engine.ToggleCyclingDirection("conn-grind");
+        Assert.Equal(-1, flipped!.FlowDirection);
+
+        // Breath while toggled CCW must push angular velocity NEGATIVE (counter-clockwise!).
+        var beatSnap = engine.TriggerBreathPulse("conn-grind");
+        Assert.Equal("Perfect!", beatSnap!.LastBreathRating);
+        Assert.True(beatSnap.AngularVelocity < -1f, $"Expected Breath to push CCW when FlowDirection=-1, got {beatSnap.AngularVelocity}");
+
+        // Hold Pressure to build intensity up into PurificationWheel's sweet spot (72–94%), then verify decay when released.
+        engine.SetCyclingControl("conn-grind", new CyclingControlInput(Pressure: true, FlowDirection: 0, RadialDir: 0));
+        for (var i = 0; i < 75; i++) engine.StepOnce(); // 2.5s -> pressure high, BPM smoothly slows toward 18 BPM
+
+        var grindSnap = engine.BuildWorldSnapshotForConnection("conn-grind")!.SelfCore!;
+        Assert.Equal(CyclingTechniques.PurificationWheel, grindSnap.CyclingFlow!.DetectedPattern);
+        Assert.Equal(CyclingTechniques.PurificationWheel, grindSnap.ActiveCyclingTechnique);
+        Assert.True(grindSnap.CyclingFlow.BreathBpm < 24f, $"Expected very slow PurificationWheel breath tempo, got {grindSnap.CyclingFlow.BreathBpm}");
+        Assert.True(grindSnap.CyclingFlow.PressureLevel > 0.70f);
+        Assert.True(grindSnap.MadraMax > 101f, $"Expected manual PurificationWheel grind to expand MadraMax, got {grindSnap.MadraMax}");
+
+        // Releasing Pressure causes the vertical intensity gauge to decay smoothly.
+        var peakPressure = grindSnap.CyclingFlow.PressureLevel;
+        engine.SetCyclingControl("conn-grind", new CyclingControlInput(Pressure: false, FlowDirection: 0, RadialDir: 0));
+        for (var i = 0; i < 30; i++) engine.StepOnce();
+        var decayedSnap = engine.BuildWorldSnapshotForConnection("conn-grind")!.SelfCore!;
+        Assert.True(decayedSnap.CyclingFlow!.PressureLevel < peakPressure - 0.25f,
+            $"Expected pressure to decay when released (peak={peakPressure}, after={decayedSnap.CyclingFlow.PressureLevel}).");
+    }
+
+    [Fact]
+    public void SwitchingCyclingTechnique_UpdatesBreathTimerImmediately_AndExternalCycleUsesLastUsedTechnique()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+        var artist = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "TempoSwitcher",
+            CoreAspect = AuraAspects.Pure,
+            ResonanceSeed = 2, // 0 personal BPM offset
+            ZoneId = "StartingValley_Center"
+        };
+        engine.EnterWorld("conn-ts", artist);
+
+        // Selecting PurificationWheel immediately slows Breath tempo to 18 BPM and moves Pressure zone to 72–94%.
+        Assert.True(engine.TrySetCyclingTechnique("conn-ts", CyclingTechniques.PurificationWheel, null, out _));
+        var wheelSnap = engine.BuildWorldSnapshotForConnection("conn-ts")!.SelfCore!;
+        Assert.Equal(CyclingTechniques.PurificationWheel, wheelSnap.ActiveCyclingTechnique);
+        Assert.Equal(18f, wheelSnap.CyclingFlow!.BreathBpm);
+        Assert.InRange(wheelSnap.CyclingFlow.TargetPressureMin, 0.70f, 0.74f);
+
+        // Switching to RavenousDraw immediately speeds Breath tempo up to 72 BPM!
+        Assert.True(engine.TrySetCyclingTechnique("conn-ts", CyclingTechniques.RavenousDraw, null, out _));
+        var ravSnap = engine.BuildWorldSnapshotForConnection("conn-ts")!.SelfCore!;
+        Assert.Equal(CyclingTechniques.RavenousDraw, ravSnap.ActiveCyclingTechnique);
+        Assert.Equal(72f, ravSnap.CyclingFlow!.BreathBpm);
+
+        // Selecting Focus updates the guide/breath timer (44 BPM) WITHOUT overwriting the last-used Cycle technique!
+        Assert.True(engine.TrySetCyclingTechnique("conn-ts", "Focus", null, out _));
+        var focusSnap = engine.BuildWorldSnapshotForConnection("conn-ts")!.SelfCore!;
+        Assert.Equal("Focus", focusSnap.CyclingFlow!.DetectedPattern);
+        Assert.Equal(44f, focusSnap.CyclingFlow.BreathBpm);
+        Assert.Equal(CyclingTechniques.RavenousDraw, focusSnap.ActiveCyclingTechnique);
+    }
+
+    [Fact]
+    public void DryGroundInternalCycling_GrowsAspectedCoreCapacityAndRegen_SlowerThanWithAura()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+        engine.SpawnAdminAuraField("StartingValley_Center", 902f, 902f, AuraAspects.Fire, 4f, 1500f, 1.5f);
+
+        // 1. Aspected Fire core on completely dry ground (zero aura) at 50/100 Madra using PurificationWheel:
+        //    still expands MadraMax and slowly strengthens MadraRegenRate internally (like Lindon!).
+        var dryArtist = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "DryGrinder",
+            CoreAspect = AuraAspects.Fire,
+            MadraCurrent = 60f,
+            MadraMax = 100f,
+            MadraRegenRate = 0.18f,
+            ZoneId = "StartingValley_Center",
+            X = 0f,
+            Y = 0f // Dry center ground (no ambient aura)
+        };
+
+        // 2. Identical Fire core overcharging inside rich Fire Vital Aura: grows MadraMax much faster!
+        var auraArtist = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "AuraGrinder",
+            CoreAspect = AuraAspects.Fire,
+            MadraCurrent = 105f,
+            MadraMax = 100f,
+            MadraRegenRate = 0.18f,
+            ZoneId = "StartingValley_Center",
+            X = 902f,
+            Y = 902f
+        };
+
+        Assert.Equal(0f, engine.SampleAuraAt("StartingValley_Center", 0f, 0f).Amount);
+
+        engine.EnterWorld("conn-dry", dryArtist);
+        engine.EnterWorld("conn-aura", auraArtist);
+        Assert.True(engine.TrySetCyclingTechnique("conn-dry", CyclingTechniques.PurificationWheel, null, out _));
+        Assert.True(engine.TrySetCyclingTechnique("conn-aura", CyclingTechniques.PurificationWheel, null, out _));
+        engine.SetCoreAction("conn-dry", CoreAction.Cycle);
+        engine.SetCoreAction("conn-aura", CoreAction.Cycle);
+
+        for (var i = 0; i < 150; i++) engine.StepOnce(); // 5 seconds
+
+        engine.TryGetCharacterState("conn-dry", out var dryAfter);
+        engine.TryGetCharacterState("conn-aura", out var auraAfter);
+
+        var dryMaxGain = dryAfter!.MadraMax - 100f;
+        var auraMaxGain = auraAfter!.MadraMax - 100f;
+
+        Assert.True(dryMaxGain > 0.3f, $"Expected dry-ground PurificationWheel to stretch MadraMax internally, got +{dryMaxGain:F3}");
+        Assert.True(dryAfter.MadraRegenRate > 0.185f, $"Expected dry-ground cycling to slowly strengthen passive regen, got {dryAfter.MadraRegenRate:F4}");
+        Assert.True(auraMaxGain > dryMaxGain * 2.5f,
+            $"Expected aura-assisted overcharging (+{auraMaxGain:F3}) to stretch MadraMax much faster than dry ground (+{dryMaxGain:F3}).");
+    }
+
+    [Fact]
+    public void ProceduralOuterChunkAuraPockets_HaveLargeReservoirs()
+    {
+        var field = new VitalAuraField();
+
+        // Sample an outer chunk (1, 1) and verify its natural procedural pocket has substantial peak amount (> 600).
+        var cells = field.SampleNeighborhood("StartingValley_Center", new ChunkCoord(1, 1), radius: 0);
+        Assert.NotEmpty(cells);
+        var maxAmount = cells.Max(c => c.Amount);
+        Assert.True(maxAmount >= 600f, $"Expected outer procedural aura chunk to have a large reservoir (>= 600), got {maxAmount:F1}");
+
+        // Also verify handcrafted StartingValley landmarks were boosted well above old 320 cap.
+        var fireLandmark = field.SampleAt("StartingValley_Center", 11f, 6f);
+        Assert.True(fireLandmark.Amount >= 1000f, $"Expected Fire landmark reservoir >= 1000, got {fireLandmark.Amount:F1}");
     }
 }

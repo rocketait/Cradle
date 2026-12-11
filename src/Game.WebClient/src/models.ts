@@ -127,6 +127,27 @@ export interface VitalAuraCell {
     secondaryRatio?: number;
 }
 
+export interface CyclingFlowSnapshot {
+    isManualActive: boolean;
+    streamAngle: number;
+    angularVelocity: number;
+    streamRadius: number;
+    pressureLevel: number;
+    targetPressureMin: number;
+    targetPressureMax: number;
+    isPressureInZone: boolean;
+    breathPhase: number;
+    breathBpm: number;
+    breathSyncScore: number;
+    lastBreathRating: string;
+    flowQuality: number;
+    detectedPattern: string;
+    completedLoops: number;
+    pressureActive: boolean;
+    flowDirection: number;
+    radialDir: number;
+}
+
 export interface PlayerCoreSummarySnapshot {
     coreId: string;
     coreIndex: number;
@@ -181,6 +202,7 @@ export interface PlayerCoreSnapshot {
     activeCoreId: string;
     activeCoreName: string;
     cores: PlayerCoreSummarySnapshot[];
+    cyclingFlow?: CyclingFlowSnapshot | null;
 }
 
 export interface WorldEntitySnapshot {

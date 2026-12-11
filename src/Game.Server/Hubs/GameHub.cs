@@ -115,6 +115,35 @@ public sealed class GameHub : Hub
     }
 
     /// <summary>
+    /// Receives held manual circulatory controls from the Character Paper Doll window
+    /// (Pressure, optional FlowDirection override, Expand/Contract).
+    /// </summary>
+    public void SendCyclingControl(bool pressure, int flowDirection, int radialDir)
+    {
+        _tickEngine.SetCyclingControl(Context.ConnectionId, new CyclingControlInput(pressure, flowDirection, radialDir));
+    }
+
+    /// <summary>
+    /// Toggles the persistent circulatory rotation direction between Clockwise (+1) and Counter-Clockwise (-1).
+    /// </summary>
+    public CyclingFlowSnapshot? ToggleCyclingDirection() =>
+        _tickEngine.ToggleCyclingDirection(Context.ConnectionId);
+
+    /// <summary>
+    /// Triggers a rhythmic Breath pulse in the Character Paper Doll circulatory system.
+    /// </summary>
+    public CyclingFlowSnapshot? TriggerBreathPulse() =>
+        _tickEngine.TriggerBreathPulse(Context.ConnectionId);
+
+    /// <summary>
+    /// Resets held manual circulatory controls when closing the Character Window.
+    /// </summary>
+    public void StopManualCycling()
+    {
+        _tickEngine.StopManualCycling(Context.ConnectionId);
+    }
+
+    /// <summary>
     /// Fires the character's placeholder default Striker technique forward in their facing direction.
     /// </summary>
     public StrikerCastResult CastStriker()

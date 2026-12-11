@@ -8,7 +8,7 @@ namespace Game.Core.Models;
 /// </summary>
 public static class CoreAspectMix
 {
-    public const float MinSignificantWeight = 0.0005f;
+    public const float MinSignificantWeight = 0.00001f;
     public const float OppositeGuardWeight = 0.12f;
 
     /// <summary>
@@ -87,7 +87,7 @@ public static class CoreAspectMix
         var ordered = clean
             .OrderByDescending(kv => kv.Value)
             .ThenBy(kv => kv.Key, StringComparer.Ordinal)
-            .ToDictionary(kv => kv.Key, kv => MathF.Round(kv.Value, 5));
+            .ToDictionary(kv => kv.Key, kv => MathF.Round(kv.Value, 6));
 
         return JsonSerializer.Serialize(ordered);
     }

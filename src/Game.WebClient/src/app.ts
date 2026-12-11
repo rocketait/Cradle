@@ -10,11 +10,13 @@ import {
     AccountDto,
     BreakthroughResult,
     CoreOperationResult,
+    CyclingFlowSnapshot,
     EnterWorldResult,
     PlayerCharacterDto,
     ServerStatusSnapshot,
     WorldStateSnapshot
 } from "./models.js";
+import { CharacterPaperDollWindow } from "./characterWindow.js";
 import { WorldCanvasRenderer } from "./worldCanvas.js";
 
 type ClientScreen = "login" | "character-select" | "character-create" | "world";
@@ -181,6 +183,9 @@ async function setCoreTargetRatio(targetMix: Record<string, number> | null): Pro
 const worldCanvas = new WorldCanvasRenderer(
     byId<HTMLCanvasElement>("world-canvas"),
     {
+        hudBottomBar: byId<HTMLElement>("hud-bottom-bar"),
+        hudDebugDetails: byId<HTMLElement>("hud-debug-details"),
+        toggleHudInfoButton: byId<HTMLButtonElement>("btn-toggle-hud-info"),
         characterName: byId<HTMLElement>("hud-character-name"),
         coreAspectBadge: byId<HTMLElement>("hud-core-aspect-badge"),
         copperSightBadge: byId<HTMLElement>("hud-copper-sight-badge"),
@@ -200,8 +205,6 @@ const worldCanvas = new WorldCanvasRenderer(
         attunementLabel: byId<HTMLElement>("hud-attunement-label"),
         attunementText: byId<HTMLElement>("hud-attunement-text"),
         attunementFill: byId<HTMLElement>("hud-attunement-fill"),
-        cyclingSelect: byId<HTMLSelectElement>("hud-cycling-select"),
-        purifyAspectSelect: byId<HTMLSelectElement>("hud-purify-aspect-select"),
         cyclingDesc: byId<HTMLElement>("hud-cycling-desc"),
         goalText: byId<HTMLElement>("hud-goal-text"),
         toggleGoalButton: byId<HTMLButtonElement>("btn-toggle-goal"),
@@ -232,12 +235,94 @@ const worldCanvas = new WorldCanvasRenderer(
     triggerBreakthrough,
     castStriker,
     selectCore,
-    setCyclingTechnique,
     splitCore,
     setCoreTargetRatio
 );
 const worldLeaveButton = byId<HTMLButtonElement>("world-leave-btn");
+const openCharacterButton = byId<HTMLButtonElement>("btn-open-character");
 const hudTickRateBadge = byId<HTMLSpanElement>("hud-tick-rate-badge");
+
+function sendCyclingControl(pressure: boolean, flowDirection: number, radialDir: number): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    void hubConnection.invoke("SendCyclingControl", pressure, flowDirection, radialDir).catch(() => {
+        // Ignore transient send errors.
+    });
+}
+
+function toggleCyclingDirection(): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    void hubConnection
+        .invoke<CyclingFlowSnapshot | null>("ToggleCyclingDirection")
+        .then((flow) => characterWindow.syncDirectionFeedback(flow))
+        .catch(() => {
+            // Ignore transient send errors.
+        });
+}
+
+function sendBreathPulse(): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    void hubConnection
+        .invoke<CyclingFlowSnapshot | null>("TriggerBreathPulse")
+        .then((flow) => characterWindow.flashBreathFeedback(flow))
+        .catch(() => {
+            // Ignore transient send errors.
+        });
+}
+
+function stopManualCycling(): void {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    void hubConnection.invoke("StopManualCycling").catch(() => {
+        // Ignore transient send errors.
+    });
+}
+
+const characterWindow = new CharacterPaperDollWindow(
+    {
+        modal: byId<HTMLElement>("character-modal"),
+        closeButton: byId<HTMLButtonElement>("btn-close-character"),
+        titleName: byId<HTMLElement>("char-modal-name"),
+        titleStage: byId<HTMLElement>("char-modal-stage"),
+        titleAspect: byId<HTMLElement>("char-modal-aspect"),
+        canvas: byId<HTMLCanvasElement>("paper-doll-canvas"),
+        detectedPatternLabel: byId<HTMLElement>("cyc-detected-pattern"),
+        flowQualityLabel: byId<HTMLElement>("cyc-flow-quality"),
+        breathRatingLabel: byId<HTMLElement>("cyc-breath-rating"),
+        loopsLabel: byId<HTMLElement>("cyc-loops-count"),
+        madraMiniLabel: byId<HTMLElement>("cyc-madra-mini"),
+        densityMiniLabel: byId<HTMLElement>("cyc-density-mini"),
+        strainMiniLabel: byId<HTMLElement>("cyc-strain-mini"),
+        regenMiniLabel: byId<HTMLElement>("cyc-regen-mini"),
+        guideSelect: byId<HTMLSelectElement>("cyc-guide-select"),
+        purifyAspectSelect: byId<HTMLSelectElement>("cyc-purify-aspect-select"),
+        guideHint: byId<HTMLElement>("cyc-guide-hint"),
+        breathMeterFill: byId<HTMLElement>("cyc-breath-meter-fill"),
+        breathBpmLabel: byId<HTMLElement>("cyc-breath-bpm-label"),
+        pressureZone: byId<HTMLElement>("cyc-pressure-zone"),
+        pressureFill: byId<HTMLElement>("cyc-pressure-fill"),
+        pressurePctLabel: byId<HTMLElement>("cyc-pressure-pct"),
+        dirLabel: byId<HTMLElement>("cyc-dir-label"),
+        btnPressure: byId<HTMLButtonElement>("cyc-btn-pressure"),
+        btnToggleDir: byId<HTMLButtonElement>("cyc-btn-toggle-dir"),
+        btnExpand: byId<HTMLButtonElement>("cyc-btn-expand"),
+        btnContract: byId<HTMLButtonElement>("cyc-btn-contract"),
+        btnBreath: byId<HTMLButtonElement>("cyc-btn-breath")
+    },
+    sendCyclingControl,
+    toggleCyclingDirection,
+    sendBreathPulse,
+    stopManualCycling,
+    selectCore,
+    setCyclingTechnique,
+    (isOpen) => worldCanvas.setInputPaused(isOpen)
+);
 
 function escapeHtml(text: string): string {
     return text
@@ -292,6 +377,7 @@ function updateAdminLinksVisibility(): void {
 
 function navigateTo(screen: ClientScreen): void {
     if (state.screen === "world" && screen !== "world") {
+        characterWindow.close();
         worldCanvas.unmount();
     }
 
@@ -507,6 +593,7 @@ async function handleEnterWorld(characterId: string): Promise<void> {
 
         state.activeCharacter = result.character;
         navigateTo("world");
+        characterWindow.setCharacterIdentity(result.character.name, result.character.stage);
         worldCanvas.mount(result.character);
     } catch (error) {
         setFeedback(rosterMessage, `EnterWorld error: ${(error as Error).message}`, true);
@@ -558,6 +645,8 @@ async function startSignalR(): Promise<void> {
 
     hubConnection.on<WorldStateSnapshot>("ReceiveWorldState", (snapshot) => {
         worldCanvas.applyWorldSnapshot(snapshot);
+        const selfEntity = snapshot.entities.find((e) => e.characterId === snapshot.selfCharacterId);
+        characterWindow.applyCoreSnapshot(snapshot.selfCore, selfEntity?.stage);
     });
 
     hubConnection.onreconnecting(() => {
@@ -637,6 +726,24 @@ cancelCreateCharButton.addEventListener("click", () => {
 
 worldLeaveButton.addEventListener("click", () => {
     void handleLeaveWorld();
+});
+
+openCharacterButton.addEventListener("click", () => {
+    characterWindow.toggle();
+});
+
+window.addEventListener("keydown", (event) => {
+    if (state.screen !== "world" || characterWindow.opened) {
+        return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
+        return;
+    }
+    if (event.key.toLowerCase() === "c" && !event.repeat) {
+        event.preventDefault();
+        characterWindow.open();
+    }
 });
 
 void bootClient();

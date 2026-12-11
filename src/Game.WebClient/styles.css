@@ -678,6 +678,41 @@ input[type="text"]:focus {
     font-size: 0.82rem;
 }
 
+.hud-bottom-bar.minimized {
+    padding: 0.45rem 0.7rem;
+    min-width: 210px;
+}
+
+.hud-bar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-left: auto;
+}
+
+.btn-hud-minimize {
+    padding: 0.18rem 0.5rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: rgba(148, 163, 184, 0.12);
+    color: var(--muted);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.btn-hud-minimize:hover {
+    color: var(--text);
+    border-color: var(--accent);
+}
+
+.hud-debug-details {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
 .hud-stats {
     display: flex;
     flex-wrap: wrap;
@@ -1418,4 +1453,399 @@ button:disabled {
 .hud-goal-error {
     font-size: 0.7rem;
     color: var(--danger);
+}
+
+/* Character Paper Doll Modal & 6-Input Circulatory Cycling UI */
+.char-modal {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    background: rgba(6, 10, 15, 0.78);
+    backdrop-filter: blur(5px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.75rem;
+    overflow-y: auto;
+}
+
+.char-modal-card {
+    width: min(940px, 100%);
+    max-height: 94vh;
+    overflow-y: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+}
+
+.char-modal-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-bottom: 0.55rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.char-modal-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 1rem;
+}
+
+.char-modal-body {
+    display: grid;
+    grid-template-columns: minmax(290px, 1.2fr) minmax(240px, 0.95fr);
+    gap: 0.75rem;
+    align-items: start;
+}
+
+.paper-doll-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    min-width: 0;
+}
+
+.paper-doll-stage {
+    display: grid;
+    grid-template-columns: 74px minmax(190px, 1fr) 74px;
+    gap: 0.5rem;
+    align-items: center;
+    background: #0b1117;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.6rem;
+}
+
+.equip-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.equip-slot {
+    height: 70px;
+    border-radius: 8px;
+    border: 1px dashed rgba(139, 155, 176, 0.35);
+    background: rgba(255, 255, 255, 0.03);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.15rem;
+    text-align: center;
+    padding: 0.25rem;
+}
+
+.equip-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.equip-slot small {
+    font-size: 0.64rem;
+    color: var(--muted);
+}
+
+.paper-doll-canvas-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.paper-doll-visual-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.paper-doll-canvas {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    height: 310px;
+    display: block;
+    border-radius: 8px;
+    cursor: pointer;
+    touch-action: none;
+}
+
+/* Vertical Pressure Intensity Bar with Sweet-Spot Band */
+.pressure-gauge {
+    width: 38px;
+    flex: 0 0 38px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.pressure-gauge-title {
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+}
+
+.pressure-track {
+    position: relative;
+    flex: 1 1 auto;
+    width: 22px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--border);
+    overflow: hidden;
+}
+
+.pressure-target-zone {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 40%;
+    height: 26%;
+    background: rgba(34, 197, 94, 0.28);
+    border-top: 2px solid rgba(74, 222, 128, 0.9);
+    border-bottom: 2px solid rgba(74, 222, 128, 0.9);
+    z-index: 2;
+    pointer-events: none;
+}
+
+.pressure-fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 0%;
+    background: linear-gradient(0deg, #0284c7, var(--accent));
+    z-index: 1;
+    transition: background 0.1s linear;
+}
+
+.pressure-fill.in-zone {
+    background: linear-gradient(0deg, #15803d, #22c55e);
+}
+
+.pressure-fill.over-zone {
+    background: linear-gradient(0deg, #ea580c, #ef4444);
+}
+
+.pressure-gauge-pct {
+    font-size: 0.68rem;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+.cyc-btn-dir {
+    border-color: rgba(168, 85, 247, 0.65);
+}
+
+.cyc-btn-dir.ccw {
+    background: rgba(168, 85, 247, 0.22);
+    border-color: #c084fc;
+}
+
+.paper-doll-tip {
+    font-size: 0.68rem;
+    color: var(--muted);
+    text-align: center;
+}
+
+.cycling-cockpit {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    justify-content: flex-start;
+}
+
+.cycling-telemetry-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+}
+
+.tel-box {
+    background: rgba(11, 17, 23, 0.85);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.45rem 0.6rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.tel-label {
+    font-size: 0.68rem;
+    color: var(--muted);
+}
+
+.tel-box strong {
+    font-size: 0.85rem;
+    color: var(--text);
+}
+
+.cycling-mini-stats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.4rem 0.6rem;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 0.76rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.cycling-mini-stats strong {
+    color: var(--text);
+}
+
+.guide-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.guide-hint {
+    margin: 0;
+    font-size: 0.73rem;
+    color: var(--muted);
+    line-height: 1.35;
+}
+
+.cycling-pad {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+
+.cycling-pad-row {
+    display: flex;
+    gap: 0.45rem;
+}
+
+.cyc-btn {
+    flex: 1 1 0;
+    padding: 0.6rem 0.45rem;
+    border-radius: 10px;
+    border: 1.5px solid var(--border);
+    background: rgba(15, 20, 25, 0.92);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.1rem;
+    cursor: pointer;
+    touch-action: none;
+}
+
+.cyc-btn small {
+    font-size: 0.66rem;
+    color: var(--muted);
+}
+
+.cyc-btn.active {
+    background: rgba(56, 189, 248, 0.28);
+    border-color: var(--accent);
+    transform: scale(0.96);
+}
+
+.cyc-btn-pressure {
+    border-color: rgba(245, 158, 11, 0.65);
+}
+
+.cyc-btn-pressure.active {
+    background: rgba(245, 158, 11, 0.30);
+    border-color: var(--gold);
+}
+
+.cyc-btn-breath {
+    border-color: rgba(34, 197, 94, 0.7);
+    padding: 0.65rem 0.75rem;
+    gap: 0.4rem;
+}
+
+.cyc-btn-breath.active {
+    background: rgba(34, 197, 94, 0.30);
+    border-color: var(--jade);
+}
+
+.breath-btn-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.breath-meter-track {
+    width: 100%;
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+}
+
+.breath-meter-fill {
+    display: block;
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: var(--accent);
+    transition: background 0.08s linear;
+}
+
+.breath-meter-fill.on-beat {
+    background: var(--jade);
+}
+
+@media (max-width: 760px) {
+    .char-modal {
+        padding: 0.45rem;
+    }
+
+    .char-modal-card {
+        padding: 0.65rem;
+        gap: 0.5rem;
+    }
+
+    .char-modal-body {
+        grid-template-columns: 1fr;
+        gap: 0.55rem;
+    }
+
+    .paper-doll-stage {
+        grid-template-columns: 54px minmax(145px, 1fr) 54px;
+        padding: 0.4rem;
+        gap: 0.35rem;
+    }
+
+    .equip-slot {
+        height: 54px;
+    }
+
+    .paper-doll-canvas {
+        height: 215px;
+    }
+
+    .cyc-btn {
+        padding: 0.48rem 0.35rem;
+    }
 }
