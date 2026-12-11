@@ -7,85 +7,281 @@ namespace Game.Core.Models;
 /// </summary>
 public static class TechniqueCatalog
 {
-    // --- Reusable Canonical Paper Doll Path Templates (normalized coordinates centered on core 0,0) ---
+    // --- Distinct Canonical Paper Doll Path Templates (normalized coordinates centered on core 0,0) ---
 
-    // Striker: Core -> Shoulder -> Down Right Arm -> Out Palm
-    private static readonly PathPoint[] RightArmStrikerPath =
+    // STRIKERS (8 distinct on-body limb/channel trajectories — unmistakable even in dual-element cores!)
+
+    // Pure Striker (Empty Palm): Clean straight channel out the right shoulder & right palm
+    private static readonly PathPoint[] PureStrikerPath =
     [
-        new(0.00f, 0.00f), new(0.14f, -0.22f), new(0.32f, -0.46f),
-        new(0.46f, -0.34f), new(0.56f, -0.14f), new(0.66f, 0.06f), new(0.74f, 0.16f)
+        new(0.00f, 0.00f), new(0.14f, -0.22f), new(0.34f, -0.46f),
+        new(0.48f, -0.32f), new(0.60f, -0.10f), new(0.72f, 0.14f)
     ];
 
-    // Striker (Dual / Arc): Core -> Left Shoulder -> Left Palm
-    private static readonly PathPoint[] LeftArmStrikerPath =
+    // Fire Striker (Dragon's Breath): Vertical surge straight up the spine/chest out the mouth & crown
+    private static readonly PathPoint[] FireStrikerPath =
     [
-        new(0.00f, 0.00f), new(-0.14f, -0.22f), new(-0.32f, -0.46f),
-        new(-0.46f, -0.34f), new(-0.58f, -0.12f), new(-0.68f, 0.08f), new(-0.75f, 0.17f)
+        new(0.00f, 0.08f), new(0.00f, -0.14f), new(0.00f, -0.38f),
+        new(0.00f, -0.62f), new(0.00f, -0.86f), new(0.00f, -1.08f)
     ];
 
-    // Enforcer (Legs - Speed): Core -> Down & looping tightly around both legs
-    private static readonly PathPoint[] LegsEnforcerPath =
+    // Water Striker (Tidal Lance): Flowing wave channel out the left arm & palm
+    private static readonly PathPoint[] WaterStrikerPath =
     [
-        new(0.00f, 0.08f), new(-0.18f, 0.44f), new(-0.28f, 0.74f), new(-0.24f, 1.02f),
-        new(-0.10f, 0.94f), new(-0.12f, 0.56f), new(0.12f, 0.56f), new(0.28f, 0.76f),
-        new(0.24f, 1.04f), new(0.10f, 0.92f), new(0.16f, 0.48f), new(0.00f, 0.24f)
+        new(0.00f, 0.00f), new(-0.16f, -0.18f), new(-0.34f, -0.46f),
+        new(-0.48f, -0.30f), new(-0.62f, -0.06f), new(-0.74f, 0.16f)
     ];
 
-    // Enforcer (Arms - Strike Power): Core -> Looping tight coils around right arm
-    private static readonly PathPoint[] ArmsEnforcerPath =
+    // Wind Striker (Gale Cutter): Diagonal cross-body slash from left shoulder across core out right palm
+    private static readonly PathPoint[] WindStrikerPath =
     [
-        new(0.00f, 0.00f), new(0.28f, -0.40f), new(0.46f, -0.42f), new(0.58f, -0.18f),
-        new(0.68f, 0.08f), new(0.54f, 0.12f), new(0.42f, -0.14f), new(0.52f, -0.34f),
-        new(0.64f, -0.06f), new(0.46f, -0.22f), new(0.32f, -0.40f)
+        new(-0.34f, -0.48f), new(-0.16f, -0.26f), new(0.02f, -0.02f),
+        new(0.24f, -0.30f), new(0.44f, -0.24f), new(0.60f, -0.02f), new(0.74f, 0.16f)
     ];
 
-    // Enforcer (Full Body Cloak): Core -> Tight body circuit looping torso & shoulders
-    private static readonly PathPoint[] FullBodyEnforcerPath =
+    // Earth Striker (Stone Hammer): Grounded downward surge straight down the right leg into the earth
+    private static readonly PathPoint[] EarthStrikerPath =
+    [
+        new(0.00f, 0.00f), new(0.12f, 0.22f), new(0.22f, 0.46f),
+        new(0.24f, 0.72f), new(0.24f, 0.94f), new(0.24f, 1.12f)
+    ];
+
+    // Life Striker (Vital Pulse): Rising heart-to-high-left-arm arc
+    private static readonly PathPoint[] LifeStrikerPath =
+    [
+        new(0.00f, 0.10f), new(0.00f, -0.24f), new(-0.16f, -0.50f),
+        new(-0.38f, -0.54f), new(-0.54f, -0.34f), new(-0.64f, -0.10f)
+    ];
+
+    // Sword Striker (Rippling Sword): Drawing blade-slash from left hip diagonally up through core & out right arm
+    private static readonly PathPoint[] SwordStrikerPath =
+    [
+        new(-0.22f, 0.34f), new(-0.08f, 0.12f), new(0.08f, -0.12f),
+        new(0.28f, -0.40f), new(0.48f, -0.36f), new(0.62f, -0.12f), new(0.74f, 0.14f)
+    ];
+
+    // Force Striker (Kinetic Palm): Broad twin-arm shockwave arching smoothly from left palm across shoulders to right palm
+    private static readonly PathPoint[] ForceStrikerPath =
+    [
+        new(-0.70f, 0.12f), new(-0.50f, -0.18f), new(-0.26f, -0.34f),
+        new(0.00f, -0.32f), new(0.26f, -0.34f), new(0.50f, -0.18f), new(0.70f, 0.12f)
+    ];
+
+    // ENFORCERS (8 distinct looping body circuits across Legs / Arms / FullBody)
+
+    // Pure Enforcer (Soul Cloak - FullBody): Balanced inner torso circuit
+    private static readonly PathPoint[] PureEnforcerPath =
     [
         new(0.00f, 0.00f), new(0.24f, -0.18f), new(0.26f, -0.48f), new(0.00f, -0.58f),
         new(-0.26f, -0.48f), new(-0.26f, 0.06f), new(-0.22f, 0.36f), new(0.00f, 0.40f),
         new(0.24f, 0.32f), new(0.26f, -0.08f), new(0.06f, -0.34f), new(-0.16f, -0.10f), new(0.00f, 0.05f)
     ];
 
-    // Forger (Blade / Spear): Exits right hand into outer right space and traces a long forged blade
-    private static readonly PathPoint[] ForgerBladePath =
+    // Fire Enforcer (Burning Cloak - Legs): Aggressive tight double-coil starting down right leg
+    private static readonly PathPoint[] FireEnforcerPath =
+    [
+        new(0.00f, 0.08f), new(0.18f, 0.44f), new(0.28f, 0.76f), new(0.24f, 1.04f),
+        new(0.10f, 0.92f), new(0.12f, 0.56f), new(-0.12f, 0.56f), new(-0.28f, 0.76f),
+        new(-0.24f, 1.02f), new(-0.10f, 0.94f), new(-0.16f, 0.48f), new(0.00f, 0.24f)
+    ];
+
+    // Water Enforcer (Flowing Current - Legs): Smooth figure-8 glide weaving both legs
+    private static readonly PathPoint[] WaterEnforcerPath =
+    [
+        new(0.00f, 0.08f), new(-0.18f, 0.44f), new(-0.28f, 0.74f), new(-0.24f, 1.02f),
+        new(-0.10f, 0.94f), new(-0.12f, 0.56f), new(0.12f, 0.56f), new(0.28f, 0.76f),
+        new(0.24f, 1.04f), new(0.10f, 0.92f), new(0.16f, 0.48f), new(0.00f, 0.24f)
+    ];
+
+    // Wind Enforcer (Whisper Step - Legs): Tight ascending whirl around left leg & hip
+    private static readonly PathPoint[] WindEnforcerPath =
+    [
+        new(0.00f, 0.12f), new(-0.16f, 0.48f), new(-0.30f, 0.68f), new(-0.14f, 0.82f),
+        new(-0.30f, 0.96f), new(-0.16f, 1.10f), new(-0.08f, 0.90f), new(-0.24f, 0.72f),
+        new(-0.10f, 0.54f), new(0.16f, 0.64f), new(0.22f, 0.92f), new(0.08f, 0.52f)
+    ];
+
+    // Earth Enforcer (Titan's Shell - FullBody): Broad square armor frame sealing torso & shoulders
+    private static readonly PathPoint[] EarthEnforcerPath =
+    [
+        new(0.00f, 0.00f), new(0.30f, 0.00f), new(0.30f, -0.56f), new(0.00f, -0.60f),
+        new(-0.30f, -0.56f), new(-0.30f, 0.36f), new(0.00f, 0.38f), new(0.30f, 0.36f),
+        new(0.30f, -0.24f), new(-0.24f, -0.24f), new(-0.24f, 0.18f), new(0.22f, 0.18f)
+    ];
+
+    // Life Enforcer (Verdant Surge - FullBody): Crown-to-core concentric renewal loop through torso & head
+    private static readonly PathPoint[] LifeEnforcerPath =
+    [
+        new(0.00f, 0.04f), new(-0.20f, -0.20f), new(-0.20f, -0.56f), new(-0.14f, -0.94f),
+        new(0.00f, -1.10f), new(0.14f, -0.94f), new(0.20f, -0.56f), new(0.22f, 0.16f),
+        new(0.00f, 0.34f), new(-0.22f, 0.16f), new(-0.12f, -0.34f), new(0.12f, -0.34f), new(0.00f, 0.00f)
+    ];
+
+    // Sword Enforcer (Blade Dancer's Grip - Arms): Rapid tight spiral coils around right arm
+    private static readonly PathPoint[] SwordEnforcerPath =
+    [
+        new(0.00f, 0.00f), new(0.28f, -0.40f), new(0.46f, -0.42f), new(0.58f, -0.18f),
+        new(0.68f, 0.08f), new(0.54f, 0.12f), new(0.42f, -0.14f), new(0.52f, -0.34f),
+        new(0.64f, -0.06f), new(0.46f, -0.22f), new(0.32f, -0.40f)
+    ];
+
+    // Force Enforcer (Crushing Impact - Arms): Heavy kinetic spiral coils around left arm
+    private static readonly PathPoint[] ForceEnforcerPath =
+    [
+        new(0.00f, 0.00f), new(-0.28f, -0.40f), new(-0.46f, -0.42f), new(-0.58f, -0.18f),
+        new(-0.68f, 0.08f), new(-0.54f, 0.12f), new(-0.42f, -0.14f), new(-0.52f, -0.34f),
+        new(-0.64f, -0.06f), new(-0.46f, -0.22f), new(-0.32f, -0.40f)
+    ];
+
+    // FORGERS (8 distinct off-body sculpted shapes across Blade / Shield / Orb)
+
+    // Pure Forger (Hollow Aegis - Shield): Off-body left-side wide clear shield ring
+    private static readonly PathPoint[] PureForgerPath =
+    [
+        new(0.00f, 0.00f), new(-0.36f, -0.42f), new(-0.56f, -0.34f),
+        new(-0.84f, -0.52f), new(-1.10f, -0.22f), new(-1.10f, 0.18f),
+        new(-0.88f, 0.42f), new(-0.56f, 0.30f), new(-0.54f, -0.10f), new(-0.82f, -0.48f)
+    ];
+
+    // Fire Forger (Ember Lance - Blade): Off-body upper-right jagged flame spear
+    private static readonly PathPoint[] FireForgerPath =
     [
         new(0.00f, 0.00f), new(0.36f, -0.38f), new(0.64f, 0.02f),
         new(0.84f, -0.12f), new(0.96f, -0.42f), new(1.06f, -0.78f),
         new(0.98f, -0.84f), new(0.86f, -0.46f), new(0.78f, -0.16f)
     ];
 
-    // Forger (Shield / Dome): Exits above/right off-body and forms a large protective shield ring
-    private static readonly PathPoint[] ForgerShieldPath =
+    // Water Forger (Frost Mirror - Shield): Off-body right-side wide reflective mirror shield
+    private static readonly PathPoint[] WaterForgerPath =
     [
-        new(0.00f, 0.00f), new(0.36f, -0.42f), new(0.68f, -0.22f),
-        new(0.86f, -0.52f), new(1.06f, -0.26f), new(1.10f, 0.14f),
-        new(0.92f, 0.44f), new(0.66f, 0.30f), new(0.64f, -0.12f), new(0.84f, -0.48f)
+        new(0.00f, 0.00f), new(0.36f, -0.42f), new(0.56f, -0.34f),
+        new(0.84f, -0.52f), new(1.10f, -0.22f), new(1.10f, 0.18f),
+        new(0.88f, 0.42f), new(0.56f, 0.30f), new(0.54f, -0.10f), new(0.82f, -0.48f)
     ];
 
-    // Forger (Orb / Blossom): Exits off left hand and forms a compact glowing orb off-body
-    private static readonly PathPoint[] ForgerOrbPath =
+    // Wind Forger (Cyclone Orb - Orb): Off-body upper-left tight swirling vortex sphere
+    private static readonly PathPoint[] WindForgerPath =
+    [
+        new(0.00f, 0.00f), new(-0.36f, -0.42f), new(-0.74f, -0.30f),
+        new(-0.92f, -0.42f), new(-1.08f, -0.28f), new(-1.04f, -0.08f),
+        new(-0.86f, -0.06f), new(-0.76f, -0.24f), new(-0.90f, -0.40f)
+    ];
+
+    // Earth Forger (Obsidian Bulwark - Shield): Off-body lower-right heavy monolith barrier
+    private static readonly PathPoint[] EarthForgerPath =
+    [
+        new(0.00f, 0.00f), new(0.34f, 0.12f), new(0.54f, 0.24f),
+        new(0.54f, -0.04f), new(1.06f, -0.04f), new(1.10f, 0.34f),
+        new(1.06f, 0.68f), new(0.54f, 0.68f), new(0.52f, 0.28f), new(0.56f, -0.02f)
+    ];
+
+    // Life Forger (Life Blossom - Orb): Off-body lower-left compact glowing orb
+    private static readonly PathPoint[] LifeForgerPath =
     [
         new(0.00f, 0.00f), new(-0.36f, -0.38f), new(-0.74f, 0.06f),
-        new(-0.92f, -0.10f), new(-1.08f, 0.04f), new(-1.04f, 0.24f),
-        new(-0.86f, 0.26f), new(-0.76f, 0.08f), new(-0.90f, -0.08f)
+        new(-0.92f, -0.06f), new(-1.08f, 0.08f), new(-1.04f, 0.28f),
+        new(-0.86f, 0.30f), new(-0.76f, 0.12f), new(-0.90f, -0.04f)
     ];
 
-    // Ruler: Wide intricate star/vortex sigil spanning the outer ambient aura field around the whole body
-    private static readonly PathPoint[] RulerDomainPath = BuildRulerSigil();
+    // Sword Forger (Forged Spirit Blade - Blade): Off-body upper-left sleek vertical spirit sword
+    private static readonly PathPoint[] SwordForgerPath =
+    [
+        new(0.00f, 0.00f), new(-0.36f, -0.38f), new(-0.72f, 0.04f),
+        new(-0.92f, 0.10f), new(-0.94f, -0.26f), new(-0.94f, -0.78f),
+        new(-0.86f, -0.84f), new(-0.84f, -0.30f), new(-0.86f, 0.08f)
+    ];
 
-    private static PathPoint[] BuildRulerSigil()
+    // Force Forger (Aegis Prism - Shield): Off-body upper-right crisp diamond force prism
+    private static readonly PathPoint[] ForceForgerPath =
+    [
+        new(0.00f, 0.00f), new(0.28f, -0.46f), new(0.46f, -0.68f),
+        new(0.78f, -1.02f), new(1.10f, -0.68f), new(0.78f, -0.32f),
+        new(0.46f, -0.66f), new(0.78f, -1.00f)
+    ];
+
+    // RULERS (7 distinct intricate outer aura sigils — comfortable ~6.5-9.0 units to trace smoothly in one drag!)
+    private static readonly PathPoint[] FireRulerPath = BuildStarRulerSigil(lobes: 5, loops: 1.15f, baseR: 0.90f, amp: 0.16f, startAngle: -MathF.PI / 2f, cw: true);
+    private static readonly PathPoint[] WaterRulerPath = BuildSpiralRulerSigil();
+    private static readonly PathPoint[] WindRulerPath = BuildTwinCycloneRulerSigil();
+    private static readonly PathPoint[] EarthRulerPath = BuildHexQuakeRulerSigil();
+    private static readonly PathPoint[] LifeRulerPath = BuildStarRulerSigil(lobes: 4, loops: 1.15f, baseR: 0.88f, amp: 0.19f, startAngle: -MathF.PI / 4f, cw: false);
+    private static readonly PathPoint[] SwordRulerPath = BuildStarRulerSigil(lobes: 6, loops: 1.12f, baseR: 0.91f, amp: 0.16f, startAngle: -MathF.PI / 2f, cw: true);
+    private static readonly PathPoint[] ForceRulerPath = BuildStarRulerSigil(lobes: 3, loops: 1.25f, baseR: 0.90f, amp: 0.18f, startAngle: MathF.PI / 2f, cw: false);
+
+    private static PathPoint[] BuildStarRulerSigil(int lobes, float loops, float baseR, float amp, float startAngle, bool cw)
     {
-        var pts = new List<PathPoint> { new(0f, 0f), new(0f, -0.55f), new(0f, -1.04f) };
-        const int steps = 28;
+        var dir = cw ? 1f : -1f;
+        var entryX = MathF.Cos(startAngle) * (baseR + amp);
+        var entryY = MathF.Sin(startAngle) * (baseR + amp);
+        var pts = new List<PathPoint>
+        {
+            new(0f, 0f),
+            new(MathF.Round(entryX * 0.52f, 3), MathF.Round(entryY * 0.52f, 3))
+        };
+        const int steps = 36;
         for (var i = 0; i <= steps; i++)
         {
             var t = i / (float)steps;
-            var angle = -MathF.PI / 2f + t * MathF.Tau * 2.15f;
-            var r = 0.88f + 0.18f * MathF.Sin(t * MathF.Tau * 4f);
+            var angle = startAngle + dir * t * MathF.Tau * loops;
+            var r = baseR + amp * MathF.Cos(t * MathF.Tau * lobes * loops);
             pts.Add(new PathPoint(
                 MathF.Round(MathF.Cos(angle) * r, 3),
                 MathF.Round(MathF.Sin(angle) * r, 3)));
+        }
+        return pts.ToArray();
+    }
+
+    private static PathPoint[] BuildSpiralRulerSigil()
+    {
+        var pts = new List<PathPoint> { new(0f, 0f), new(0.55f, -0.50f) };
+        const int steps = 34;
+        for (var i = 0; i <= steps; i++)
+        {
+            var t = i / (float)steps;
+            var angle = -MathF.PI / 4f + t * MathF.Tau * 1.48f;
+            var r = 1.08f - 0.30f * t;
+            pts.Add(new PathPoint(
+                MathF.Round(MathF.Cos(angle) * r, 3),
+                MathF.Round(MathF.Sin(angle) * r, 3)));
+        }
+        return pts.ToArray();
+    }
+
+    private static PathPoint[] BuildTwinCycloneRulerSigil()
+    {
+        // Sweeping outer lemniscate / twin-vortex figure-8 spanning left and right ambient aura
+        var pts = new List<PathPoint> { new(0f, 0f), new(0.60f, -0.46f) };
+        const int steps = 34;
+        for (var i = 0; i <= steps; i++)
+        {
+            var t = i / (float)steps;
+            var theta = -MathF.PI / 2f + t * MathF.Tau * 1.10f;
+            var x = 1.06f * MathF.Cos(theta);
+            var y = 0.86f * MathF.Sin(2f * theta);
+            // Push slightly outward near the top/bottom so the twin loops sweep wide through outer space
+            if (MathF.Abs(x) < 0.38f)
+            {
+                y = y >= 0f ? MathF.Max(y, 0.72f) : MathF.Min(y, -0.72f);
+            }
+            pts.Add(new PathPoint(MathF.Round(x, 3), MathF.Round(y, 3)));
+        }
+        return pts.ToArray();
+    }
+
+    private static PathPoint[] BuildHexQuakeRulerSigil()
+    {
+        // Sharp stepped hexagonal seismic ring with jagged corner notches spanning outer ambient aura
+        var pts = new List<PathPoint> { new(0f, 0f), new(0f, 0.58f), new(0f, 1.10f) };
+        const int sides = 6;
+        for (var i = 0; i <= sides + 1; i++)
+        {
+            var a1 = MathF.PI / 2f + (i / (float)sides) * MathF.Tau;
+            var aMid = MathF.PI / 2f + ((i + 0.5f) / sides) * MathF.Tau;
+            pts.Add(new PathPoint(MathF.Round(MathF.Cos(a1) * 1.12f, 3), MathF.Round(MathF.Sin(a1) * 1.12f, 3)));
+            if (i <= sides)
+            {
+                pts.Add(new PathPoint(MathF.Round(MathF.Cos(aMid) * 0.88f, 3), MathF.Round(MathF.Sin(aMid) * 0.88f, 3)));
+            }
         }
         return pts.ToArray();
     }
@@ -94,81 +290,81 @@ public static class TechniqueCatalog
     [
         // --- PURE (No Ruler since Pure Vital Aura does not exist in the world) ---
         new("pure-empty-palm", "Empty Palm", AuraAspects.Pure, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
-            "Channel Pure Madra straight down your right arm to strike through an opponent's core.", RightArmStrikerPath),
+            "Channel Pure Madra straight down your right arm to strike through an opponent's core.", PureStrikerPath),
         new("pure-soul-cloak", "Soul Cloak", AuraAspects.Pure, TechniqueTypes.Enforcer, EnforcerTargets.FullBody, ForgerShapes.None,
-            "Loop Pure Madra around your torso for smooth speed and reduced Channel Strain.", FullBodyEnforcerPath),
+            "Loop Pure Madra around your torso for smooth speed and reduced Channel Strain.", PureEnforcerPath),
         new("pure-hollow-aegis", "Hollow Aegis", AuraAspects.Pure, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Shield,
-            "Extend Pure Madra off-body and forge a clear, resilient defensive barrier.", ForgerShieldPath),
+            "Extend Pure Madra off your left side to forge a clear, resilient defensive barrier.", PureForgerPath),
 
         // --- FIRE ---
         new("fire-dragons-breath", "Dragon's Breath", AuraAspects.Fire, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
-            "Drive scorching Fire Madra down your right arm into a searing beam.", RightArmStrikerPath),
+            "Drive scorching Fire Madra straight up your spine and out your mouth in a searing beam.", FireStrikerPath),
         new("fire-burning-cloak", "Burning Cloak", AuraAspects.Fire, TechniqueTypes.Enforcer, EnforcerTargets.Legs, ForgerShapes.None,
-            "Coil explosive Fire Madra around your legs for blazing movement bursts.", LegsEnforcerPath),
+            "Coil explosive Fire Madra down your right leg first, then across both legs for blazing bursts.", FireEnforcerPath),
         new("fire-ember-lance", "Ember Lance", AuraAspects.Fire, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Blade,
-            "Shape condensed Fire Madra off-body into a jagged spear of solid flame.", ForgerBladePath),
+            "Shape condensed Fire Madra off your upper-right hand into a jagged spear of solid flame.", FireForgerPath),
         new("fire-void-dragons-dance", "Void Dragon's Dance", AuraAspects.Fire, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
-            "Intricate outer sigil that ignites surrounding Fire Vital Aura into a massive storm (requires Fire aura!).", RulerDomainPath),
+            "5-point flame star sigil that ignites surrounding Fire Vital Aura into a massive storm (requires Fire aura!).", FireRulerPath),
 
         // --- WATER ---
         new("water-tidal-lance", "Tidal Lance", AuraAspects.Water, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
-            "Pressurize Water Madra down the arm into a high-velocity torrent.", RightArmStrikerPath),
+            "Pressurize Water Madra in a sweeping wave down your left arm into a high-velocity torrent.", WaterStrikerPath),
         new("water-flowing-current", "Flowing Current", AuraAspects.Water, TechniqueTypes.Enforcer, EnforcerTargets.Legs, ForgerShapes.None,
-            "Wrap your legs in smooth Water loops to glide across terrain rapidly.", LegsEnforcerPath),
+            "Wrap your legs in a smooth left-to-right figure-8 Water loop to glide rapidly.", WaterEnforcerPath),
         new("water-frost-mirror", "Frost Mirror", AuraAspects.Water, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Shield,
-            "Forge a gleaming reflective Water shield outside your body.", ForgerShieldPath),
+            "Forge a gleaming reflective Water shield off your right side.", WaterForgerPath),
         new("water-maelstrom-surge", "Maelstrom Surge", AuraAspects.Water, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
-            "Command local Water Vital Aura into a crushing whirlpool domain (requires Water aura!).", RulerDomainPath),
+            "Inward-contracting spiral sigil that turns local Water Vital Aura into a whirlpool domain (requires Water aura!).", WaterRulerPath),
 
         // --- WIND ---
         new("wind-gale-cutter", "Gale Cutter", AuraAspects.Wind, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
-            "Whip Wind Madra down your left arm into a slicing crescent gale.", LeftArmStrikerPath),
+            "Whip Wind Madra diagonally from your left shoulder across your chest and out your right palm.", WindStrikerPath),
         new("wind-whisper-step", "Whisper Step", AuraAspects.Wind, TechniqueTypes.Enforcer, EnforcerTargets.Legs, ForgerShapes.None,
-            "Spin buoyant Wind coils around your legs for effortless high speed.", LegsEnforcerPath),
+            "Spin tight rising Wind coils around your left leg and hips for effortless speed.", WindEnforcerPath),
         new("wind-cyclone-orb", "Cyclone Orb", AuraAspects.Wind, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Orb,
-            "Compress Wind Madra off-body into a hovering vortex sphere.", ForgerOrbPath),
+            "Compress Wind Madra off your upper-left shoulder into a hovering vortex sphere.", WindForgerPath),
         new("wind-tempest-domain", "Tempest Domain", AuraAspects.Wind, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
-            "Weave an outer tempest sigil to turn local Wind Vital Aura into a howling vortex (requires Wind aura!).", RulerDomainPath),
+            "Sweeping twin-cyclone figure-8 sigil that turns local Wind Vital Aura into a howling vortex (requires Wind aura!).", WindRulerPath),
 
         // --- EARTH ---
         new("earth-stone-hammer", "Stone Hammer", AuraAspects.Earth, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
-            "Channel dense Earth Madra down your right arm for a heavy shockwave.", RightArmStrikerPath),
+            "Drive dense Earth Madra straight down your right leg to unleash a heavy seismic shockwave.", EarthStrikerPath),
         new("earth-titans-shell", "Titan's Shell", AuraAspects.Earth, TechniqueTypes.Enforcer, EnforcerTargets.FullBody, ForgerShapes.None,
-            "Anchor Earth Madra in a full-body loop to harden your channels against strain.", FullBodyEnforcerPath),
+            "Anchor Earth Madra in a heavy squared torso frame to harden your channels against strain.", EarthEnforcerPath),
         new("earth-obsidian-bulwark", "Obsidian Bulwark", AuraAspects.Earth, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Shield,
-            "Forge a towering stone barrier outside your body.", ForgerShieldPath),
+            "Forge a heavy rectangular stone monolith wall off your lower-right side.", EarthForgerPath),
         new("earth-tectonic-quake", "Tectonic Quake", AuraAspects.Earth, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
-            "Command ambient Earth Vital Aura to shatter the ground in a wide radius (requires Earth aura!).", RulerDomainPath),
+            "Jagged hexagonal seismic sigil commanding ambient Earth Vital Aura to shatter the ground (requires Earth aura!).", EarthRulerPath),
 
         // --- LIFE ---
         new("life-vital-pulse", "Vital Pulse", AuraAspects.Life, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
-            "Project a concentrated ray of vibrant Life Madra from your palm.", RightArmStrikerPath),
+            "Arc vibrant Life Madra up from your core through your heart and out your upper-left arm.", LifeStrikerPath),
         new("life-verdant-surge", "Verdant Surge", AuraAspects.Life, TechniqueTypes.Enforcer, EnforcerTargets.FullBody, ForgerShapes.None,
-            "Circulate restorative Life loops through your whole body to soothe strain.", FullBodyEnforcerPath),
+            "Circulate restorative Life loops through your crown, heart, and core to soothe strain.", LifeEnforcerPath),
         new("life-blossom", "Life Blossom", AuraAspects.Life, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Orb,
-            "Forge a radiant Life Orb off-body that pulses gently in the world.", ForgerOrbPath),
+            "Forge a radiant Life Orb off your lower-left hand that pulses gently in the world.", LifeForgerPath),
         new("life-blooming-sanctuary", "Blooming Sanctuary", AuraAspects.Life, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
-            "Awaken surrounding Life Vital Aura into an expansive emerald sanctuary (requires Life aura!).", RulerDomainPath),
+            "4-petal outer lotus sigil awakening surrounding Life Vital Aura into an emerald sanctuary (requires Life aura!).", LifeRulerPath),
 
         // --- SWORD ---
         new("sword-rippling-sword", "Rippling Sword", AuraAspects.Sword, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
-            "Snap razor Sword Madra down your arm to unleash a slashing wave.", RightArmStrikerPath),
+            "Draw razor Sword Madra diagonally from your left hip through your core and slash out your right arm.", SwordStrikerPath),
         new("sword-blade-dancers-grip", "Blade Dancer's Grip", AuraAspects.Sword, TechniqueTypes.Enforcer, EnforcerTargets.Arms, ForgerShapes.None,
-            "Coil keen Sword Madra around your arms to amplify strikes and slash speed.", ArmsEnforcerPath),
+            "Coil keen Sword Madra tightly around your right arm to amplify strikes and slash speed.", SwordEnforcerPath),
         new("sword-spirit-blade", "Forged Spirit Blade", AuraAspects.Sword, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Blade,
-            "Extend Sword Madra past your hand to forge a hovering spirit blade.", ForgerBladePath),
+            "Extend Sword Madra off your upper-left side to forge a tall vertical spirit blade.", SwordForgerPath),
         new("sword-endless-sword", "Endless Sword", AuraAspects.Sword, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
-            "Resonate with ambient Sword Vital Aura to turn every edge in the area lethal (requires Sword aura!).", RulerDomainPath),
+            "6-point crossed-blade star sigil resonating with ambient Sword Vital Aura (requires Sword aura!).", SwordRulerPath),
 
         // --- FORCE ---
         new("force-kinetic-palm", "Kinetic Palm", AuraAspects.Force, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
-            "Drive concentrated Force Madra down your arm into a concussive shockwave.", RightArmStrikerPath),
+            "Channel concentrated Force Madra across both arms from left palm through core to right palm.", ForceStrikerPath),
         new("force-crushing-impact", "Crushing Impact", AuraAspects.Force, TechniqueTypes.Enforcer, EnforcerTargets.Arms, ForgerShapes.None,
-            "Coil kinetic Force loops around your arms for devastating strikes.", ArmsEnforcerPath),
+            "Coil heavy kinetic Force loops around your left arm for devastating strikes.", ForceEnforcerPath),
         new("force-aegis-prism", "Aegis Prism", AuraAspects.Force, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Shield,
-            "Forge a translucent violet Force shield in front of your body.", ForgerShieldPath),
+            "Forge a crisp violet diamond Force prism above your right shoulder.", ForceForgerPath),
         new("force-gravity-crush", "Gravity Crush", AuraAspects.Force, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
-            "Command surrounding Force Vital Aura to crush the entire area downward (requires Force aura!).", RulerDomainPath)
+            "3-lobe pinched gravity halo commanding surrounding Force Vital Aura to crush downward (requires Force aura!).", ForceRulerPath)
     ];
 
     /// <summary>

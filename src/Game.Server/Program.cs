@@ -95,8 +95,15 @@ app.Lifetime.ApplicationStopping.Register(() =>
 });
 
 // Serve the TypeScript-compiled Game.WebClient pages (index.html for players, admin.html for admins).
+// Send Cache-Control: no-cache so mobile browsers always revalidate JS/CSS after updates.
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        ctx.Context.Response.Headers.CacheControl = "no-cache, must-revalidate";
+    }
+});
 
 app.MapGet("/admin", (IWebHostEnvironment env) =>
 {

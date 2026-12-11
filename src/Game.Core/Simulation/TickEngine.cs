@@ -348,10 +348,11 @@ public sealed class TickEngine
 
             var core = player.Character.EnsureActiveCore();
             var dominant = core.GetDominantAspect();
+            var ownedAspects = GetOwnedCoreAspects(core);
             player.PendingCustomTechniqueName = string.IsNullOrWhiteSpace(customName) ? null : customName.Trim();
             player.Weaver.SetMode(true);
             player.Circulator.ResetControls();
-            return player.Weaver.SetDrawnPath(points, dominant, player.PendingCustomTechniqueName);
+            return player.Weaver.SetDrawnPath(points, dominant, player.PendingCustomTechniqueName, ownedAspects);
         }
     }
 
@@ -396,18 +397,7 @@ public sealed class TickEngine
             }
 
             var core = player.Character.EnsureActiveCore();
-            var mix = CoreAspectMix.Parse(core.AspectCompositionJson);
-            var ownedAspects = mix
-                .Where(kv => kv.Value >= 0.15f)
-                .OrderByDescending(kv => kv.Value)
-                .Select(kv => kv.Key)
-                .ToList();
-
-            if (ownedAspects.Count == 0)
-            {
-                ownedAspects.Add(core.GetDominantAspect());
-            }
-
+            var ownedAspects = GetOwnedCoreAspects(core);
             return TechniqueCatalog.GetPersonalizedForAspects(ownedAspects, player.PathSignature);
         }
     }
@@ -2209,6 +2199,23 @@ public sealed class TickEngine
             ? Math.Clamp(1f - e.StrainReduction, 0.45f, 1.0f)
             : 1.0f;
 
+    private static IReadOnlyList<string> GetOwnedCoreAspects(PlayerCore core)
+    {
+        var mix = CoreAspectMix.Parse(core.AspectCompositionJson);
+        var owned = mix
+            .Where(kv => kv.Value >= 0.15f)
+            .OrderByDescending(kv => kv.Value)
+            .Select(kv => kv.Key)
+            .ToList();
+
+        if (owned.Count == 0)
+        {
+            owned.Add(core.GetDominantAspect());
+        }
+
+        return owned;
+    }
+
     private bool HasCompatibleRulerAuraLocked(SimulatedPlayer player, string? explicitAspect = null)
     {
         var ch = player.Character;
@@ -2219,9 +2226,18 @@ public sealed class TickEngine
             return false;
         }
 
-        if (!string.IsNullOrWhiteSpace(explicitAspect))
+        // If weaving an active Ruler path with a resolved aspect (e.g. Sword on a Fire/Sword core),
+        // strictly require that resolved aspect's Vital Aura!
+        var targetAspect = !string.IsNullOrWhiteSpace(explicitAspect)
+            ? explicitAspect
+            : player.Weaver.CurrentAnalysis is { IsValid: true, RequiresAmbientAura: true } analysis &&
+              AuraAspects.IsValid(analysis.ResolvedAspect)
+                ? analysis.ResolvedAspect
+                : null;
+
+        if (!string.IsNullOrWhiteSpace(targetAspect))
         {
-            var required = AuraAspects.Normalize(explicitAspect);
+            var required = AuraAspects.Normalize(targetAspect);
             // Pure Madra has no matching world Vital Aura, so Pure cannot invoke Ruler domains.
             if (string.Equals(required, AuraAspects.Pure, StringComparison.OrdinalIgnoreCase))
             {
@@ -2233,7 +2249,7 @@ public sealed class TickEngine
                    string.Equals(ambient.SecondaryAspect, required, StringComparison.OrdinalIgnoreCase);
         }
 
-        // When weaving a new Ruler path, at least one elemental aspect (>= 15%) in the active core must match the area's aura.
+        // Fallback when no specific aspect is resolved yet: at least one elemental aspect (>= 15%) in the core must match.
         var coreMix = CoreAspectMix.Parse(core.AspectCompositionJson);
         foreach (var (coreAspect, weight) in coreMix)
         {
@@ -2262,20 +2278,29 @@ public sealed class TickEngine
 
         var ch = player.Character;
         var core = ch.EnsureActiveCore();
-        var aspect = core.GetDominantAspect();
+        var coreMix = CoreAspectMix.Parse(core.AspectCompositionJson);
+        var aspect = AuraAspects.IsValid(analysis.ResolvedAspect) &&
+                     (CoreAspectMix.GetWeight(coreMix, analysis.ResolvedAspect) >= 0.15f ||
+                      string.Equals(analysis.ResolvedAspect, core.GetDominantAspect(), StringComparison.OrdinalIgnoreCase))
+            ? AuraAspects.Normalize(analysis.ResolvedAspect)
+            : core.GetDominantAspect();
+
         if (string.Equals(analysis.TechniqueType, TechniqueTypes.Ruler, StringComparison.OrdinalIgnoreCase))
         {
             var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y);
-            var coreMix = CoreAspectMix.Parse(core.AspectCompositionJson);
-            if (!string.Equals(ambient.Aspect, AuraAspects.Pure, StringComparison.OrdinalIgnoreCase) &&
-                CoreAspectMix.GetWeight(coreMix, ambient.Aspect) >= 0.15f)
+            if (!string.Equals(ambient.Aspect, aspect, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(ambient.SecondaryAspect, aspect, StringComparison.OrdinalIgnoreCase))
             {
-                aspect = ambient.Aspect;
-            }
-            else if (!string.IsNullOrWhiteSpace(ambient.SecondaryAspect) &&
-                     CoreAspectMix.GetWeight(coreMix, ambient.SecondaryAspect) >= 0.15f)
-            {
-                aspect = ambient.SecondaryAspect;
+                if (!string.Equals(ambient.Aspect, AuraAspects.Pure, StringComparison.OrdinalIgnoreCase) &&
+                    CoreAspectMix.GetWeight(coreMix, ambient.Aspect) >= 0.15f)
+                {
+                    aspect = ambient.Aspect;
+                }
+                else if (!string.IsNullOrWhiteSpace(ambient.SecondaryAspect) &&
+                         CoreAspectMix.GetWeight(coreMix, ambient.SecondaryAspect) >= 0.15f)
+                {
+                    aspect = ambient.SecondaryAspect;
+                }
             }
         }
         var weaveQuality = player.Weaver.ConsumeCompletedWeaveQuality();

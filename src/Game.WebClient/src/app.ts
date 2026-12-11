@@ -42,6 +42,7 @@ const state: ClientState = {
 };
 
 let hubConnection: signalR.HubConnection | null = null;
+let rejoinInFlight: Promise<boolean> | null = null;
 
 function byId<T extends HTMLElement>(id: string): T {
     const element = document.getElementById(id);
@@ -122,14 +123,57 @@ function triggerBreakthrough(): void {
         });
 }
 
+async function ensureActiveWorldSession(): Promise<boolean> {
+    if (!hubConnection || hubConnection.state !== "Connected" || state.screen !== "world" || !state.activeCharacter) {
+        return false;
+    }
+
+    if (rejoinInFlight) {
+        return rejoinInFlight;
+    }
+
+    const characterId = state.activeCharacter.id;
+    rejoinInFlight = (async () => {
+        try {
+            const result = await hubConnection!.invoke<EnterWorldResult>("EnterWorld", characterId);
+            if (result.success && result.character) {
+                state.activeCharacter = result.character;
+                characterWindow.syncAfterReconnect();
+                return true;
+            }
+            return false;
+        } catch {
+            return false;
+        } finally {
+            rejoinInFlight = null;
+        }
+    })();
+
+    return rejoinInFlight;
+}
+
 function selectCore(coreId: string): void {
     if (!hubConnection || hubConnection.state !== "Connected") {
+        worldCanvas.showToast("Reconnecting to realm...", true);
         return;
     }
 
-    void hubConnection.invoke<CoreOperationResult>("SelectCore", coreId).catch(() => {
-        // Ignore transient send errors.
-    });
+    void (async () => {
+        try {
+            let res = await hubConnection!.invoke<CoreOperationResult>("SelectCore", coreId);
+            if (!res.success && res.message.toLowerCase().includes("no active character session")) {
+                const rejoined = await ensureActiveWorldSession();
+                if (rejoined) {
+                    res = await hubConnection!.invoke<CoreOperationResult>("SelectCore", coreId);
+                }
+            }
+            if (!res.success && res.message) {
+                worldCanvas.showToast(res.message, true);
+            }
+        } catch (err) {
+            worldCanvas.showToast(`Core switch failed: ${(err as Error).message}`, true);
+        }
+    })();
 }
 
 function setCyclingTechnique(techniqueId: string, targetPurifyAspect: string | null): void {
@@ -313,7 +357,14 @@ async function fetchTechniqueBlueprints(): Promise<TechniqueBlueprint[]> {
         return [];
     }
     try {
-        return await hubConnection.invoke<TechniqueBlueprint[]>("GetTechniqueBlueprints");
+        let list = await hubConnection.invoke<TechniqueBlueprint[]>("GetTechniqueBlueprints");
+        if ((!list || list.length === 0) && state.screen === "world" && state.activeCharacter) {
+            const rejoined = await ensureActiveWorldSession();
+            if (rejoined) {
+                list = await hubConnection.invoke<TechniqueBlueprint[]>("GetTechniqueBlueprints");
+            }
+        }
+        return list ?? [];
     } catch {
         return [];
     }
@@ -732,6 +783,15 @@ async function startSignalR(): Promise<void> {
 
     hubConnection.onreconnected(() => {
         setBadge(signalrBadge, "Online", "ok");
+        if (state.screen === "world" && state.activeCharacter) {
+            void ensureActiveWorldSession().then((rejoined) => {
+                if (!rejoined && state.screen === "world") {
+                    state.activeCharacter = null;
+                    navigateTo(state.currentAccount ? "character-select" : "login");
+                    setFeedback(rosterMessage, "Realm reconnected — please re-enter the world.", true);
+                }
+            });
+        }
     });
 
     hubConnection.onclose(() => {

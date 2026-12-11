@@ -72,6 +72,7 @@ public sealed record TechniqueWeaveSnapshot(
     bool IsTechniqueMode,
     bool HasValidPath,
     string ClassifiedType,
+    string ResolvedAspect,
     string EnforcerTarget,
     string ForgerShape,
     string SuggestedName,

@@ -10,19 +10,23 @@ namespace Game.Core.Simulation;
 public static class TechniquePathAnalyzer
 {
     public const int MinPoints = 5;
+    public const int MaxAnalysisPoints = 128;
     public const float MinPathLength = 0.32f;
 
     /// <summary>
-    /// Classifies a player-drawn Paper Doll path and computes its weaving parameters &amp; personal resonance fit.
+    /// Classifies a player-drawn Paper Doll path and computes its weaving parameters, resolved aspect
+    /// (for single or multi-element cores), and personal resonance fit.
     /// </summary>
     public static TechniquePathAnalysis Analyze(
         IReadOnlyList<PathPoint> rawPoints,
         string coreAspect,
         PersonalPathSignature signature,
-        string? explicitName = null)
+        string? explicitName = null,
+        IReadOnlyList<string>? ownedCoreAspects = null)
     {
-        var normalizedAspect = AuraAspects.Normalize(coreAspect);
-        var points = ResamplePath(rawPoints, maxPoints: 64);
+        var fallbackAspect = AuraAspects.Normalize(coreAspect);
+        var allowedAspects = BuildAllowedAspectList(fallbackAspect, ownedCoreAspects);
+        var points = PlayerTechnique.ResampleUniformByArcLength(rawPoints, MaxAnalysisPoints);
 
         if (points.Count < MinPoints)
         {
@@ -152,8 +156,24 @@ public static class TechniquePathAnalyzer
             techniqueType = TechniqueTypes.Striker;
         }
 
+        // Resolve which of the core's owned affinities best matches the drawn path silhouette!
+        // For multi-element cores (e.g. Fire + Sword), tracing Dragon's Breath resolves Fire while tracing
+        // Rippling Sword resolves Sword automatically.
+        var (resolvedAspect, matchedBlueprint, blueprintSimilarity) = ResolveAspectFromPath(
+            points,
+            techniqueType,
+            fallbackAspect,
+            allowedAspects,
+            signature);
+
         // Compute Personal Resonance Fit (58..100%) comparing path topology & curvature to this player's PersonalPathSignature.
-        var resonanceFit = ComputePersonalResonanceFit(points, techniqueType, signedTurn, minRadius, signature);
+        var resonanceFit = ComputePersonalResonanceFit(
+            points,
+            techniqueType,
+            signedTurn,
+            minRadius,
+            signature,
+            blueprintSimilarity);
 
         // Weaving rhythm & pressure sweet-spot per technique type (shifted slightly by PersonalPathSignature).
         var (baseBpm, basePMin, basePMax, baseCost, baseStrain) = techniqueType switch
@@ -179,23 +199,29 @@ public static class TechniquePathAnalyzer
 
         var suggestedName = !string.IsNullOrWhiteSpace(explicitName)
             ? explicitName.Trim()
-            : SuggestLoreName(normalizedAspect, techniqueType, enforcerTarget, forgerShape);
+            : matchedBlueprint is not null &&
+              string.Equals(matchedBlueprint.Aspect, resolvedAspect, StringComparison.OrdinalIgnoreCase) &&
+              string.Equals(matchedBlueprint.EnforcerTarget, enforcerTarget, StringComparison.OrdinalIgnoreCase) &&
+              string.Equals(matchedBlueprint.ForgerShape, forgerShape, StringComparison.OrdinalIgnoreCase)
+                ? matchedBlueprint.Name
+                : SuggestLoreName(resolvedAspect, techniqueType, enforcerTarget, forgerShape);
 
-        var summary = BuildEffectSummary(normalizedAspect, techniqueType, enforcerTarget, forgerShape, requiresAura);
+        var summary = BuildEffectSummary(resolvedAspect, techniqueType, enforcerTarget, forgerShape, requiresAura);
 
         string? warning = null;
-        if (requiresAura && string.Equals(normalizedAspect, AuraAspects.Pure, StringComparison.OrdinalIgnoreCase))
+        if (requiresAura && string.Equals(resolvedAspect, AuraAspects.Pure, StringComparison.OrdinalIgnoreCase))
         {
             warning = "Pure Madra has no matching Vital Aura in the world—Ruler techniques require an elemental aspect & ambient aura!";
         }
         else if (armRatio < 0.12f && techniqueType == TechniqueTypes.Striker && headCount == 0 && legCount == 0)
         {
-            warning = "Tip: Extend your Striker path down an arm/hand for higher personal resonance.";
+            warning = "Tip: Extend your Striker path down an arm/hand, head, or leg for higher personal resonance.";
         }
 
         return new TechniquePathAnalysis(
             IsValid: true,
             TechniqueType: techniqueType,
+            ResolvedAspect: resolvedAspect,
             EnforcerTarget: enforcerTarget,
             ForgerShape: forgerShape,
             SuggestedName: suggestedName,
@@ -257,19 +283,155 @@ public static class TechniquePathAnalyzer
         return BodyRegion.External;
     }
 
+    private static IReadOnlyList<string> BuildAllowedAspectList(string fallbackAspect, IReadOnlyList<string>? ownedCoreAspects)
+    {
+        var list = new List<string>();
+        if (ownedCoreAspects is not null)
+        {
+            foreach (var aspect in ownedCoreAspects)
+            {
+                if (!AuraAspects.IsValid(aspect)) continue;
+                var norm = AuraAspects.Normalize(aspect);
+                if (!list.Contains(norm, StringComparer.OrdinalIgnoreCase))
+                {
+                    list.Add(norm);
+                }
+            }
+        }
+
+        if (!list.Contains(fallbackAspect, StringComparer.OrdinalIgnoreCase))
+        {
+            list.Insert(0, fallbackAspect);
+        }
+
+        return list;
+    }
+
+    private static (string ResolvedAspect, TechniqueBlueprint? MatchedBlueprint, float Similarity) ResolveAspectFromPath(
+        IReadOnlyList<PathPoint> drawnPoints,
+        string techniqueType,
+        string fallbackAspect,
+        IReadOnlyList<string> allowedAspects,
+        PersonalPathSignature signature)
+    {
+        // For Ruler paths, Pure has no Vital Aura, so prefer the first elemental aspect in the core as fallback.
+        var defaultAspect = fallbackAspect;
+        if (string.Equals(techniqueType, TechniqueTypes.Ruler, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(defaultAspect, AuraAspects.Pure, StringComparison.OrdinalIgnoreCase))
+        {
+            var firstElemental = allowedAspects.FirstOrDefault(a =>
+                !string.Equals(a, AuraAspects.Pure, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(firstElemental))
+            {
+                defaultAspect = firstElemental;
+            }
+        }
+
+        var candidates = TechniqueCatalog.GetPersonalizedForAspects(allowedAspects, signature)
+            .Where(b => string.Equals(b.TechniqueType, techniqueType, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (candidates.Count == 0)
+        {
+            return (defaultAspect, null, 0f);
+        }
+
+        const int compareSamples = 32;
+        var drawnSample = SampleFixedCountByArcLength(drawnPoints, compareSamples);
+
+        TechniqueBlueprint? bestBp = null;
+        float bestDist = float.MaxValue;
+
+        foreach (var bp in candidates)
+        {
+            var bpSample = SampleFixedCountByArcLength(bp.CanonicalPoints, compareSamples);
+            if (bpSample.Count != compareSamples) continue;
+
+            // Compare forward curve distance and slightly penalized reverse curve distance
+            // (so tracing a path backwards still recognizes the right affinity if clearly matched).
+            float forwardDist = 0f;
+            float reverseDist = 0f;
+            for (var i = 0; i < compareSamples; i++)
+            {
+                forwardDist += Distance(drawnSample[i], bpSample[i]);
+                reverseDist += Distance(drawnSample[i], bpSample[compareSamples - 1 - i]);
+            }
+
+            forwardDist /= compareSamples;
+            reverseDist = (reverseDist / compareSamples) * 1.12f;
+            var dist = MathF.Min(forwardDist, reverseDist);
+
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                bestBp = bp;
+            }
+        }
+
+        // Convert average normalized distance into a 0..1 similarity score.
+        var similarity = Math.Clamp(1f - bestDist / 0.55f, 0f, 1f);
+        if (bestBp is not null && bestDist <= 0.44f)
+        {
+            return (bestBp.Aspect, bestBp, similarity);
+        }
+
+        return (defaultAspect, null, similarity);
+    }
+
+    private static List<PathPoint> SampleFixedCountByArcLength(IReadOnlyList<PathPoint> pts, int count)
+    {
+        if (pts.Count == 0) return new List<PathPoint>();
+        if (pts.Count == 1) return Enumerable.Repeat(pts[0], count).ToList();
+
+        var cumLen = new float[pts.Count];
+        float total = 0f;
+        for (var i = 1; i < pts.Count; i++)
+        {
+            total += Distance(pts[i - 1], pts[i]);
+            cumLen[i] = total;
+        }
+
+        if (total <= 0.0001f)
+        {
+            return Enumerable.Repeat(pts[0], count).ToList();
+        }
+
+        var result = new List<PathPoint>(count) { pts[0] };
+        int seg = 1;
+        for (var i = 1; i < count - 1; i++)
+        {
+            var target = (i / (float)(count - 1)) * total;
+            while (seg < pts.Count - 1 && cumLen[seg] < target)
+            {
+                seg++;
+            }
+
+            var prev = cumLen[seg - 1];
+            var len = MathF.Max(0.00001f, cumLen[seg] - prev);
+            var t = Math.Clamp((target - prev) / len, 0f, 1f);
+            result.Add(new PathPoint(
+                pts[seg - 1].X + (pts[seg].X - pts[seg - 1].X) * t,
+                pts[seg - 1].Y + (pts[seg].Y - pts[seg - 1].Y) * t));
+        }
+
+        result.Add(pts[^1]);
+        return result;
+    }
+
     private static float ComputePersonalResonanceFit(
         IReadOnlyList<PathPoint> points,
         string techniqueType,
         float signedTurn,
         float minRadius,
-        PersonalPathSignature sig)
+        PersonalPathSignature sig,
+        float blueprintSimilarity)
     {
-        float score = 70f;
+        float score = 68f;
 
         // Reward anchoring the path near the character's core (proper Sacred Arts channel origin).
         if (minRadius <= 0.28f)
         {
-            score += 10f;
+            score += 9f;
         }
         else if (minRadius <= 0.44f)
         {
@@ -279,8 +441,11 @@ public static class TechniquePathAnalyzer
         // Reward aligning flow direction with this character's natural PersonalPathSignature bias.
         if (MathF.Abs(signedTurn) >= 0.8f && Math.Sign(signedTurn) == sig.PreferredFlowDirection)
         {
-            score += 7f;
+            score += 6f;
         }
+
+        // Reward closely tracing one of this character's personalized Madra paths.
+        score += Math.Clamp(blueprintSimilarity * 10f, 0f, 10f);
 
         // Evaluate personal anatomical harmonic alignment (subtle offset match unique to this character's ResonanceSeed).
         float avgX = points.Average(p => p.X);
@@ -298,7 +463,7 @@ public static class TechniquePathAnalyzer
         };
 
         var harmonicDist = MathF.Sqrt((avgX - targetX) * (avgX - targetX) + (avgY - targetY) * (avgY - targetY));
-        score += Math.Clamp(13f - harmonicDist * 9f, 0f, 13f);
+        score += Math.Clamp(11f - harmonicDist * 8f, 0f, 11f);
 
         return Math.Clamp(score, 58f, 100f);
     }
@@ -342,33 +507,6 @@ public static class TechniquePathAnalyzer
         }
 
         return (signedTurn, absTurn, inflections);
-    }
-
-    private static List<PathPoint> ResamplePath(IReadOnlyList<PathPoint> raw, int maxPoints)
-    {
-        var cleaned = new List<PathPoint>();
-        foreach (var pt in raw)
-        {
-            if (!float.IsFinite(pt.X) || !float.IsFinite(pt.Y)) continue;
-            var clamped = new PathPoint(Math.Clamp(pt.X, -1.2f, 1.2f), Math.Clamp(pt.Y, -1.2f, 1.2f));
-            if (cleaned.Count == 0 || Distance(cleaned[^1], clamped) >= 0.035f)
-            {
-                cleaned.Add(clamped);
-            }
-        }
-
-        if (cleaned.Count <= maxPoints)
-        {
-            return cleaned;
-        }
-
-        var sampled = new List<PathPoint>(maxPoints);
-        for (var i = 0; i < maxPoints; i++)
-        {
-            var idx = (int)MathF.Round((i / (float)(maxPoints - 1)) * (cleaned.Count - 1));
-            sampled.Add(cleaned[idx]);
-        }
-        return sampled;
     }
 
     private static float ComputeLength(IReadOnlyList<PathPoint> points)
@@ -491,6 +629,7 @@ public static class TechniquePathAnalyzer
     private static TechniquePathAnalysis Invalid(string message) => new(
         IsValid: false,
         TechniqueType: TechniqueTypes.Striker,
+        ResolvedAspect: AuraAspects.Pure,
         EnforcerTarget: EnforcerTargets.None,
         ForgerShape: ForgerShapes.None,
         SuggestedName: "Incomplete Path",

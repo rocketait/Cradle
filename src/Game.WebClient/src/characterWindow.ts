@@ -233,6 +233,8 @@ export class CharacterPaperDollWindow {
     private lastRenderedTechKey = "";
     private lastBlueprintCoreKey = "";
     private lastActiveCoreId = "";
+    private isFetchingBlueprints = false;
+    private lastEmptyBlueprintAttemptMs = 0;
 
     // Multi-touch + keyboard control state
     private readonly activePointers = new Map<number, string>();
@@ -303,8 +305,9 @@ export class CharacterPaperDollWindow {
         this.updateGuideHint();
         this.updateDirectionButton();
         this.syncModeUi();
+        this.onSetPaperDollMode(this.isTechniqueMode);
         if (this.isTechniqueMode) {
-            void this.refreshBlueprints();
+            void this.refreshBlueprints(true);
         }
         this.lastFrameMs = performance.now();
         this.rafId = requestAnimationFrame(this.frameLoop);
@@ -338,6 +341,21 @@ export class CharacterPaperDollWindow {
         window.removeEventListener("keyup", this.handleKeyUp);
         window.removeEventListener("resize", this.resizeCanvas);
         window.removeEventListener("blur", this.handleWindowBlur);
+    }
+
+    /**
+     * Called after SignalR auto-reconnects and re-enters the world so the modal's active mode
+     * and starter blueprint dropdown immediately resync with the server.
+     */
+    public syncAfterReconnect(): void {
+        this.lastBlueprintCoreKey = "";
+        this.lastEmptyBlueprintAttemptMs = 0;
+        if (this.isOpen) {
+            this.onSetPaperDollMode(this.isTechniqueMode);
+            if (this.isTechniqueMode) {
+                void this.refreshBlueprints(true);
+            }
+        }
     }
 
     public toggle(): void {
@@ -377,8 +395,13 @@ export class CharacterPaperDollWindow {
         this.els.techBoundHeading.textContent = `${core.activeCoreName} Techniques (Cast in World with 1–8)`;
 
         const blueprintKey = `${core.activeCoreId}:${core.aspectSummary || core.coreAspect}`;
-        if (this.isTechniqueMode && blueprintKey !== this.lastBlueprintCoreKey && this.isOpen) {
-            void this.refreshBlueprints();
+        if (this.isTechniqueMode && this.isOpen && !this.isFetchingBlueprints) {
+            const needsRefresh =
+                blueprintKey !== this.lastBlueprintCoreKey ||
+                (this.blueprints.length === 0 && performance.now() - this.lastEmptyBlueprintAttemptMs >= 1200);
+            if (needsRefresh) {
+                void this.refreshBlueprints();
+            }
         }
 
         // Sync bound techniques list whenever active core, count, or mastery changes
@@ -404,7 +427,7 @@ export class CharacterPaperDollWindow {
                         ? (tw.compatibleAuraAvailable ? " (Aura ✓)" : " (No Aura!)")
                         : "";
             this.els.techClassifiedLabel.textContent = tw.hasValidPath
-                ? `${tw.classifiedType}${subTag}: ${tw.suggestedName}`
+                ? `[${tw.resolvedAspect}] ${tw.classifiedType}${subTag}: ${tw.suggestedName}`
                 : "Draw a Path on the Paper Doll";
             this.els.techResonanceBadge.textContent = tw.hasValidPath
                 ? `Fit ${Math.round(tw.resonanceFit)}% • ${tw.estimatedMadraCost.toFixed(0)} M`
@@ -486,7 +509,7 @@ export class CharacterPaperDollWindow {
         this.onSetPaperDollMode(techniqueMode);
 
         if (techniqueMode) {
-            void this.refreshBlueprints();
+            void this.refreshBlueprints(true);
         }
     }
 
@@ -504,14 +527,34 @@ export class CharacterPaperDollWindow {
             : "Click a core to switch • Feather Pressure in the green band";
     }
 
-    private async refreshBlueprints(): Promise<void> {
+    private async refreshBlueprints(force = false): Promise<void> {
+        if (this.isFetchingBlueprints && !force) {
+            return;
+        }
+        this.isFetchingBlueprints = true;
         try {
             const list = await this.onFetchBlueprints();
             this.blueprints = list;
-            this.lastBlueprintCoreKey = `${this.coreSnapshot?.activeCoreId ?? ""}:${this.coreSnapshot?.aspectSummary || this.coreSnapshot?.coreAspect || ""}`;
+            if (list.length > 0) {
+                this.lastBlueprintCoreKey = `${this.coreSnapshot?.activeCoreId ?? ""}:${this.coreSnapshot?.aspectSummary || this.coreSnapshot?.coreAspect || ""}`;
+                this.lastEmptyBlueprintAttemptMs = 0;
+            } else {
+                this.lastBlueprintCoreKey = "";
+                this.lastEmptyBlueprintAttemptMs = performance.now();
+            }
 
             const prevId = this.selectedBlueprint?.id ?? "";
             this.els.techBlueprintSelect.innerHTML = "";
+            if (list.length === 0) {
+                const emptyOpt = document.createElement("option");
+                emptyOpt.value = "";
+                emptyOpt.textContent = "Loading starter patterns...";
+                this.els.techBlueprintSelect.appendChild(emptyOpt);
+                this.selectedBlueprint = null;
+                this.els.techBlueprintDesc.textContent = "Waiting for realm session to load starter patterns...";
+                return;
+            }
+
             for (const bp of list) {
                 const opt = document.createElement("option");
                 opt.value = bp.id;
@@ -531,7 +574,10 @@ export class CharacterPaperDollWindow {
                 this.els.techBlueprintDesc.textContent = chosen.description;
             }
         } catch {
-            // Ignore transient fetch errors.
+            this.lastBlueprintCoreKey = "";
+            this.lastEmptyBlueprintAttemptMs = performance.now();
+        } finally {
+            this.isFetchingBlueprints = false;
         }
     }
 
@@ -699,7 +745,9 @@ export class CharacterPaperDollWindow {
             const pt = this.clientToNormalizedPoint(e.clientX, e.clientY);
             const prev = this.drawnPath[this.drawnPath.length - 1];
             if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 0.04) {
-                if (this.drawnPath.length < 96) {
+                // Allow long intricate strokes (like Ruler sigils) without truncating mid-drag;
+                // we resample evenly along the full arc length down to <=128 points on release.
+                if (this.drawnPath.length < 640) {
                     this.drawnPath.push(pt);
                 }
             }
@@ -712,6 +760,7 @@ export class CharacterPaperDollWindow {
             this.isDrawingStroke = false;
             this.drawPointerId = null;
             if (this.drawnPath.length >= 2) {
+                this.drawnPath = this.resamplePathByArcLength(this.drawnPath, 128);
                 const customName = this.els.techNameInput.value.trim() || null;
                 void this.onSetTechniquePath(this.drawnPath, customName);
             }
@@ -753,6 +802,44 @@ export class CharacterPaperDollWindow {
             this.onBreathPulse();
             window.setTimeout(() => this.els.btnBreath.classList.remove("active"), 130);
         });
+    }
+
+    private resamplePathByArcLength(pts: PathPoint[], maxPoints: number): PathPoint[] {
+        if (pts.length <= maxPoints || maxPoints < 2) {
+            return pts;
+        }
+
+        const cumLen: number[] = new Array(pts.length);
+        cumLen[0] = 0;
+        let totalLen = 0;
+        for (let i = 1; i < pts.length; i++) {
+            totalLen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+            cumLen[i] = totalLen;
+        }
+
+        if (totalLen <= 0.0001) {
+            return pts.slice(0, maxPoints);
+        }
+
+        const resampled: PathPoint[] = [pts[0]];
+        let seg = 1;
+        for (let i = 1; i < maxPoints - 1; i++) {
+            const target = (i / (maxPoints - 1)) * totalLen;
+            while (seg < pts.length - 1 && cumLen[seg] < target) {
+                seg++;
+            }
+            const prevDist = cumLen[seg - 1];
+            const segLen = Math.max(0.00001, cumLen[seg] - prevDist);
+            const t = Math.max(0, Math.min(1, (target - prevDist) / segLen));
+            const a = pts[seg - 1];
+            const b = pts[seg];
+            resampled.push({
+                x: Math.round((a.x + (b.x - a.x) * t) * 1000) / 1000,
+                y: Math.round((a.y + (b.y - a.y) * t) * 1000) / 1000
+            });
+        }
+        resampled.push(pts[pts.length - 1]);
+        return resampled;
     }
 
     private clientToNormalizedPoint(clientX: number, clientY: number): PathPoint {
@@ -1000,13 +1087,16 @@ export class CharacterPaperDollWindow {
     }
 
     private drawBlueprintOverlay(ctx: CanvasRenderingContext2D, cx: number, cy: number, maxR: number): void {
-        const pts = this.selectedBlueprint?.canonicalPoints;
-        if (!pts || pts.length < 2) return;
+        const bp = this.selectedBlueprint;
+        const pts = bp?.canonicalPoints;
+        if (!bp || !pts || pts.length < 2) return;
+
+        const bpRgb = ASPECT_RGB[bp.aspect] ?? "250, 204, 21";
 
         ctx.save();
         ctx.setLineDash([5, 5]);
-        ctx.strokeStyle = "rgba(250, 204, 21, 0.42)";
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = `rgba(${bpRgb}, 0.50)`;
+        ctx.lineWidth = 2.2;
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
         ctx.beginPath();
@@ -1018,9 +1108,22 @@ export class CharacterPaperDollWindow {
 
         // Start marker on personalized blueprint
         ctx.setLineDash([]);
-        ctx.fillStyle = "rgba(250, 204, 21, 0.7)";
+        ctx.fillStyle = `rgba(${bpRgb}, 0.85)`;
         ctx.beginPath();
-        ctx.arc(cx + pts[0].x * maxR, cy + pts[0].y * maxR, 4, 0, Math.PI * 2);
+        ctx.arc(cx + pts[0].x * maxR, cy + pts[0].y * maxR, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // End arrowhead on blueprint so direction is unmistakable
+        const end = pts[pts.length - 1];
+        const prev = pts[pts.length - 2];
+        const angle = Math.atan2(end.y - prev.y, end.x - prev.x);
+        const ex = cx + end.x * maxR;
+        const ey = cy + end.y * maxR;
+        ctx.beginPath();
+        ctx.moveTo(ex + Math.cos(angle) * 6, ey + Math.sin(angle) * 6);
+        ctx.lineTo(ex + Math.cos(angle + 2.5) * 5, ey + Math.sin(angle + 2.5) * 5);
+        ctx.lineTo(ex + Math.cos(angle - 2.5) * 5, ey + Math.sin(angle - 2.5) * 5);
+        ctx.closePath();
         ctx.fill();
         ctx.restore();
     }
@@ -1038,7 +1141,10 @@ export class CharacterPaperDollWindow {
         const tw = this.coreSnapshot?.techniqueWeave;
         const progress = tw?.weaveProgress ?? 0;
         const isBlocked = tw?.isBlockedByAura ?? false;
-        const strokeRgb = isBlocked ? "239, 68, 68" : aspectRgb;
+        const resolvedRgb = tw?.hasValidPath && tw.resolvedAspect && ASPECT_RGB[tw.resolvedAspect]
+            ? ASPECT_RGB[tw.resolvedAspect]
+            : aspectRgb;
+        const strokeRgb = isBlocked ? "239, 68, 68" : resolvedRgb;
 
         ctx.save();
         ctx.lineCap = "round";

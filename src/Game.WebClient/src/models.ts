@@ -182,6 +182,7 @@ export interface TechniqueBlueprint {
 export interface TechniquePathAnalysis {
     isValid: boolean;
     techniqueType: string;
+    resolvedAspect: string;
     enforcerTarget: string;
     forgerShape: string;
     suggestedName: string;
@@ -202,6 +203,7 @@ export interface TechniqueWeaveSnapshot {
     isTechniqueMode: boolean;
     hasValidPath: boolean;
     classifiedType: string;
+    resolvedAspect: string;
     enforcerTarget: string;
     forgerShape: string;
     suggestedName: string;

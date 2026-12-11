@@ -162,6 +162,7 @@ public sealed record PersonalPathSignature(
 public sealed record TechniquePathAnalysis(
     bool IsValid,
     string TechniqueType,
+    string ResolvedAspect,
     string EnforcerTarget,
     string ForgerShape,
     string SuggestedName,
@@ -241,13 +242,90 @@ public sealed class PlayerTechnique
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    public const int MaxSerializedPathPoints = 128;
+
     public static string SerializePath(IReadOnlyList<PathPoint> points)
     {
-        var compact = points
-            .Take(96)
+        var compact = ResampleUniformByArcLength(points, MaxSerializedPathPoints)
             .Select(p => new PathPoint(MathF.Round(p.X, 3), MathF.Round(p.Y, 3)))
             .ToArray();
         return JsonSerializer.Serialize(compact);
+    }
+
+    /// <summary>
+    /// Uniformly resamples a polyline along its arc length so long hand-drawn strokes (such as Ruler sigils)
+    /// are smoothly downsampled from start to finish rather than truncated at a fixed point count.
+    /// </summary>
+    public static List<PathPoint> ResampleUniformByArcLength(IReadOnlyList<PathPoint> raw, int maxPoints)
+    {
+        var cleaned = new List<PathPoint>();
+        foreach (var pt in raw)
+        {
+            if (!float.IsFinite(pt.X) || !float.IsFinite(pt.Y))
+            {
+                continue;
+            }
+
+            var clamped = new PathPoint(Math.Clamp(pt.X, -1.2f, 1.2f), Math.Clamp(pt.Y, -1.2f, 1.2f));
+            if (cleaned.Count == 0)
+            {
+                cleaned.Add(clamped);
+            }
+            else
+            {
+                var prev = cleaned[^1];
+                var dx = clamped.X - prev.X;
+                var dy = clamped.Y - prev.Y;
+                if (dx * dx + dy * dy >= 0.0004f) // >= 0.02 spacing
+                {
+                    cleaned.Add(clamped);
+                }
+            }
+        }
+
+        if (cleaned.Count <= maxPoints || maxPoints < 2)
+        {
+            return cleaned;
+        }
+
+        // Compute cumulative arc length along the cleaned stroke.
+        var cumLen = new float[cleaned.Count];
+        float totalLen = 0f;
+        for (var i = 1; i < cleaned.Count; i++)
+        {
+            var dx = cleaned[i].X - cleaned[i - 1].X;
+            var dy = cleaned[i].Y - cleaned[i - 1].Y;
+            totalLen += MathF.Sqrt(dx * dx + dy * dy);
+            cumLen[i] = totalLen;
+        }
+
+        if (totalLen <= 0.0001f)
+        {
+            return cleaned.Take(maxPoints).ToList();
+        }
+
+        var resampled = new List<PathPoint>(maxPoints) { cleaned[0] };
+        int seg = 1;
+        for (var i = 1; i < maxPoints - 1; i++)
+        {
+            var targetDist = (i / (float)(maxPoints - 1)) * totalLen;
+            while (seg < cleaned.Count - 1 && cumLen[seg] < targetDist)
+            {
+                seg++;
+            }
+
+            var prevDist = cumLen[seg - 1];
+            var segLen = MathF.Max(0.00001f, cumLen[seg] - prevDist);
+            var t = Math.Clamp((targetDist - prevDist) / segLen, 0f, 1f);
+            var a = cleaned[seg - 1];
+            var b = cleaned[seg];
+            resampled.Add(new PathPoint(
+                a.X + (b.X - a.X) * t,
+                a.Y + (b.Y - a.Y) * t));
+        }
+
+        resampled.Add(cleaned[^1]);
+        return resampled;
     }
 
     public static IReadOnlyList<PathPoint> DeserializePath(string? json)

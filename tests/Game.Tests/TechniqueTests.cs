@@ -434,4 +434,147 @@ public sealed class TechniqueTests
         Assert.False(engine.TryCastTechnique("conn-dual", fireSkill.Id, out _));
         Assert.True(engine.TryCastTechnique("conn-dual", earthSkill.Id, out _));
     }
+
+    [Fact]
+    public void TechniqueCatalog_All31BlueprintsClassifyAccurately_AndEveryAspectHasDistinctPaths()
+    {
+        var seeds = new[] { 42, 777, 12345 };
+        foreach (var seed in seeds)
+        {
+            var sig = PersonalPathSignature.FromSeed(seed);
+            foreach (var bp in TechniqueCatalog.All)
+            {
+                var personalized = sig.PersonalizePath(bp.CanonicalPoints);
+                var analysis = TechniquePathAnalyzer.Analyze(personalized, bp.Aspect, sig);
+                Assert.True(analysis.IsValid, $"Blueprint {bp.Id} (seed {seed}) was invalid: {analysis.ValidationMessage}");
+                Assert.True(analysis.TechniqueType == bp.TechniqueType, $"Blueprint {bp.Id} (seed {seed}) expected type {bp.TechniqueType}, got {analysis.TechniqueType}");
+                Assert.True(analysis.EnforcerTarget == bp.EnforcerTarget, $"Blueprint {bp.Id} (seed {seed}) expected target {bp.EnforcerTarget}, got {analysis.EnforcerTarget}");
+                Assert.True(analysis.ForgerShape == bp.ForgerShape, $"Blueprint {bp.Id} (seed {seed}) expected shape {bp.ForgerShape}, got {analysis.ForgerShape}");
+                Assert.Equal(bp.Aspect, analysis.ResolvedAspect);
+            }
+        }
+
+        // Verify all 8 Striker blueprints and all 7 Ruler blueprints have distinct geometries from each other.
+        var strikers = TechniqueCatalog.All.Where(b => b.TechniqueType == TechniqueTypes.Striker).ToList();
+        Assert.Equal(8, strikers.Count);
+        for (var i = 0; i < strikers.Count; i++)
+        {
+            for (var j = i + 1; j < strikers.Count; j++)
+            {
+                var a = PlayerTechnique.ResampleUniformByArcLength(strikers[i].CanonicalPoints, 24);
+                var b = PlayerTechnique.ResampleUniformByArcLength(strikers[j].CanonicalPoints, 24);
+                var meanDist = a.Zip(b, (p, q) => MathF.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y))).Average();
+                Assert.True(meanDist >= 0.14f,
+                    $"Strikers {strikers[i].Id} and {strikers[j].Id} paths are too similar (meanDist={meanDist:F3}).");
+            }
+        }
+    }
+
+    [Fact]
+    public void DenseHandDrawnRulerStroke_ResamplesWithoutTruncation_AndClassifiesAsRuler()
+    {
+        var sig = PersonalPathSignature.FromSeed(42);
+        var swordRuler = TechniqueCatalog.All.First(b => b.Id == "sword-endless-sword");
+
+        // Simulate a dense finger/mouse trace (~320 closely-spaced points along the full Ruler sigil).
+        var densePoints = new List<PathPoint>();
+        for (var i = 1; i < swordRuler.CanonicalPoints.Count; i++)
+        {
+            var a = swordRuler.CanonicalPoints[i - 1];
+            var b = swordRuler.CanonicalPoints[i];
+            const int subSteps = 9;
+            for (var s = 0; s < subSteps; s++)
+            {
+                var t = s / (float)subSteps;
+                densePoints.Add(new PathPoint(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t));
+            }
+        }
+        densePoints.Add(swordRuler.CanonicalPoints[^1]);
+        Assert.True(densePoints.Count > 250);
+
+        // Resampling preserves the entire path end-to-end instead of truncating at 96 points!
+        var resampled = PlayerTechnique.ResampleUniformByArcLength(densePoints, PlayerTechnique.MaxSerializedPathPoints);
+        Assert.Equal(PlayerTechnique.MaxSerializedPathPoints, resampled.Count);
+        var lastOrig = densePoints[^1];
+        var lastResampled = resampled[^1];
+        Assert.True(MathF.Abs(lastOrig.X - lastResampled.X) < 0.01f && MathF.Abs(lastOrig.Y - lastResampled.Y) < 0.01f);
+
+        var serialized = PlayerTechnique.SerializePath(densePoints);
+        Assert.True(serialized.Length <= 4000, $"Serialized path JSON ({serialized.Length} chars) exceeded NVARCHAR(4000).");
+
+        var analysis = TechniquePathAnalyzer.Analyze(densePoints, AuraAspects.Sword, sig);
+        Assert.True(analysis.IsValid);
+        Assert.Equal(TechniqueTypes.Ruler, analysis.TechniqueType);
+        Assert.Equal(AuraAspects.Sword, analysis.ResolvedAspect);
+    }
+
+    [Fact]
+    public void DualElementCore_ResolvesCorrectAspectFromDistinctStrikerPaths()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+        var hybridCoreId = Guid.NewGuid();
+        var hybrid = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "FlameBlade",
+            ActiveCoreId = hybridCoreId,
+            ResonanceSeed = 108,
+            ZoneId = "StartingValley_Center",
+            Cores =
+            [
+                new PlayerCore
+                {
+                    Id = hybridCoreId,
+                    CoreIndex = 0,
+                    Name = "Primary Core",
+                    AspectCompositionJson = """{"Fire":0.6,"Sword":0.4}""",
+                    MadraCurrent = 100f,
+                    MadraMax = 100f
+                }
+            ]
+        };
+
+        engine.EnterWorld("conn-hybrid-paths", hybrid);
+        var blueprints = engine.GetPersonalizedBlueprints("conn-hybrid-paths");
+        var fireStrikerBp = blueprints.First(b => b.Id == "fire-dragons-breath");
+        var swordStrikerBp = blueprints.First(b => b.Id == "sword-rippling-sword");
+
+        // Tracing Dragon's Breath on a Fire/Sword core resolves to Fire Striker.
+        var fireAnalysis = engine.SetTechniquePath("conn-hybrid-paths", fireStrikerBp.CanonicalPoints);
+        Assert.NotNull(fireAnalysis);
+        Assert.Equal(TechniqueTypes.Striker, fireAnalysis!.TechniqueType);
+        Assert.Equal(AuraAspects.Fire, fireAnalysis.ResolvedAspect);
+        Assert.Equal("Dragon's Breath", fireAnalysis.SuggestedName);
+
+        // Tracing Rippling Sword on the exact same Fire-dominant core resolves to Sword Striker!
+        var swordAnalysis = engine.SetTechniquePath("conn-hybrid-paths", swordStrikerBp.CanonicalPoints);
+        Assert.NotNull(swordAnalysis);
+        Assert.Equal(TechniqueTypes.Striker, swordAnalysis!.TechniqueType);
+        Assert.Equal(AuraAspects.Sword, swordAnalysis.ResolvedAspect);
+        Assert.Equal("Rippling Sword", swordAnalysis.SuggestedName);
+
+        // Weave Rippling Sword to 100% and verify it binds with Aspect = Sword (NOT Fire!).
+        var lastBeatTick = -100;
+        for (var i = 0; i < 240; i++)
+        {
+            var snap = engine.BuildWorldSnapshotForConnection("conn-hybrid-paths")!.SelfCore!;
+            if ((snap.Techniques?.Count ?? 0) > 0) break;
+
+            var tw = snap.TechniqueWeave!;
+            var midPressure = (tw.TargetPressureMin + tw.TargetPressureMax) * 0.5f;
+            engine.SetCyclingControl("conn-hybrid-paths", new CyclingControlInput(tw.PressureLevel < midPressure, 0, -1));
+            if (i - lastBeatTick >= 20 && (tw.BreathPhase < 0.08f || tw.BreathPhase > 0.92f))
+            {
+                engine.TriggerBreathPulse("conn-hybrid-paths");
+                lastBeatTick = i;
+            }
+            engine.StepOnce();
+        }
+
+        var bound = engine.BuildWorldSnapshotForConnection("conn-hybrid-paths")!.SelfCore!.Techniques!;
+        Assert.Single(bound);
+        Assert.Equal(AuraAspects.Sword, bound[0].Aspect);
+        Assert.Equal("Rippling Sword", bound[0].Name);
+    }
 }

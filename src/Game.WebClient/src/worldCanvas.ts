@@ -1702,6 +1702,10 @@ export class WorldCanvasRenderer {
         });
     }
 
+    public showToast(message: string, isError = false): void {
+        this.showCastToast(message, isError);
+    }
+
     private showCastToast(message: string, isError: boolean): void {
         this.hud.castToast.textContent = message;
         this.hud.castToast.classList.toggle("error", isError);

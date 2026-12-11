@@ -58,10 +58,11 @@ public sealed class TechniqueWeaver
     public TechniquePathAnalysis SetDrawnPath(
         IReadOnlyList<PathPoint> points,
         string coreAspect,
-        string? preferredName = null)
+        string? preferredName = null,
+        IReadOnlyList<string>? ownedCoreAspects = null)
     {
-        _drawnPath = points.Take(96).ToList();
-        _analysis = TechniquePathAnalyzer.Analyze(_drawnPath, coreAspect, _signature, preferredName);
+        _drawnPath = PlayerTechnique.ResampleUniformByArcLength(points, PlayerTechnique.MaxSerializedPathPoints);
+        _analysis = TechniquePathAnalyzer.Analyze(_drawnPath, coreAspect, _signature, preferredName, ownedCoreAspects);
         _weaveProgress = 0f;
         _weaveQualityAccum = 0f;
         _weaveSampleTime = 0f;
@@ -71,7 +72,7 @@ public sealed class TechniqueWeaver
         {
             _flowDirection = _analysis.PreferredDirection;
             _statusMessage = _analysis.ValidationMessage
-                ?? $"Path classified as {_analysis.TechniqueType}! Hold Pressure & Breath on beat to weave.";
+                ?? $"Path classified as {_analysis.ResolvedAspect} {_analysis.TechniqueType}! Hold Pressure & Breath on beat to weave.";
         }
         else
         {
@@ -135,7 +136,7 @@ public sealed class TechniqueWeaver
         {
             _blockedByAura = true;
             _lastBreathRating = "No Aura!";
-            _statusMessage = "Ruler weave failed: no compatible Vital Aura in this area to command!";
+            _statusMessage = $"Ruler weave failed: requires {_analysis.ResolvedAspect} Vital Aura in this area to command!";
             return (1.2f, false);
         }
 
@@ -221,10 +222,10 @@ public sealed class TechniqueWeaver
             _blockedByAura = true;
             if (_input.Pressure)
             {
-                _statusMessage = "Ruler weave blocked: move into compatible Vital Aura to command it!";
+                _statusMessage = $"Ruler weave blocked: move into {_analysis.ResolvedAspect} Vital Aura to command it!";
                 return (1.2f * dt, 0f, false);
             }
-            _statusMessage = "Ruler technique requires compatible ambient Vital Aura in this area.";
+            _statusMessage = $"Ruler technique requires {_analysis.ResolvedAspect} ambient Vital Aura in this area.";
             return (0f, 0f, false);
         }
 
@@ -311,6 +312,7 @@ public sealed class TechniqueWeaver
             IsTechniqueMode: _isTechniqueMode,
             HasValidPath: HasValidPath,
             ClassifiedType: a?.TechniqueType ?? TechniqueTypes.Striker,
+            ResolvedAspect: a?.ResolvedAspect ?? AuraAspects.Pure,
             EnforcerTarget: a?.EnforcerTarget ?? EnforcerTargets.None,
             ForgerShape: a?.ForgerShape ?? ForgerShapes.None,
             SuggestedName: a?.SuggestedName ?? "Draw a Path",
