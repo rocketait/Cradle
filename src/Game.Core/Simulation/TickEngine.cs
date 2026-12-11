@@ -2750,6 +2750,7 @@ public sealed partial class TickEngine
         {
             // Prioritize vertical structures first, or floors when Earth/Fire/Force hits hard
             if (!WorldTileTypes.BlocksMovement(tile.TileType) &&
+                !WorldTileTypes.IsNaturalProp(tile.TileType) &&
                 !string.Equals(attackAspect, AuraAspects.Earth, StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(attackAspect, AuraAspects.Fire, StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(attackAspect, AuraAspects.Force, StringComparison.OrdinalIgnoreCase))
@@ -2875,6 +2876,10 @@ public sealed partial class TickEngine
         if (destroyed)
         {
             _dirtyDeletedTiles.Add((tile.ZoneId, tile.TileX, tile.TileY, tile.Z));
+            if (affected is not null)
+            {
+                SpawnDestructionLootLocked(affected);
+            }
         }
         else if (affected is not null)
         {

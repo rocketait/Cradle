@@ -530,6 +530,43 @@ public sealed class GameHub : Hub
     }
 
     /// <summary>
+    /// Spends one matching material from the caller's bags to mend a damaged structure in reach.
+    /// Trees, rocks, and bushes are harvested by breaking them, not repaired.
+    /// </summary>
+    public async Task<InventoryActionResult> RepairStructure(int tileX, int tileY, float z)
+    {
+        var ok = _tickEngine.TryRepairStructure(
+            Context.ConnectionId,
+            tileX,
+            tileY,
+            z,
+            out var result,
+            out var modified,
+            out var repairedTile);
+
+        if (ok)
+        {
+            if (modified is not null)
+            {
+                await _inventoryRepository.UpsertContainerAsync(modified).ConfigureAwait(false);
+            }
+
+            if (repairedTile is not null)
+            {
+                await _worldTileRepository.UpsertAsync(repairedTile).ConfigureAwait(false);
+            }
+
+            var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+            if (snap is not null)
+            {
+                await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Admin-only live in-world map builder: places, updates, or erases (when <c>Empty</c>) a 3D tile
     /// at (tileX, tileY, z) in the caller's active zone and persists it immediately to SQL.
     /// </summary>

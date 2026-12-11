@@ -681,6 +681,31 @@ public sealed class WorldMap
     }
 
     /// <summary>
+    /// Restores durability on a placed structure. Returns false when the tile is missing or already sound.
+    /// </summary>
+    public bool TryRestoreTileHealth(
+        string zoneId,
+        int tileX,
+        int tileY,
+        float z,
+        float amount,
+        out WorldTile? updated)
+    {
+        var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        var key = new TileKey(normalizedZone, tileX, tileY, WorldTileTypes.ToZKey(z));
+        if (!_tiles.TryGetValue(key, out var tile) || amount <= 0f || tile.Health >= tile.MaxHealth - 0.05f)
+        {
+            updated = _tiles.TryGetValue(key, out tile) ? tile.Clone() : null;
+            return false;
+        }
+
+        tile.Health = MathF.Min(tile.MaxHealth, MathF.Round(tile.Health + amount, 1));
+        tile.UpdatedAt = DateTime.UtcNow;
+        updated = tile.Clone();
+        return true;
+    }
+
+    /// <summary>
     /// Applies damage to a terrain ground vertex (e.g., Earth/Force shockwaves).
     /// When the vertex's durability reaches 0, it craters downward by -0.25 Z (persisted to TerrainVertices)
     /// and resets durability for the next layer of earth.
@@ -992,6 +1017,67 @@ public sealed class WorldMap
                 Add(x, y, isInner ? 0.50f : 0.25f, WorldTileTypes.StoneFloor);
             }
         }
+
+        foreach (var node in BuildStarterResourceNodes(zoneId))
+        {
+            Add(node.TileX, node.TileY, node.Z, node.TileType);
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Open-ground trees, rocks, boulders, and bushes around the valley spawn.
+    /// Kept clear of the pavilion (negative Y) and the west meditation plinth.
+    /// </summary>
+    public static IReadOnlyList<WorldTile> BuildStarterResourceNodes(string zoneId = "StartingValley_Center")
+    {
+        var list = new List<WorldTile>();
+        var now = DateTime.UtcNow;
+
+        void Add(int x, int y, string type)
+        {
+            var maxHp = WorldTileTypes.GetDefaultMaxHealth(type);
+            list.Add(new WorldTile
+            {
+                Id = Guid.NewGuid(),
+                ZoneId = zoneId,
+                TileX = x,
+                TileY = y,
+                Z = 0f,
+                TileType = type,
+                Health = maxHp,
+                MaxHealth = maxHp,
+                UpdatedAt = now
+            });
+        }
+
+        Add(5, 3, WorldTileTypes.Tree);
+        Add(8, 4, WorldTileTypes.Tree);
+        Add(6, 6, WorldTileTypes.Tree);
+        Add(11, 5, WorldTileTypes.Tree);
+        Add(4, 8, WorldTileTypes.Tree);
+        Add(-9, 4, WorldTileTypes.Tree);
+        Add(-11, 6, WorldTileTypes.Tree);
+        Add(13, 3, WorldTileTypes.Tree);
+
+        Add(4, 5, WorldTileTypes.Rock);
+        Add(9, 3, WorldTileTypes.Rock);
+        Add(7, 8, WorldTileTypes.Rock);
+        Add(-8, 6, WorldTileTypes.Rock);
+        Add(12, 7, WorldTileTypes.Rock);
+
+        Add(14, 6, WorldTileTypes.Boulder);
+        Add(-12, 5, WorldTileTypes.Boulder);
+        Add(3, 7, WorldTileTypes.Boulder);
+
+        Add(5, 5, WorldTileTypes.Bush);
+        Add(7, 4, WorldTileTypes.Bush);
+        Add(10, 6, WorldTileTypes.Bush);
+        Add(6, 3, WorldTileTypes.Bush);
+        Add(-10, 3, WorldTileTypes.Bush);
+        Add(-8, 8, WorldTileTypes.Bush);
+        Add(9, 7, WorldTileTypes.Bush);
 
         return list;
     }

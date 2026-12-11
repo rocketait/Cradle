@@ -337,6 +337,7 @@ export class InventoryWindow {
             card.className = "inv-item-card";
 
             const isConsumable = item.healHealth > 0 || item.restoreMadra > 0;
+            const isRepairMaterial = item.itemDefinitionId === "cut-wood" || item.itemDefinitionId === "rough-stone";
             const isPlaceableProp = item.bulk >= 11 || item.category === "Relic";
             const auraBadge = item.emittedAuraAspect
                 ? `<span class="badge badge-admin">${escapeHtml(item.emittedAuraAspect)} Aura</span>`
@@ -356,7 +357,7 @@ export class InventoryWindow {
 
             const actionButtonsHtml = isGround
                 ? `<button type="button" class="btn-primary btn-compact" data-action="pickup">Pick Up</button>`
-                : `${isConsumable ? `<button type="button" class="btn-primary btn-compact" data-action="use">Use</button>` : ""}
+                : `${isConsumable || isRepairMaterial ? `<button type="button" class="btn-primary btn-compact" data-action="use">${isRepairMaterial ? "Repair" : "Use"}</button>` : ""}
                    ${item.quantity > 1
                         ? `<button type="button" class="btn-secondary btn-compact" data-action="move-one">Move 1</button>
                            <button type="button" class="btn-secondary btn-compact" data-action="move-all">Move All</button>

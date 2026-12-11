@@ -16,6 +16,10 @@ public static class WorldTileTypes
     public const string StairsSouth = "StairsSouth"; // Rises +1.0 Z as you move South (increasing Y)
     public const string StairsEast = "StairsEast";   // Rises +1.0 Z as you move East  (increasing X)
     public const string StairsWest = "StairsWest";   // Rises +1.0 Z as you move West  (decreasing X)
+    public const string Tree = "Tree";
+    public const string Rock = "Rock";
+    public const string Boulder = "Boulder";
+    public const string Bush = "Bush";
 
     public const float WallHeight = 1.0f;
     public const float RailingHeight = 0.65f;
@@ -32,7 +36,11 @@ public static class WorldTileTypes
         StairsNorth,
         StairsSouth,
         StairsEast,
-        StairsWest
+        StairsWest,
+        Tree,
+        Rock,
+        Boulder,
+        Bush
     ];
 
     public static bool IsValid(string? value) =>
@@ -45,11 +53,14 @@ public static class WorldTileTypes
     public static bool IsWall(string tileType) =>
         tileType is StoneWall or WoodWall;
 
+    public static bool IsNaturalProp(string tileType) =>
+        tileType is Tree or Rock or Boulder or Bush;
+
     public static bool BlocksMovement(string tileType) =>
-        tileType is StoneWall or WoodWall or Railing;
+        tileType is StoneWall or WoodWall or Railing or Tree or Rock or Boulder;
 
     public static bool BlocksProjectiles(string tileType) =>
-        tileType is StoneWall or WoodWall;
+        tileType is StoneWall or WoodWall or Tree or Rock or Boulder or Bush;
 
     public static bool IsFloor(string tileType) =>
         tileType is StoneFloor or WoodFloor;
@@ -71,6 +82,10 @@ public static class WorldTileTypes
         WoodFloor => 150f,
         Railing => 100f,
         StairsNorth or StairsSouth or StairsEast or StairsWest => 220f,
+        Tree => 260f,
+        Rock => 220f,
+        Boulder => 480f,
+        Bush => 70f,
         _ => 200f
     };
 

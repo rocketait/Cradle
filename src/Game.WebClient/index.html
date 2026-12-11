@@ -180,7 +180,7 @@
             <div class="hud-overlay hud-controls">
                 <span id="hud-tick-rate-badge" class="badge badge-ok">Live 30 tps</span>
                 <button type="button" id="btn-toggle-copper-sight" class="btn-secondary hidden" aria-pressed="false" title="Toggle Copper Sight to perceive Vital Aura (V)">Sight (V)</button>
-                <button type="button" id="btn-toggle-build" class="btn-secondary hidden" title="Admin 3D Map Builder (paint walls, floors &amp; stairs at any Z height)">Build</button>
+                <button type="button" id="btn-toggle-build" class="btn-secondary hidden" title="Admin map builder: walls, trees, rocks, and terrain">Build</button>
                 <button type="button" id="btn-open-inventory" class="btn-secondary" title="Open Multi-Container Inventory (I)">Bag (I)</button>
                 <button type="button" id="btn-open-character" class="btn-primary">Character (C)</button>
                 <button type="button" id="world-leave-btn" class="btn-danger">Leave World</button>
@@ -207,6 +207,11 @@
                     <button type="button" class="build-brush-btn" data-tile-type="StairsSouth">Stairs ↓S</button>
                     <button type="button" class="build-brush-btn" data-tile-type="StairsEast">Stairs →E</button>
                     <button type="button" class="build-brush-btn" data-tile-type="StairsWest">Stairs ←W</button>
+                    <span class="build-palette-divider" aria-hidden="true"></span>
+                    <button type="button" class="build-brush-btn build-brush-nature" data-tile-type="Tree" title="Spawn a tree. Breaking it drops Cut Wood.">Tree</button>
+                    <button type="button" class="build-brush-btn build-brush-nature" data-tile-type="Bush" title="Spawn a bush. Breaking it drops Plant Fiber.">Bush</button>
+                    <button type="button" class="build-brush-btn build-brush-nature" data-tile-type="Rock" title="Spawn a rock. Breaking it drops Rough Stone.">Rock</button>
+                    <button type="button" class="build-brush-btn build-brush-nature" data-tile-type="Boulder" title="Spawn a boulder. Breaking it drops a larger pile of Rough Stone.">Boulder</button>
                     <button type="button" class="build-brush-btn build-brush-erase" data-tile-type="Empty">Erase</button>
                     <span class="build-palette-divider" aria-hidden="true"></span>
                     <button type="button" class="build-brush-btn build-brush-terrain" data-tile-type="TerrainRaise" title="Raise rolling terrain smoothly (+0.25 Z)">Hill +</button>

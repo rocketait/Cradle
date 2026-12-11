@@ -18,7 +18,7 @@ Keep this file concise; consult the deep-dive docs in `docs/` when working on a 
 
 ## Solution Structure & Hard Architectural Boundaries
 
-Always use **`CradleRpg.sln`** (ignore the legacy template leftover `RPG.slnx` and `RPG/` folder).
+Always use **`CradleRpg.sln`**.
 
 | Project | Path | Role & Strict Boundary |
 | --- | --- | --- |

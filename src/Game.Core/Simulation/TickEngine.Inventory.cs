@@ -380,6 +380,11 @@ public sealed partial class TickEngine
                 return false;
             }
 
+            if (ResourceDropRules.IsRepairMaterial(def.Id))
+            {
+                return TryUseRepairMaterialLocked(player, container, item, def, out result, out modifiedContainer);
+            }
+
             if (def.HealHealth <= 0f && def.RestoreMadra <= 0f)
             {
                 result = new InventoryActionResult(false, $"{def.Name} is not a consumable item.", BuildInventorySnapshotLocked(player));
@@ -1273,5 +1278,355 @@ public sealed partial class TickEngine
         {
             ordered[i].SlotIndex = i;
         }
+    }
+
+    /// <summary>
+    /// Spends one matching material from the player's bags to mend a specific damaged structure in reach.
+    /// </summary>
+    public bool TryRepairStructure(
+        string connectionId,
+        int tileX,
+        int tileY,
+        float z,
+        out InventoryActionResult result,
+        out InventoryContainer? modifiedContainer,
+        out WorldTile? repairedTile)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                result = new InventoryActionResult(false, "No active character session.", null);
+                modifiedContainer = null;
+                repairedTile = null;
+                return false;
+            }
+
+            var snappedZ = WorldTileTypes.SnapZ(z);
+            var nearby = _worldMap.GetTilesInRadius(
+                player.Character.ZoneId,
+                tileX + 0.5f,
+                tileY + 0.5f,
+                snappedZ,
+                0.2f,
+                0.2f);
+            var tile = nearby.FirstOrDefault(t =>
+                t.TileX == tileX &&
+                t.TileY == tileY &&
+                MathF.Abs(t.Z - snappedZ) < 0.02f);
+            if (tile is null)
+            {
+                result = new InventoryActionResult(false, "Nothing there to repair.", BuildInventorySnapshotLocked(player));
+                modifiedContainer = null;
+                repairedTile = null;
+                return false;
+            }
+
+            var materialId = ResourceDropRules.MaterialForStructure(tile.TileType);
+            if (materialId is null)
+            {
+                result = new InventoryActionResult(false, "Trees, rocks, and bushes are harvested, not repaired.", BuildInventorySnapshotLocked(player));
+                modifiedContainer = null;
+                repairedTile = null;
+                return false;
+            }
+
+            return TryApplyRepairLocked(
+                player,
+                tile,
+                materialId,
+                preferredContainer: null,
+                preferredItem: null,
+                out result,
+                out modifiedContainer,
+                out repairedTile);
+        }
+    }
+
+    private bool TryUseRepairMaterialLocked(
+        SimulatedPlayer player,
+        InventoryContainer container,
+        InventoryItem item,
+        ItemDefinition def,
+        out InventoryActionResult result,
+        out InventoryContainer? modifiedContainer)
+    {
+        var ch = player.Character;
+        WorldTile? best = null;
+        var bestDist = float.MaxValue;
+        foreach (var tile in _worldMap.GetTilesInRadius(
+            ch.ZoneId,
+            ch.X,
+            ch.Y,
+            ch.Z,
+            InventoryRules.WorldContainerReachDistance,
+            InventoryRules.WorldContainerMaxVerticalDelta))
+        {
+            if (!ResourceDropRules.CanRepair(tile.TileType, def.Id) || tile.Health >= tile.MaxHealth - 0.05f)
+            {
+                continue;
+            }
+
+            var dx = (tile.TileX + 0.5f) - ch.X;
+            var dy = (tile.TileY + 0.5f) - ch.Y;
+            var dist = dx * dx + dy * dy;
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                best = tile;
+            }
+        }
+
+        if (best is null)
+        {
+            var kind = string.Equals(def.Id, ResourceDropRules.RoughStoneId, StringComparison.OrdinalIgnoreCase)
+                ? "stone"
+                : "wooden";
+            result = new InventoryActionResult(
+                false,
+                $"No damaged {kind} structure within reach.",
+                BuildInventorySnapshotLocked(player));
+            modifiedContainer = null;
+            return false;
+        }
+
+        return TryApplyRepairLocked(player, best, def.Id, container, item, out result, out modifiedContainer, out _);
+    }
+
+    private bool TryApplyRepairLocked(
+        SimulatedPlayer player,
+        WorldTile tile,
+        string materialId,
+        InventoryContainer? preferredContainer,
+        InventoryItem? preferredItem,
+        out InventoryActionResult result,
+        out InventoryContainer? modifiedContainer,
+        out WorldTile? repairedTile)
+    {
+        var ch = player.Character;
+        if (player.RespawnSecondsRemaining > 0f)
+        {
+            result = new InventoryActionResult(false, "Cannot repair while knocked out.", BuildInventorySnapshotLocked(player));
+            modifiedContainer = null;
+            repairedTile = null;
+            return false;
+        }
+
+        if (tile.Health >= tile.MaxHealth - 0.05f)
+        {
+            result = new InventoryActionResult(false, "That structure is already in good repair.", BuildInventorySnapshotLocked(player));
+            modifiedContainer = null;
+            repairedTile = null;
+            return false;
+        }
+
+        if (!IsWithinRepairReach(ch, tile))
+        {
+            result = new InventoryActionResult(false, "Move closer to repair that.", BuildInventorySnapshotLocked(player));
+            modifiedContainer = null;
+            repairedTile = null;
+            return false;
+        }
+
+        InventoryContainer? source = preferredContainer;
+        InventoryItem? stack = preferredItem;
+        if (source is null || stack is null ||
+            !string.Equals(stack.ItemDefinitionId, materialId, StringComparison.OrdinalIgnoreCase) ||
+            stack.Quantity <= 0 ||
+            !source.Items.Contains(stack))
+        {
+            var found = FindRepairStackLocked(player, materialId);
+            if (found is null)
+            {
+                var name = _itemCatalog.TryGetValue(materialId, out var missing) ? missing.Name : materialId;
+                result = new InventoryActionResult(false, $"You need {name} to repair that.", BuildInventorySnapshotLocked(player));
+                modifiedContainer = null;
+                repairedTile = null;
+                return false;
+            }
+
+            source = found.Value.Container;
+            stack = found.Value.Item;
+        }
+
+        if (!_worldMap.TryRestoreTileHealth(tile.ZoneId, tile.TileX, tile.TileY, tile.Z, ResourceDropRules.RepairHealthPerItem, out repairedTile) ||
+            repairedTile is null)
+        {
+            result = new InventoryActionResult(false, "That structure is already in good repair.", BuildInventorySnapshotLocked(player));
+            modifiedContainer = null;
+            repairedTile = null;
+            return false;
+        }
+
+        _dirtyUpsertedTiles.Add(repairedTile);
+        ConsumeOneLocked(source, stack);
+        ch.LastSeenAt = DateTime.UtcNow;
+        player.IsDirtyForPersistence = true;
+
+        var materialName = _itemCatalog.TryGetValue(materialId, out var usedDef) ? usedDef.Name : materialId;
+        modifiedContainer = source.Clone();
+        result = new InventoryActionResult(
+            true,
+            $"Used 1× {materialName} to repair the {tile.TileType} ({MathF.Round(repairedTile.Health, 0):0}/{MathF.Round(repairedTile.MaxHealth, 0):0} HP).",
+            BuildInventorySnapshotLocked(player));
+        return true;
+    }
+
+    private (InventoryContainer Container, InventoryItem Item)? FindRepairStackLocked(SimulatedPlayer player, string materialId)
+    {
+        var personal = EnsurePersonalContainersLocked(player.Character.Id);
+        foreach (var container in personal)
+        {
+            var (avail, _, _) = InventoryRules.EvaluateAvailability(
+                container,
+                player.Character,
+                player.BurnSecondsRemaining > 0f,
+                player.RespawnSecondsRemaining > 0f);
+            if (!avail)
+            {
+                continue;
+            }
+
+            var stack = container.Items.FirstOrDefault(i =>
+                string.Equals(i.ItemDefinitionId, materialId, StringComparison.OrdinalIgnoreCase) &&
+                i.Quantity > 0);
+            if (stack is not null)
+            {
+                return (container, stack);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsWithinRepairReach(PlayerCharacter ch, WorldTile tile)
+    {
+        var dx = (tile.TileX + 0.5f) - ch.X;
+        var dy = (tile.TileY + 0.5f) - ch.Y;
+        if (dx * dx + dy * dy > InventoryRules.WorldContainerReachDistance * InventoryRules.WorldContainerReachDistance)
+        {
+            return false;
+        }
+
+        return MathF.Abs(ch.Z - tile.Z) <= InventoryRules.WorldContainerMaxVerticalDelta;
+    }
+
+    private void ConsumeOneLocked(InventoryContainer container, InventoryItem item)
+    {
+        item.Quantity -= 1;
+        if (item.Quantity <= 0)
+        {
+            container.Items.Remove(item);
+            ReindexSlots(container);
+        }
+
+        container.UpdatedAt = DateTime.UtcNow;
+        _dirtyContainerIds.Add(container.Id);
+    }
+
+    private void SpawnDestructionLootLocked(WorldTile destroyed)
+    {
+        var drops = ResourceDropRules.GetDrops(destroyed.TileType, destroyed.TileX, destroyed.TileY);
+        var offset = 0;
+        foreach (var drop in drops)
+        {
+            var x = destroyed.TileX + 0.45f + offset * 0.35f;
+            var y = destroyed.TileY + 0.55f;
+            SpawnGroundStackLocked(destroyed.ZoneId, x, y, destroyed.Z, drop.ItemId, drop.Quantity);
+            offset++;
+        }
+    }
+
+    private void SpawnGroundStackLocked(string zoneId, float x, float y, float z, string itemId, int quantity)
+    {
+        if (quantity <= 0 || !_itemCatalog.TryGetValue(itemId, out var def))
+        {
+            return;
+        }
+
+        var remaining = quantity;
+        var snappedZ = MathF.Round(z, 2);
+        foreach (var existing in _worldContainers.Values)
+        {
+            if (!ContainerTypes.IsGroundItem(existing.ContainerType) ||
+                !string.Equals(existing.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var dx = existing.X - x;
+            var dy = existing.Y - y;
+            if (dx * dx + dy * dy > 0.45f * 0.45f || MathF.Abs(existing.Z - snappedZ) > 0.4f)
+            {
+                continue;
+            }
+
+            var stack = existing.Items.Count == 1 ? existing.Items[0] : null;
+            if (stack is null || !string.Equals(stack.ItemDefinitionId, def.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var room = Math.Max(1, def.MaxStack) - stack.Quantity;
+            if (room <= 0)
+            {
+                continue;
+            }
+
+            var take = Math.Min(room, remaining);
+            stack.Quantity += take;
+            stack.UpdatedAt = DateTime.UtcNow;
+            existing.UpdatedAt = DateTime.UtcNow;
+            existing.Name = def.Name;
+            _dirtyContainerIds.Add(existing.Id);
+            remaining -= take;
+            if (remaining <= 0)
+            {
+                return;
+            }
+        }
+
+        if (remaining <= 0)
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        var groundId = Guid.NewGuid();
+        var ground = new InventoryContainer
+        {
+            Id = groundId,
+            OwnerCharacterId = null,
+            ContainerType = ContainerTypes.GroundItem,
+            Name = def.Name,
+            MaxSlots = 1,
+            MaxWeight = MathF.Max(50f, def.Weight * Math.Max(1, def.MaxStack) + 10f),
+            MaxItemBulk = 30,
+            IsStealable = true,
+            IsPrivate = false,
+            IsEquipped = false,
+            IsFollowing = false,
+            ZoneId = zoneId,
+            X = MathF.Round(x, 2),
+            Y = MathF.Round(y, 2),
+            Z = snappedZ,
+            UpdatedAt = now,
+            Items =
+            [
+                new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    ContainerId = groundId,
+                    ItemDefinitionId = def.Id,
+                    Quantity = remaining,
+                    SlotIndex = 0,
+                    UpdatedAt = now
+                }
+            ]
+        };
+
+        _worldContainers[ground.Id] = ground;
+        _dirtyContainerIds.Add(ground.Id);
+        SyncGroundItemAuraLocked(ground);
     }
 }

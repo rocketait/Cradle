@@ -153,6 +153,68 @@ public sealed class WorldTileRepository : IWorldTileRepository
         return true;
     }
 
+    public async Task<int> SeedMissingTilesAsync(
+        string zoneId,
+        IReadOnlyList<WorldTile> tiles,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(tiles);
+        var normalized = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var existing = await db.WorldTiles
+            .AsNoTracking()
+            .Where(t => t.ZoneId == normalized)
+            .Select(t => new { t.TileX, t.TileY, t.Z })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var occupied = existing
+            .Select(t => (t.TileX, t.TileY, WorldTileTypes.ToZKey(t.Z)))
+            .ToHashSet();
+
+        var added = new List<WorldTile>();
+        foreach (var tile in tiles)
+        {
+            var snappedZ = WorldTileTypes.SnapZ(tile.Z);
+            var key = (tile.TileX, tile.TileY, WorldTileTypes.ToZKey(snappedZ));
+            if (!occupied.Add(key))
+            {
+                continue;
+            }
+
+            var type = WorldTileTypes.Normalize(tile.TileType);
+            if (type == WorldTileTypes.Empty)
+            {
+                continue;
+            }
+
+            var maxHp = tile.MaxHealth > 0f ? tile.MaxHealth : WorldTileTypes.GetDefaultMaxHealth(type);
+            var hp = tile.Health > 0f ? MathF.Min(maxHp, tile.Health) : maxHp;
+            added.Add(new WorldTile
+            {
+                Id = tile.Id == Guid.Empty ? Guid.NewGuid() : tile.Id,
+                ZoneId = normalized,
+                TileX = tile.TileX,
+                TileY = tile.TileY,
+                Z = snappedZ,
+                TileType = type,
+                Health = hp,
+                MaxHealth = maxHp,
+                UpdatedAt = DateTime.UtcNow
+            });
+        }
+
+        if (added.Count == 0)
+        {
+            return 0;
+        }
+
+        db.WorldTiles.AddRange(added);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return added.Count;
+    }
+
     public async Task<IReadOnlyList<TerrainVertex>> GetAllTerrainVerticesAsync(CancellationToken cancellationToken = default)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);

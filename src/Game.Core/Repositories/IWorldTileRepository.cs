@@ -23,6 +23,14 @@ public interface IWorldTileRepository
         IReadOnlyList<WorldTile> starterTiles,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Inserts tiles whose (X, Y, Z) cell is still empty. Does not overwrite player-built geometry.
+    /// </summary>
+    Task<int> SeedMissingTilesAsync(
+        string zoneId,
+        IReadOnlyList<WorldTile> tiles,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<TerrainVertex>> GetAllTerrainVerticesAsync(CancellationToken cancellationToken = default);
 
     Task UpsertTerrainVerticesAsync(

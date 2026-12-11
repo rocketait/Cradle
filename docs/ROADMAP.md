@@ -30,7 +30,6 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
 
 - **Passwordless Auth (Intentional for Dev):** Login currently uses `DisplayName` only, and `/api/admin/*` verifies `Account.IsAdmin` via the `X-Account-Id` header through a single endpoint filter in `src/Game.Server/Program.cs` (lines ~350–373) ready to be swapped to JWT / password auth later.
 - **Advancement Stage Rules:** `CoreDensityScale` and `CombatRules` already support Foundation through Gold, while `IStageRuleSet` / breakthrough logic currently implements Foundation -> Copper (`FoundationRuleSet.cs`). Iron Body, Jade Spirit Sense, and Gold Remnant/Contract mechanics are future stages.
-- **Legacy Root Files:** `RPG.slnx` and the `RPG/` directory are unused initial Visual Studio template artifacts. Always use `CradleRpg.sln`.
 - **No Git Remote Yet:** All commits are local on `master`.
 
 ---

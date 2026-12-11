@@ -2158,6 +2158,17 @@ button:disabled {
     color: #ffffff;
 }
 
+.build-brush-nature {
+    border-color: rgba(132, 204, 22, 0.45);
+    color: #d9f99d;
+}
+
+.build-brush-nature.active {
+    border-color: #84cc16;
+    background: rgba(132, 204, 22, 0.28);
+    color: #ffffff;
+}
+
 .build-brush-inspect {
     border-color: rgba(250, 204, 21, 0.5);
     color: #fef08a;

@@ -119,6 +119,15 @@ await using (var scope = app.Services.CreateAsyncScope())
     var seededTiles = await worldTileRepository.SeedZoneIfEmptyAsync(
         gameSettings.StartingZoneId,
         WorldMap.BuildStarterValleyTiles(gameSettings.StartingZoneId));
+    var resourceNodesFlag = await configRepository.GetValueAsync("StarterResourceNodesSeeded");
+    var seededResourceNodes = 0;
+    if (!string.Equals(resourceNodesFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        seededResourceNodes = await worldTileRepository.SeedMissingTilesAsync(
+            gameSettings.StartingZoneId,
+            WorldMap.BuildStarterResourceNodes(gameSettings.StartingZoneId));
+        await configRepository.SetValueAsync("StarterResourceNodesSeeded", "true");
+    }
     var allWorldTiles = await worldTileRepository.GetAllAsync();
     tickEngine.LoadWorldTiles(allWorldTiles);
     var allTerrainVertices = await worldTileRepository.GetAllTerrainVerticesAsync();
@@ -161,13 +170,14 @@ await using (var scope = app.Services.CreateAsyncScope())
     tickEngine.LoadWorldContainers(allWorldContainers);
 
     app.Logger.LogInformation(
-        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded auras: {SeededAuras}, seeded containers: {SeededContainers}).",
+        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded resource nodes: {SeededResourceNodes}, seeded auras: {SeededAuras}, seeded containers: {SeededContainers}).",
         allWorldTiles.Count,
         allTerrainVertices.Count,
         allAuraSources.Count,
         allItemDefs.Count,
         allWorldContainers.Count,
         seededTiles,
+        seededResourceNodes,
         seededAuras,
         seededContainers);
 }

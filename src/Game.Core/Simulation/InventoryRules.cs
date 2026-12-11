@@ -92,6 +92,45 @@ public static class InventoryRules
             IconGlyph = "✦",
             ColorHex = "#fb923c"
         },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.CutWoodId,
+            Name = "Cut Wood",
+            Description = "Split timber from trees and broken wooden walls. Use it beside a damaged wood wall, floor, railing, or stair to repair it.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 1.2f,
+            MaxStack = 20,
+            IconGlyph = "▬",
+            ColorHex = "#d97706"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.RoughStoneId,
+            Name = "Rough Stone",
+            Description = "Quarry chunks from rocks and shattered stonework. Use it beside a damaged stone wall or floor to repair it.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 2.4f,
+            MaxStack = 20,
+            IconGlyph = "◆",
+            ColorHex = "#a8a29e"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.PlantFiberId,
+            Name = "Plant Fiber",
+            Description = "Tough vines and bark strips pulled from valley bushes.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.1f,
+            MaxStack = 30,
+            IconGlyph = "♣",
+            ColorHex = "#65a30d"
+        },
 
         // --- Medium (ideal for Backpack & Soulspace!) ---
         new ItemDefinition

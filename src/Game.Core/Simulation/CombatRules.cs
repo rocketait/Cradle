@@ -43,10 +43,12 @@ public static class CombatRules
 
     public static DamageTargetMaterial GetTileMaterial(string tileType) => tileType switch
     {
-        WorldTileTypes.StoneWall or WorldTileTypes.StoneFloor => DamageTargetMaterial.Stone,
+        WorldTileTypes.StoneWall or WorldTileTypes.StoneFloor or
+        WorldTileTypes.Rock or WorldTileTypes.Boulder => DamageTargetMaterial.Stone,
         WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
         WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
-        WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => DamageTargetMaterial.Wood,
+        WorldTileTypes.StairsEast or WorldTileTypes.StairsWest or
+        WorldTileTypes.Tree or WorldTileTypes.Bush => DamageTargetMaterial.Wood,
         _ => DamageTargetMaterial.Terrain
     };
 

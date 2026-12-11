@@ -137,7 +137,11 @@ const FRIENDLY_TILE_NAMES: Record<string, string> = {
     StairsNorth: "Staircase (North ↑)",
     StairsSouth: "Staircase (South ↓)",
     StairsEast: "Staircase (East →)",
-    StairsWest: "Staircase (West ←)"
+    StairsWest: "Staircase (West ←)",
+    Tree: "Tree",
+    Bush: "Bush",
+    Rock: "Rock",
+    Boulder: "Boulder"
 };
 
 export type InputChangeCallback = (moveX: number, moveY: number) => void;
@@ -148,6 +152,7 @@ export type SelectCoreCallback = (coreId: string) => void;
 export type TargetRatioCallback = (targetMix: Record<string, number> | null) => Promise<CoreOperationResult>;
 export type SetWorldTileCallback = (tileX: number, tileY: number, z: number, tileType: string) => Promise<CoreOperationResult>;
 export type SculptTerrainCallback = (vertexX: number, vertexY: number, mode: string, targetZ: number) => Promise<CoreOperationResult>;
+export type RepairStructureCallback = (tileX: number, tileY: number, z: number) => Promise<{ success: boolean; message: string }>;
 
 /**
  * Authoritative multiplayer HTML5 2D Canvas renderer with client-side interpolation,
@@ -166,6 +171,7 @@ export class WorldCanvasRenderer {
     private readonly onSetTargetRatio: TargetRatioCallback;
     private readonly onSetWorldTile: SetWorldTileCallback;
     private readonly onSculptTerrain: SculptTerrainCallback;
+    private onRepairStructure: RepairStructureCallback | null = null;
 
     private localCharacterId: string | null = null;
     private currentZoneId = "StartingValley_Center";
@@ -258,6 +264,10 @@ export class WorldCanvasRenderer {
         this.onSetTargetRatio = onSetTargetRatio;
         this.onSetWorldTile = onSetWorldTile;
         this.onSculptTerrain = onSculptTerrain;
+    }
+
+    public setRepairStructureHandler(handler: RepairStructureCallback): void {
+        this.onRepairStructure = handler;
     }
 
     public setAdminPermissions(isAdmin: boolean): void {
@@ -1225,7 +1235,7 @@ export class WorldCanvasRenderer {
         for (const tile of visibleTiles) {
             const tx = this.worldToScreenX(tile.tileX, w);
             const ty = this.worldToScreenY(tile.tileY, h, tile.z);
-            const topPad = (tile.tileType === "StoneWall" || tile.tileType === "WoodWall") ? WALL_HEIGHT_PX : 0;
+            const topPad = this.tileClickTopPad(tile.tileType);
             if (sx >= tx && sx <= tx + s && sy >= ty - topPad && sy <= ty + s) {
                 this.inspectedTarget = {
                     kind: "tile",
@@ -1543,7 +1553,7 @@ export class WorldCanvasRenderer {
         this.hud.inspectTitle.textContent = friendlyTitle;
         this.hud.inspectBadge.textContent = this.isAdminUser
             ? `(${tileX}, ${tileY})`
-            : (primaryTile ? "Structure" : "Terrain");
+            : this.inspectKindLabel(primaryTile?.tileType);
         this.hud.inspectBadge.className = this.isAdminUser ? "badge badge-admin" : "badge badge-muted";
 
         this.hud.inspectBody.innerHTML = "";
@@ -1566,6 +1576,10 @@ export class WorldCanvasRenderer {
             } else {
                 rows.push(["Weakness", "Earth (2.4x), Force (1.75x)"]);
             }
+            const harvest = primaryTile ? this.describeHarvest(primaryTile.tileType) : null;
+            if (harvest) {
+                rows.push(["Yield", harvest]);
+            }
             if (auraCell && this.copperSightEnabled) {
                 const aspectLabel = auraCell.secondaryAspect
                     ? `${auraCell.aspect} + ${auraCell.secondaryAspect}`
@@ -1573,6 +1587,7 @@ export class WorldCanvasRenderer {
                 rows.push(["Vital Aura", `${aspectLabel} (${auraCell.density.toFixed(1)}x • Amt ${Math.round(auraCell.amount)})`]);
             }
             this.hud.inspectBody.appendChild(this.buildKvGrid(rows));
+            this.appendRepairButton(primaryTile);
             return;
         }
 
@@ -1678,6 +1693,7 @@ export class WorldCanvasRenderer {
         });
         adminBar.appendChild(useGroundBtn);
         this.hud.inspectBody.appendChild(adminBar);
+        this.appendRepairButton(primaryTile);
     }
 
     private buildKvGrid(rows: [string, string][]): HTMLElement {
@@ -2079,6 +2095,7 @@ export class WorldCanvasRenderer {
             const floorTiles: WorldTileSnapshot[] = [];
             const stairTiles: WorldTileSnapshot[] = [];
             const verticalTiles: WorldTileSnapshot[] = [];
+            const naturalTiles: WorldTileSnapshot[] = [];
             const deckOccupied = new Set<string>();
             const wallOccupied = new Set<string>();
 
@@ -2127,6 +2144,9 @@ export class WorldCanvasRenderer {
                     deckOccupied.add(`${tile.tileX},${tile.tileY}`);
                 } else if (this.isStairType(tile.tileType)) {
                     stairTiles.push(tile);
+                    deckOccupied.add(`${tile.tileX},${tile.tileY}`);
+                } else if (this.isNaturalProp(tile.tileType)) {
+                    naturalTiles.push(tile);
                     deckOccupied.add(`${tile.tileX},${tile.tileY}`);
                 } else {
                     floorTiles.push(tile);
@@ -2254,6 +2274,21 @@ export class WorldCanvasRenderer {
                 });
             }
 
+            for (const tile of naturalTiles) {
+                const tileGroundZ = this.getTerrainHeight(tile.tileX + 0.5, tile.tileY + 0.5);
+                const isUpperStoryTile = isAbove && (isUnderground || tile.z > tileGroundZ + 0.25);
+                drawables.push({
+                    sortY: tile.tileY + 0.72,
+                    sortX: tile.tileX + 0.5,
+                    draw: () => {
+                        ctx.save();
+                        ctx.globalAlpha = isUpperStoryTile ? upperStoryAlpha : 1.0;
+                        this.drawNaturalProp(ctx, w, h, tile, shadeAlpha, isUpperStoryTile, localPlayer);
+                        ctx.restore();
+                    }
+                });
+            }
+
             for (const c of this.forgedConstructs) {
                 if (Math.abs(Math.round((c.z ?? 0) * 4) / 4 - layerZ) <= 0.01) {
                     const cTerrainZ = this.getTerrainHeight(c.x, c.y);
@@ -2359,6 +2394,104 @@ export class WorldCanvasRenderer {
             tileType === "StairsEast" ||
             tileType === "StairsWest"
         );
+    }
+
+    private isNaturalProp(tileType: string): boolean {
+        return tileType === "Tree" || tileType === "Rock" || tileType === "Boulder" || tileType === "Bush";
+    }
+
+    private tileClickTopPad(tileType: string): number {
+        if (tileType === "StoneWall" || tileType === "WoodWall") {
+            return WALL_HEIGHT_PX;
+        }
+        if (tileType === "Tree") {
+            return 22;
+        }
+        if (tileType === "Boulder") {
+            return 10;
+        }
+        return 0;
+    }
+
+    private inspectKindLabel(tileType: string | undefined): string {
+        if (!tileType) {
+            return "Terrain";
+        }
+        if (tileType === "Tree" || tileType === "Bush") {
+            return "Wood";
+        }
+        if (tileType === "Rock" || tileType === "Boulder") {
+            return "Stone";
+        }
+        return "Structure";
+    }
+
+    private describeHarvest(tileType: string): string | null {
+        switch (tileType) {
+            case "Tree":
+                return "Cut Wood when broken";
+            case "Bush":
+                return "Plant Fiber when broken";
+            case "Rock":
+                return "Rough Stone when broken";
+            case "Boulder":
+                return "A large pile of Rough Stone when broken";
+            case "StoneWall":
+            case "StoneFloor":
+                return "Rough Stone when broken";
+            case "WoodWall":
+            case "WoodFloor":
+            case "Railing":
+            case "StairsNorth":
+            case "StairsSouth":
+            case "StairsEast":
+            case "StairsWest":
+                return "Cut Wood when broken";
+            default:
+                return null;
+        }
+    }
+
+    private repairMaterialName(tileType: string): string | null {
+        switch (tileType) {
+            case "StoneWall":
+            case "StoneFloor":
+                return "Rough Stone";
+            case "WoodWall":
+            case "WoodFloor":
+            case "Railing":
+            case "StairsNorth":
+            case "StairsSouth":
+            case "StairsEast":
+            case "StairsWest":
+                return "Cut Wood";
+            default:
+                return null;
+        }
+    }
+
+    private appendRepairButton(tile: WorldTileSnapshot | null): void {
+        if (!tile || !this.onRepairStructure) {
+            return;
+        }
+        const material = this.repairMaterialName(tile.tileType);
+        if (!material || !tile.maxHealth || (tile.health ?? tile.maxHealth) >= tile.maxHealth - 0.5) {
+            return;
+        }
+        const bar = document.createElement("div");
+        bar.className = "inspect-admin-bar";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn-primary btn-compact";
+        btn.textContent = `Repair with ${material}`;
+        btn.title = "Spend one matching material from your bags. Stand next to the structure.";
+        btn.addEventListener("click", () => {
+            void this.onRepairStructure!(tile.tileX, tile.tileY, tile.z).then((res) => {
+                this.showCastToast(res.message, !res.success);
+            });
+        });
+        bar.appendChild(btn);
+        this.hud.inspectBody.appendChild(bar);
     }
 
     private worldToScreenX(worldX: number, width: number): number {
@@ -2580,6 +2713,101 @@ export class WorldCanvasRenderer {
         ctx.fillText(arrow, sx + s * 0.5, sy + s * 0.5 - ELEVATION_PX * 0.5);
     }
 
+    private drawNaturalProp(
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        tile: WorldTileSnapshot,
+        shadeAlpha: number,
+        isAbove: boolean,
+        localPlayer: WorldEntityView | null
+    ): void {
+        const sx = Math.floor(this.worldToScreenX(tile.tileX, width));
+        const sy = Math.floor(this.worldToScreenY(tile.tileY, height, tile.z));
+        const s = PIXELS_PER_UNIT;
+        if (sx + s < -20 || sx > width + 20 || sy + s < -64 || sy > height + 20) {
+            return;
+        }
+
+        ctx.save();
+        if (isAbove) {
+            ctx.globalAlpha *= this.computeUpperTileFadeMultiplier(tile, localPlayer);
+        }
+
+        const cx = sx + s * 0.5;
+        const baseY = sy + s * 0.72;
+        const wobble = ((tile.tileX * 13 + tile.tileY * 7) % 5) - 2;
+
+        ctx.fillStyle = "rgba(2, 6, 14, 0.28)";
+        ctx.beginPath();
+        ctx.ellipse(cx + 3, baseY + 4, s * 0.28, s * 0.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (tile.tileType === "Tree") {
+            ctx.fillStyle = "#5c3a22";
+            ctx.fillRect(cx - 4 + wobble * 0.3, sy + s * 0.42, 8, s * 0.34);
+            ctx.fillStyle = "#3f6212";
+            ctx.beginPath();
+            ctx.arc(cx + wobble, sy + s * 0.28, s * 0.34, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#4d7c0f";
+            ctx.beginPath();
+            ctx.arc(cx - 8 + wobble, sy + s * 0.34, s * 0.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#84cc16";
+            ctx.beginPath();
+            ctx.arc(cx + 6, sy + s * 0.2, s * 0.14, 0, Math.PI * 2);
+            ctx.fill();
+        } else if (tile.tileType === "Bush") {
+            ctx.fillStyle = "#3f6212";
+            ctx.beginPath();
+            ctx.arc(cx - 8, sy + s * 0.58, s * 0.16, 0, Math.PI * 2);
+            ctx.arc(cx + 7, sy + s * 0.6, s * 0.15, 0, Math.PI * 2);
+            ctx.arc(cx, sy + s * 0.5, s * 0.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#65a30d";
+            ctx.beginPath();
+            ctx.arc(cx - 2, sy + s * 0.48, s * 0.1, 0, Math.PI * 2);
+            ctx.fill();
+        } else if (tile.tileType === "Boulder") {
+            ctx.fillStyle = "#44403c";
+            ctx.beginPath();
+            ctx.moveTo(sx + 6, sy + s * 0.78);
+            ctx.lineTo(sx + 14, sy + s * 0.28);
+            ctx.lineTo(sx + s * 0.62, sy + s * 0.16);
+            ctx.lineTo(sx + s - 6, sy + s * 0.46);
+            ctx.lineTo(sx + s - 8, sy + s * 0.8);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+            ctx.beginPath();
+            ctx.ellipse(cx - 4, sy + s * 0.34, 8, 5, -0.4, 0, Math.PI * 2);
+            ctx.fill();
+        } else {
+            ctx.fillStyle = "#78716c";
+            ctx.beginPath();
+            ctx.moveTo(sx + 12, sy + s * 0.74);
+            ctx.lineTo(sx + 18, sy + s * 0.46);
+            ctx.lineTo(sx + s * 0.58, sy + s * 0.4);
+            ctx.lineTo(sx + s - 14, sy + s * 0.58);
+            ctx.lineTo(sx + s - 16, sy + s * 0.76);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = "#a8a29e";
+            ctx.beginPath();
+            ctx.arc(cx + 8 + wobble, sy + s * 0.62, 7, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        if (shadeAlpha > 0) {
+            ctx.fillStyle = `rgba(5, 10, 18, ${shadeAlpha.toFixed(2)})`;
+            ctx.fillRect(sx, sy - 8, s, s + 8);
+        }
+
+        this.drawTileDamageOverlay(ctx, sx, tile.tileType === "Tree" ? sy + 4 : sy + s * 0.35, s, tile);
+        ctx.restore();
+    }
+
     private drawVerticalTile(
         ctx: CanvasRenderingContext2D,
         width: number,
@@ -2671,7 +2899,7 @@ export class WorldCanvasRenderer {
     }
 
     private describeMaterialWeakness(tileType: string): string {
-        if (tileType === "StoneWall" || tileType === "StoneFloor") {
+        if (tileType === "StoneWall" || tileType === "StoneFloor" || tileType === "Rock" || tileType === "Boulder") {
             return "Earth (1.85x), Force (1.65x)";
         }
         return "Fire (2.2x), Sword (1.45x)";
@@ -2810,10 +3038,25 @@ export class WorldCanvasRenderer {
         const sy = this.worldToScreenY(tileY, height, brushZ);
         const s = PIXELS_PER_UNIT;
         const isErase = this.buildBrushType === "Empty";
+        const isFlora = this.buildBrushType === "Tree" || this.buildBrushType === "Bush";
+        const isStoneProp = this.buildBrushType === "Rock" || this.buildBrushType === "Boulder";
+        const brushName = FRIENDLY_TILE_NAMES[this.buildBrushType] ?? this.buildBrushType;
 
         ctx.save();
-        ctx.fillStyle = isErase ? "rgba(239, 68, 68, 0.22)" : "rgba(56, 189, 248, 0.22)";
-        ctx.strokeStyle = isErase ? "rgba(248, 113, 113, 0.95)" : "rgba(125, 211, 252, 0.95)";
+        ctx.fillStyle = isErase
+            ? "rgba(239, 68, 68, 0.22)"
+            : isFlora
+                ? "rgba(74, 222, 128, 0.22)"
+                : isStoneProp
+                    ? "rgba(168, 162, 158, 0.28)"
+                    : "rgba(56, 189, 248, 0.22)";
+        ctx.strokeStyle = isErase
+            ? "rgba(248, 113, 113, 0.95)"
+            : isFlora
+                ? "rgba(74, 222, 128, 0.95)"
+                : isStoneProp
+                    ? "rgba(214, 211, 209, 0.95)"
+                    : "rgba(125, 211, 252, 0.95)";
         ctx.lineWidth = 2;
         ctx.setLineDash([5, 4]);
         ctx.fillRect(sx, sy, s, s);
@@ -2823,8 +3066,8 @@ export class WorldCanvasRenderer {
         ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
-        ctx.fillStyle = isErase ? "#fecaca" : "#bae6fd";
-        ctx.fillText(`(${tileX},${tileY}) Z:${brushZ.toFixed(1)}`, sx + s * 0.5, sy - 4);
+        ctx.fillStyle = isErase ? "#fecaca" : isFlora ? "#bbf7d0" : isStoneProp ? "#e7e5e4" : "#bae6fd";
+        ctx.fillText(`${brushName} (${tileX},${tileY}) Z:${brushZ.toFixed(1)}`, sx + s * 0.5, sy - 4);
         ctx.restore();
     }
 

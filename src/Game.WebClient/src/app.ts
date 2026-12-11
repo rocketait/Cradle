@@ -565,6 +565,17 @@ async function sculptTerrain(vertexX: number, vertexY: number, mode: string, tar
     }
 }
 
+async function repairStructure(tileX: number, tileY: number, z: number): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        return await hubConnection.invoke<InventoryActionResult>("RepairStructure", tileX, tileY, z);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
 const worldCanvas = new WorldCanvasRenderer(
     byId<HTMLCanvasElement>("world-canvas"),
     {
@@ -960,6 +971,14 @@ worldCanvas.setPickupWorldItemHandler(async (containerId) => {
     if (inventoryWindow.opened) {
         await inventoryWindow.refresh();
     }
+});
+
+worldCanvas.setRepairStructureHandler(async (tileX, tileY, z) => {
+    const res = await repairStructure(tileX, tileY, z);
+    if (inventoryWindow.opened) {
+        await inventoryWindow.refresh();
+    }
+    return res;
 });
 
 function escapeHtml(text: string): string {
