@@ -17,6 +17,8 @@ export interface PlayerCharacterDto {
     x: number;
     y: number;
     z?: number;
+    health?: number;
+    maxHealth?: number;
     coreAspect: string;
     attunementAspect: string | null;
     attunementProgress: number;
@@ -106,6 +108,47 @@ export interface ServerStatusSnapshot {
 export interface ServerSettingsDto {
     tickRatePerSecond: number;
     startingZoneId: string;
+}
+
+export interface GameTuningDto {
+    playerHealthMultiplier: number;
+    playerHealthRegenPerSecond: number;
+    playerRespawnDelaySeconds: number;
+    groundHealth: number;
+    wallHealthMultiplier: number;
+
+    abilityDamageMultiplier: number;
+    densityDamageExponent: number;
+    densityStepPerStage: number;
+    weaknessMultiplierScale: number;
+
+    strainMultiplier: number;
+    channelRecoveryMultiplier: number;
+    burnLockoutSeconds: number;
+    passiveMadraRegenMultiplier: number;
+    cyclingIntakeMultiplier: number;
+    focusSpeedMultiplier: number;
+    madraCapExpansionMultiplier: number;
+    maxCoreCapacityCap: number;
+    affinityShiftSpeedMultiplier: number;
+
+    moveSpeedMultiplier: number;
+    skillCooldownMultiplier: number;
+    skillMadraCostMultiplier: number;
+    auraRegenMultiplier: number;
+}
+
+export interface TuningPresetDto {
+    id: string;
+    name: string;
+    isBuiltIn: boolean;
+    values: GameTuningDto;
+}
+
+export interface TuningStateDto {
+    activePresetId: string;
+    activeTuning: GameTuningDto;
+    presets: TuningPresetDto[];
 }
 
 export interface EnterWorldResult {
@@ -357,6 +400,20 @@ export interface WorldTileSnapshot {
     tileY: number;
     z: number;
     tileType: string;
+    health?: number;
+    maxHealth?: number;
+}
+
+export interface DamageEventSnapshot {
+    eventId: string;
+    x: number;
+    y: number;
+    z: number;
+    amount: number;
+    aspect: string;
+    targetKind: string;
+    tag: string;
+    progress: number;
 }
 
 export interface TerrainVertexSnapshot {
@@ -381,6 +438,8 @@ export interface WorldEntitySnapshot {
     isBurned: boolean;
     activeEnforcerTarget?: string | null;
     activeEnforcerAspect?: string | null;
+    health?: number;
+    maxHealth?: number;
 }
 
 export interface WorldStateSnapshot {
@@ -397,6 +456,7 @@ export interface WorldStateSnapshot {
     rulerZones?: RulerZoneSnapshot[] | null;
     worldTiles?: WorldTileSnapshot[] | null;
     terrainVertices?: TerrainVertexSnapshot[] | null;
+    damageEvents?: DamageEventSnapshot[] | null;
 }
 
 export interface WorldEntityView {
@@ -418,5 +478,7 @@ export interface WorldEntityView {
     isBurned: boolean;
     activeEnforcerTarget?: string | null;
     activeEnforcerAspect?: string | null;
+    health: number;
+    maxHealth: number;
     isLocal: boolean;
 }

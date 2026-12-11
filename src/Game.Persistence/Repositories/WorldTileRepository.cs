@@ -58,9 +58,15 @@ public sealed class WorldTileRepository : IWorldTileRepository
                 cancellationToken)
             .ConfigureAwait(false);
 
+        var defaultMax = WorldTileTypes.GetDefaultMaxHealth(normalizedType);
+        var maxHp = tile.MaxHealth > 0f ? tile.MaxHealth : defaultMax;
+        var hp = tile.Health > 0f ? MathF.Min(maxHp, tile.Health) : maxHp;
+
         if (existing is not null)
         {
             existing.TileType = normalizedType;
+            existing.Health = hp;
+            existing.MaxHealth = maxHp;
             existing.UpdatedAt = DateTime.UtcNow;
         }
         else
@@ -73,6 +79,8 @@ public sealed class WorldTileRepository : IWorldTileRepository
                 TileY = tile.TileY,
                 Z = snappedZ,
                 TileType = normalizedType,
+                Health = hp,
+                MaxHealth = maxHp,
                 UpdatedAt = DateTime.UtcNow
             });
         }

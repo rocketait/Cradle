@@ -1,21 +1,36 @@
 import {
+    adminActivateTuningPreset,
     adminCreateAccount,
+    adminCreateTuningPreset,
     adminDeleteAccount,
     adminDeleteAuraSource,
     adminDeleteCharacter,
+    adminDeleteTuningPreset,
     adminGetAccounts,
     adminGetAuraSources,
     adminGetCharacters,
     adminGetSessions,
     adminGetSettings,
+    adminGetTuning,
+    adminResetTuningPreset,
     adminSetAdminStatus,
     adminSpawnAuraField,
     adminUpdateCultivation,
     adminUpdateTickRate,
+    adminUpdateTuning,
     getAccountById,
     loginAccount
 } from "./api.js";
-import { AccountDto, ActiveSessionDto, PlayerCharacterDto, ServerStatusSnapshot, WorldAuraSourceDto } from "./models.js";
+import {
+    AccountDto,
+    ActiveSessionDto,
+    GameTuningDto,
+    PlayerCharacterDto,
+    ServerStatusSnapshot,
+    TuningPresetDto,
+    TuningStateDto,
+    WorldAuraSourceDto
+} from "./models.js";
 
 const SESSION_ACCOUNT_KEY = "cradleRpg.accountId";
 
@@ -24,6 +39,9 @@ interface AdminState {
     accounts: AccountDto[];
     sessions: ActiveSessionDto[];
     auraSources: WorldAuraSourceDto[];
+    tuningPresets: TuningPresetDto[];
+    activePresetId: string;
+    tuningDirty: boolean;
     inspectedAccountId: string | null;
     inspectedCharacters: PlayerCharacterDto[];
     searchQuery: string;
@@ -35,6 +53,9 @@ const state: AdminState = {
     accounts: [],
     sessions: [],
     auraSources: [],
+    tuningPresets: [],
+    activePresetId: "balanced",
+    tuningDirty: false,
     inspectedAccountId: null,
     inspectedCharacters: [],
     searchQuery: "",
@@ -81,6 +102,74 @@ const adminSessionsList = byId<HTMLUListElement>("admin-sessions-list");
 const adminTickRateForm = byId<HTMLFormElement>("admin-tick-rate-form");
 const adminTickRateInput = byId<HTMLInputElement>("admin-tick-rate-input");
 const adminSettingsMessage = byId<HTMLParagraphElement>("admin-settings-message");
+
+// Game Balance & Tuning elements
+const adminTuningForm = byId<HTMLFormElement>("admin-tuning-form");
+const adminTuningPresetsBar = byId<HTMLDivElement>("admin-tuning-presets-bar");
+const adminActivePresetBadge = byId<HTMLSpanElement>("admin-active-preset-badge");
+const adminTuningDirtyBadge = byId<HTMLSpanElement>("admin-tuning-dirty-badge");
+const adminNewPresetNameInput = byId<HTMLInputElement>("admin-new-preset-name");
+const adminSaveAsPresetBtn = byId<HTMLButtonElement>("admin-save-as-preset-btn");
+const adminTuningSaveBtn = byId<HTMLButtonElement>("admin-tuning-save-btn");
+const adminTuningReloadBtn = byId<HTMLButtonElement>("admin-tuning-reload-btn");
+const adminTuningResetBtn = byId<HTMLButtonElement>("admin-tuning-reset-btn");
+const adminTuningDeleteBtn = byId<HTMLButtonElement>("admin-tuning-delete-btn");
+const adminTuningMessage = byId<HTMLParagraphElement>("admin-tuning-message");
+const tuneHealthPreview = byId<HTMLParagraphElement>("tune-health-preview");
+const tuneDamagePreview = byId<HTMLParagraphElement>("tune-damage-preview");
+
+const tuningInputs: Record<keyof GameTuningDto, HTMLInputElement> = {
+    playerHealthMultiplier: byId<HTMLInputElement>("tune-player-hp-mult"),
+    playerHealthRegenPerSecond: byId<HTMLInputElement>("tune-player-hp-regen"),
+    playerRespawnDelaySeconds: byId<HTMLInputElement>("tune-respawn-delay"),
+    groundHealth: byId<HTMLInputElement>("tune-ground-hp"),
+    wallHealthMultiplier: byId<HTMLInputElement>("tune-wall-hp-mult"),
+
+    abilityDamageMultiplier: byId<HTMLInputElement>("tune-ability-dmg"),
+    densityDamageExponent: byId<HTMLInputElement>("tune-density-exp"),
+    densityStepPerStage: byId<HTMLInputElement>("tune-density-step"),
+    weaknessMultiplierScale: byId<HTMLInputElement>("tune-weakness-scale"),
+
+    strainMultiplier: byId<HTMLInputElement>("tune-strain-mult"),
+    channelRecoveryMultiplier: byId<HTMLInputElement>("tune-channel-recovery"),
+    burnLockoutSeconds: byId<HTMLInputElement>("tune-burn-lockout"),
+    passiveMadraRegenMultiplier: byId<HTMLInputElement>("tune-passive-regen"),
+    cyclingIntakeMultiplier: byId<HTMLInputElement>("tune-cycling-intake"),
+    focusSpeedMultiplier: byId<HTMLInputElement>("tune-focus-speed"),
+    madraCapExpansionMultiplier: byId<HTMLInputElement>("tune-cap-expand"),
+    maxCoreCapacityCap: byId<HTMLInputElement>("tune-max-core-cap"),
+    affinityShiftSpeedMultiplier: byId<HTMLInputElement>("tune-affinity-shift"),
+
+    moveSpeedMultiplier: byId<HTMLInputElement>("tune-move-speed"),
+    skillCooldownMultiplier: byId<HTMLInputElement>("tune-skill-cd"),
+    skillMadraCostMultiplier: byId<HTMLInputElement>("tune-skill-cost"),
+    auraRegenMultiplier: byId<HTMLInputElement>("tune-aura-regen")
+};
+
+const DEFAULT_TUNING: GameTuningDto = {
+    playerHealthMultiplier: 1.0,
+    playerHealthRegenPerSecond: 0.5,
+    playerRespawnDelaySeconds: 3.5,
+    groundHealth: 300,
+    wallHealthMultiplier: 1.0,
+    abilityDamageMultiplier: 1.0,
+    densityDamageExponent: 2.4,
+    densityStepPerStage: 0.8,
+    weaknessMultiplierScale: 1.0,
+    strainMultiplier: 1.0,
+    channelRecoveryMultiplier: 1.0,
+    burnLockoutSeconds: 10.0,
+    passiveMadraRegenMultiplier: 1.0,
+    cyclingIntakeMultiplier: 1.0,
+    focusSpeedMultiplier: 1.0,
+    madraCapExpansionMultiplier: 1.0,
+    maxCoreCapacityCap: 500,
+    affinityShiftSpeedMultiplier: 1.0,
+    moveSpeedMultiplier: 1.0,
+    skillCooldownMultiplier: 1.0,
+    skillMadraCostMultiplier: 1.0,
+    auraRegenMultiplier: 1.0
+};
 
 // Vital Aura Field Spawner elements
 const adminAuraSpawnForm = byId<HTMLFormElement>("admin-aura-spawn-form");
@@ -182,7 +271,7 @@ async function enterAdminDashboard(account: AccountDto): Promise<void> {
 }
 
 async function refreshAll(): Promise<void> {
-    await Promise.all([refreshSettings(), refreshSessions(), refreshAccounts(), refreshAuraSources()]);
+    await Promise.all([refreshSettings(), refreshTuning(), refreshSessions(), refreshAccounts(), refreshAuraSources()]);
     if (state.inspectedAccountId) {
         await inspectAccount(state.inspectedAccountId);
     }
@@ -261,6 +350,174 @@ async function refreshSettings(): Promise<void> {
         adminTickRateInput.value = settings.tickRatePerSecond.toString();
     } catch (error) {
         setFeedback(adminSettingsMessage, (error as Error).message, true);
+    }
+}
+
+function populateTuningForm(tuning: GameTuningDto): void {
+    (Object.keys(tuningInputs) as Array<keyof GameTuningDto>).forEach((key) => {
+        const val = tuning[key];
+        tuningInputs[key].value = Number.isFinite(val) ? Number(val.toFixed(4)).toString() : DEFAULT_TUNING[key].toString();
+    });
+    updateTuningPreviews();
+}
+
+function readTuningForm(): GameTuningDto | null {
+    const result = { ...DEFAULT_TUNING };
+    for (const key of Object.keys(tuningInputs) as Array<keyof GameTuningDto>) {
+        const parsed = Number.parseFloat(tuningInputs[key].value);
+        if (!Number.isFinite(parsed)) {
+            return null;
+        }
+        result[key] = parsed;
+    }
+    return result;
+}
+
+function readPositivePreview(input: HTMLInputElement, min: number, fallback: number): number {
+    const parsed = Number.parseFloat(input.value);
+    return Number.isFinite(parsed) ? Math.max(min, parsed) : fallback;
+}
+
+function updateTuningPreviews(): void {
+    const hpMult = readPositivePreview(tuningInputs.playerHealthMultiplier, 0.05, 1);
+    const wallMult = readPositivePreview(tuningInputs.wallHealthMultiplier, 0.05, 1);
+    const groundHp = readPositivePreview(tuningInputs.groundHealth, 1, 300);
+
+    const fHp = Math.round(100 * hpMult);
+    const cHp = Math.round(140 * hpMult);
+    const iHp = Math.round(200 * hpMult);
+    const jHp = Math.round(280 * hpMult);
+    const stoneHp = Math.round(400 * wallMult);
+    const woodHp = Math.round(180 * wallMult);
+
+    tuneHealthPreview.textContent =
+        `Live HP Preview — Players: Found. ${fHp} • Copper ${cHp} • Iron ${iHp} • Jade ${jHp} | ` +
+        `World: Stone Wall ${stoneHp} • Wood Wall ${woodHp} • Ground ${Math.round(groundHp)}`;
+
+    const dmgMult = readPositivePreview(tuningInputs.abilityDamageMultiplier, 0.01, 1);
+    const exp = readPositivePreview(tuningInputs.densityDamageExponent, 0.1, 2.4);
+    const step = readPositivePreview(tuningInputs.densityStepPerStage, 0.05, 0.8);
+
+    const stageFactor = (density: number): number => Math.pow(Math.max(0.1, 0.60 + (density / 100) * step), exp);
+    const fFactor = stageFactor(0);
+    const cFactor = stageFactor(100);
+    const iFactor = stageFactor(200);
+    const jFactor = stageFactor(300);
+    const jadeVsCopper = cFactor > 0 ? jFactor / cFactor : 1;
+
+    const strikerBase = 13.72 * dmgMult;
+    tuneDamagePreview.textContent =
+        `Stage Striker Preview (base 13.7) — ` +
+        `Found.: ${(strikerBase * fFactor).toFixed(1)} (${fFactor.toFixed(2)}×) • ` +
+        `Copper: ${(strikerBase * cFactor).toFixed(1)} (${cFactor.toFixed(2)}×) • ` +
+        `Iron: ${(strikerBase * iFactor).toFixed(1)} (${iFactor.toFixed(2)}×) • ` +
+        `Jade: ${(strikerBase * jFactor).toFixed(1)} (${jFactor.toFixed(2)}×) — ` +
+        `Jade deals ${jadeVsCopper.toFixed(1)}× Copper damage`;
+}
+
+function getActivePreset(): TuningPresetDto | undefined {
+    return state.tuningPresets.find((p) => p.id === state.activePresetId) ?? state.tuningPresets[0];
+}
+
+function setTuningDirty(dirty: boolean): void {
+    state.tuningDirty = dirty;
+    adminTuningDirtyBadge.classList.toggle("hidden", !dirty);
+}
+
+function renderTuningPresets(): void {
+    adminTuningPresetsBar.innerHTML = "";
+    const active = getActivePreset();
+    const activeName = active?.name ?? state.activePresetId;
+
+    adminActivePresetBadge.textContent = `Active: ${activeName}`;
+    adminTuningSaveBtn.textContent = `Save & Apply to "${activeName}"`;
+
+    const isBuiltIn = active?.isBuiltIn ?? true;
+    adminTuningResetBtn.classList.toggle("hidden", !isBuiltIn);
+    adminTuningResetBtn.textContent = `Reset "${activeName}"`;
+    adminTuningDeleteBtn.classList.toggle("hidden", isBuiltIn);
+    adminTuningDeleteBtn.textContent = `Delete "${activeName}"`;
+
+    for (const preset of state.tuningPresets) {
+        const btn = document.createElement("button");
+        const isActive = preset.id === state.activePresetId;
+        btn.type = "button";
+        btn.className = isActive ? "btn-secondary tuning-preset-btn active" : "btn-secondary tuning-preset-btn";
+        btn.textContent = isActive ? `● ${preset.name}` : preset.name;
+        btn.title = preset.isBuiltIn
+            ? `Switch to saved "${preset.name}" preset (edits stay saved in SQL)`
+            : `Switch to custom SQL preset "${preset.name}"`;
+        btn.addEventListener("click", () => {
+            void activatePreset(preset);
+        });
+        adminTuningPresetsBar.appendChild(btn);
+    }
+}
+
+function applyTuningState(snapshot: TuningStateDto): void {
+    state.tuningPresets = snapshot.presets;
+    state.activePresetId = snapshot.activePresetId;
+    populateTuningForm(snapshot.activeTuning);
+    setTuningDirty(false);
+    renderTuningPresets();
+}
+
+async function activatePreset(preset: TuningPresetDto): Promise<void> {
+    if (!state.adminAccount) {
+        return;
+    }
+
+    if (preset.id === state.activePresetId && !state.tuningDirty) {
+        return;
+    }
+
+    if (state.tuningDirty) {
+        const activeName = getActivePreset()?.name ?? state.activePresetId;
+        if (!window.confirm(`You have unsaved edits to "${activeName}". Switch to "${preset.name}" and discard unsaved edits?`)) {
+            return;
+        }
+    }
+
+    try {
+        const snapshot = await adminActivateTuningPreset(state.adminAccount.id, preset.id);
+        applyTuningState(snapshot);
+        setFeedback(
+            adminTuningMessage,
+            `Switched live tuning to saved preset "${preset.name}" (loaded from SQL).`
+        );
+    } catch (error) {
+        setFeedback(adminTuningMessage, (error as Error).message, true);
+    }
+}
+
+async function refreshTuning(): Promise<void> {
+    if (!state.adminAccount) {
+        return;
+    }
+
+    try {
+        const snapshot = await adminGetTuning(state.adminAccount.id);
+        applyTuningState(snapshot);
+    } catch (error) {
+        setFeedback(adminTuningMessage, (error as Error).message, true);
+    }
+}
+
+async function saveTuning(tuning: GameTuningDto): Promise<void> {
+    if (!state.adminAccount) {
+        return;
+    }
+
+    try {
+        const snapshot = await adminUpdateTuning(state.adminAccount.id, tuning, state.activePresetId);
+        applyTuningState(snapshot);
+        const activeName = getActivePreset()?.name ?? state.activePresetId;
+        setFeedback(
+            adminTuningMessage,
+            `Saved & applied live tuning into preset "${activeName}" in SQL (preserved when switching presets).`
+        );
+    } catch (error) {
+        setFeedback(adminTuningMessage, (error as Error).message, true);
     }
 }
 
@@ -762,6 +1019,98 @@ adminTickRateForm.addEventListener("submit", (event) => {
     event.preventDefault();
     const parsed = Number.parseInt(adminTickRateInput.value, 10);
     void applyTickRate(parsed);
+});
+
+(Object.values(tuningInputs) as HTMLInputElement[]).forEach((input) => {
+    input.addEventListener("input", () => {
+        setTuningDirty(true);
+        updateTuningPreviews();
+    });
+});
+
+adminTuningForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const parsed = readTuningForm();
+    if (!parsed) {
+        setFeedback(adminTuningMessage, "Please enter valid numeric values for all tuning fields.", true);
+        return;
+    }
+    void saveTuning(parsed);
+});
+
+adminTuningReloadBtn.addEventListener("click", () => {
+    void refreshTuning().then(() => {
+        const activeName = getActivePreset()?.name ?? state.activePresetId;
+        setFeedback(adminTuningMessage, `Reverted unsaved edits and reloaded "${activeName}" from SQL.`);
+    });
+});
+
+adminSaveAsPresetBtn.addEventListener("click", async () => {
+    if (!state.adminAccount) {
+        return;
+    }
+    const name = adminNewPresetNameInput.value.trim();
+    if (!name) {
+        setFeedback(adminTuningMessage, "Enter a name for the new preset first (e.g. Live Prod).", true);
+        adminNewPresetNameInput.focus();
+        return;
+    }
+    const parsed = readTuningForm();
+    if (!parsed) {
+        setFeedback(adminTuningMessage, "Please enter valid numeric values for all tuning fields.", true);
+        return;
+    }
+
+    try {
+        const snapshot = await adminCreateTuningPreset(state.adminAccount.id, name, parsed);
+        adminNewPresetNameInput.value = "";
+        applyTuningState(snapshot);
+        const activeName = getActivePreset()?.name ?? name;
+        setFeedback(adminTuningMessage, `Created & activated SQL preset "${activeName}" with your current values.`);
+    } catch (error) {
+        setFeedback(adminTuningMessage, (error as Error).message, true);
+    }
+});
+
+adminTuningResetBtn.addEventListener("click", async () => {
+    if (!state.adminAccount) {
+        return;
+    }
+    const active = getActivePreset();
+    if (!active || !active.isBuiltIn) {
+        return;
+    }
+    if (!window.confirm(`Reset preset "${active.name}" in SQL back to its factory defaults? (Other presets are untouched.)`)) {
+        return;
+    }
+    try {
+        const snapshot = await adminResetTuningPreset(state.adminAccount.id, active.id);
+        applyTuningState(snapshot);
+        setFeedback(adminTuningMessage, `Reset "${active.name}" back to factory defaults in SQL.`);
+    } catch (error) {
+        setFeedback(adminTuningMessage, (error as Error).message, true);
+    }
+});
+
+adminTuningDeleteBtn.addEventListener("click", async () => {
+    if (!state.adminAccount) {
+        return;
+    }
+    const active = getActivePreset();
+    if (!active || active.isBuiltIn) {
+        return;
+    }
+    if (!window.confirm(`Delete custom SQL preset "${active.name}"?`)) {
+        return;
+    }
+    try {
+        const snapshot = await adminDeleteTuningPreset(state.adminAccount.id, active.id);
+        applyTuningState(snapshot);
+        const nextName = getActivePreset()?.name ?? snapshot.activePresetId;
+        setFeedback(adminTuningMessage, `Deleted preset "${active.name}" and switched active tuning to "${nextName}".`);
+    } catch (error) {
+        setFeedback(adminTuningMessage, (error as Error).message, true);
+    }
 });
 
 document.querySelectorAll<HTMLButtonElement>("[data-tick-preset]").forEach((btn) => {

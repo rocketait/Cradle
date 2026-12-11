@@ -24,9 +24,45 @@ public sealed class WorldMap
     private readonly Dictionary<ZoneChunkKey, HashSet<TileKey>> _chunkIndex = new();
     private readonly Dictionary<VertexKey, TerrainVertex> _terrainVertices = new();
     private readonly Dictionary<ZoneChunkKey, HashSet<VertexKey>> _terrainChunkIndex = new();
+    private readonly Dictionary<VertexKey, float> _terrainDurability = new();
+    private float _wallHealthMultiplier = 1.0f;
+    private float _groundHealth = CombatRules.DefaultTerrainVertexMaxHealth;
 
     public int TileCount => _tiles.Count;
     public int TerrainVertexCount => _terrainVertices.Count;
+
+    /// <summary>
+    /// Live-updates structure and terrain durability tuning. Rescales all placed tiles' MaxHealth
+    /// proportionally (preserving current damage %) and updates terrain vertex durability caps.
+    /// </summary>
+    public void ApplyHealthTuning(float wallHealthMultiplier, float groundHealth)
+    {
+        var nextWallMult = Math.Clamp(wallHealthMultiplier, 0.05f, 100f);
+        var nextGroundHp = Math.Clamp(groundHealth, 1f, 50000f);
+
+        _wallHealthMultiplier = nextWallMult;
+        foreach (var tile in _tiles.Values)
+        {
+            var nextMax = MathF.Max(10f, MathF.Round(WorldTileTypes.GetDefaultMaxHealth(tile.TileType) * _wallHealthMultiplier, 1));
+            if (MathF.Abs(tile.MaxHealth - nextMax) > 0.05f)
+            {
+                var hpRatio = tile.MaxHealth > 0f ? Math.Clamp(tile.Health / tile.MaxHealth, 0f, 1f) : 1f;
+                tile.MaxHealth = nextMax;
+                tile.Health = MathF.Max(1f, MathF.Round(nextMax * hpRatio, 1));
+            }
+        }
+
+        if (MathF.Abs(nextGroundHp - _groundHealth) > 0.01f)
+        {
+            var prevGroundHp = _groundHealth;
+            _groundHealth = nextGroundHp;
+            foreach (var key in _terrainDurability.Keys.ToArray())
+            {
+                var ratio = prevGroundHp > 0f ? Math.Clamp(_terrainDurability[key] / prevGroundHp, 0f, 1f) : 1f;
+                _terrainDurability[key] = MathF.Max(1f, MathF.Round(_groundHealth * ratio, 1));
+            }
+        }
+    }
 
     public void LoadTiles(IEnumerable<WorldTile> tiles)
     {
@@ -36,7 +72,7 @@ public sealed class WorldMap
 
         foreach (var tile in tiles)
         {
-            SetTile(tile.ZoneId, tile.TileX, tile.TileY, tile.Z, tile.TileType, tile.Id, tile.UpdatedAt);
+            SetTile(tile.ZoneId, tile.TileX, tile.TileY, tile.Z, tile.TileType, tile.Id, tile.UpdatedAt, tile.Health, tile.MaxHealth);
         }
     }
 
@@ -47,7 +83,9 @@ public sealed class WorldMap
         float z,
         string tileType,
         Guid? id = null,
-        DateTime? updatedAt = null)
+        DateTime? updatedAt = null,
+        float? health = null,
+        float? maxHealth = null)
     {
         var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
         var snappedZ = WorldTileTypes.SnapZ(z);
@@ -61,9 +99,16 @@ public sealed class WorldMap
             return null;
         }
 
+        var defaultMaxHp = MathF.Max(10f, MathF.Round(WorldTileTypes.GetDefaultMaxHealth(normalizedType) * _wallHealthMultiplier, 1));
+        var resolvedMaxHp = maxHealth is > 0f ? maxHealth.Value : defaultMaxHp;
+        var resolvedHp = health is > 0f ? MathF.Min(resolvedMaxHp, health.Value) : resolvedMaxHp;
+
         if (_tiles.TryGetValue(key, out var existing))
         {
+            var typeChanged = !string.Equals(existing.TileType, normalizedType, StringComparison.Ordinal);
             existing.TileType = normalizedType;
+            existing.MaxHealth = resolvedMaxHp;
+            existing.Health = typeChanged && !health.HasValue ? resolvedMaxHp : resolvedHp;
             existing.UpdatedAt = updatedAt ?? DateTime.UtcNow;
             return existing.Clone();
         }
@@ -76,6 +121,8 @@ public sealed class WorldMap
             TileY = tileY,
             Z = snappedZ,
             TileType = normalizedType,
+            Health = resolvedHp,
+            MaxHealth = resolvedMaxHp,
             UpdatedAt = updatedAt ?? DateTime.UtcNow
         };
 
@@ -154,7 +201,13 @@ public sealed class WorldMap
                 {
                     if (_tiles.TryGetValue(key, out var tile))
                     {
-                        results.Add(new WorldTileSnapshot(tile.TileX, tile.TileY, tile.Z, tile.TileType));
+                        results.Add(new WorldTileSnapshot(
+                            tile.TileX,
+                            tile.TileY,
+                            tile.Z,
+                            tile.TileType,
+                            MathF.Round(tile.Health, 1),
+                            MathF.Round(tile.MaxHealth, 1)));
                     }
                 }
             }
@@ -498,6 +551,171 @@ public sealed class WorldMap
     }
 
     /// <summary>
+    /// Traces a horizontal skill ray at <paramref name="casterZ"/> and returns the clipped range,
+    /// first hit solid wall tile (if any), and whether the ray struck rising terrain.
+    /// </summary>
+    public (float Range, WorldTile? HitTile, bool HitTerrain, float ImpactX, float ImpactY) TraceRayImpact(
+        string zoneId,
+        float originX,
+        float originY,
+        float casterZ,
+        float dirX,
+        float dirY,
+        float maxRange)
+    {
+        const float step = 0.20f;
+        for (var dist = step; dist <= maxRange; dist += step)
+        {
+            var px = originX + dirX * dist;
+            var py = originY + dirY * dist;
+            var tx = (int)MathF.Floor(px);
+            var ty = (int)MathF.Floor(py);
+
+            if (_columns.TryGetValue(new ColumnKey(zoneId, tx, ty), out var tiles))
+            {
+                foreach (var tile in tiles)
+                {
+                    if (!WorldTileTypes.BlocksProjectiles(tile.TileType))
+                    {
+                        continue;
+                    }
+
+                    var rayZ = casterZ + 0.35f;
+                    if (rayZ >= tile.Z && rayZ <= tile.Z + WorldTileTypes.WallHeight)
+                    {
+                        return (MathF.Max(0.4f, dist), tile.Clone(), false, px, py);
+                    }
+                }
+            }
+
+            if (GetTerrainHeight(zoneId, px, py) > casterZ + 0.55f)
+            {
+                return (MathF.Max(0.4f, dist), null, true, px, py);
+            }
+        }
+
+        return (maxRange, null, false, originX + dirX * maxRange, originY + dirY * maxRange);
+    }
+
+    /// <summary>
+    /// Returns all placed tiles within <paramref name="radius"/> horizontally and <paramref name="zTolerance"/> vertically.
+    /// </summary>
+    public IReadOnlyList<WorldTile> GetTilesInRadius(
+        string zoneId,
+        float centerX,
+        float centerY,
+        float centerZ,
+        float radius,
+        float zTolerance = 0.85f)
+    {
+        var results = new List<WorldTile>();
+        var minTx = (int)MathF.Floor(centerX - radius);
+        var maxTx = (int)MathF.Floor(centerX + radius);
+        var minTy = (int)MathF.Floor(centerY - radius);
+        var maxTy = (int)MathF.Floor(centerY + radius);
+        var radiusSq = radius * radius;
+
+        for (var tx = minTx; tx <= maxTx; tx++)
+        {
+            for (var ty = minTy; ty <= maxTy; ty++)
+            {
+                var dx = (tx + 0.5f) - centerX;
+                var dy = (ty + 0.5f) - centerY;
+                if (dx * dx + dy * dy > radiusSq)
+                {
+                    continue;
+                }
+
+                if (_columns.TryGetValue(new ColumnKey(zoneId, tx, ty), out var tiles))
+                {
+                    foreach (var tile in tiles)
+                    {
+                        if (MathF.Abs(tile.Z - centerZ) <= zTolerance)
+                        {
+                            results.Add(tile.Clone());
+                        }
+                    }
+                }
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Applies structural damage to a placed tile. Removes the tile if its Health reaches 0.
+    /// </summary>
+    public bool DamageTile(
+        string zoneId,
+        int tileX,
+        int tileY,
+        float z,
+        float damage,
+        out WorldTile? affectedTile,
+        out bool destroyed)
+    {
+        var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        var key = new TileKey(normalizedZone, tileX, tileY, WorldTileTypes.ToZKey(z));
+
+        if (!_tiles.TryGetValue(key, out var tile) || damage <= 0f)
+        {
+            affectedTile = null;
+            destroyed = false;
+            return false;
+        }
+
+        tile.Health = MathF.Max(0f, MathF.Round(tile.Health - damage, 1));
+        tile.UpdatedAt = DateTime.UtcNow;
+
+        if (tile.Health <= 0.01f)
+        {
+            affectedTile = tile.Clone();
+            RemoveTileInternal(key);
+            destroyed = true;
+            return true;
+        }
+
+        affectedTile = tile.Clone();
+        destroyed = false;
+        return true;
+    }
+
+    /// <summary>
+    /// Applies damage to a terrain ground vertex (e.g., Earth/Force shockwaves).
+    /// When the vertex's durability reaches 0, it craters downward by -0.25 Z (persisted to TerrainVertices)
+    /// and resets durability for the next layer of earth.
+    /// </summary>
+    public (float RemainingDurability, TerrainVertex? CrateredVertex, bool Cratered) DamageTerrainVertex(
+        string zoneId,
+        int vertexX,
+        int vertexY,
+        float damage)
+    {
+        var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        var key = new VertexKey(normalizedZone, vertexX, vertexY);
+        var currentHp = _terrainDurability.TryGetValue(key, out var hp) ? hp : _groundHealth;
+        var nextHp = currentHp - MathF.Max(0f, damage);
+
+        if (nextHp <= 0.01f)
+        {
+            var currentZ = GetTerrainVertexZ(normalizedZone, vertexX, vertexY);
+            var targetZ = MathF.Max(TerrainHeightmap.MinSculptedZ, currentZ - 0.25f);
+            if (targetZ < currentZ - 0.01f)
+            {
+                var cratered = SetTerrainVertex(normalizedZone, vertexX, vertexY, targetZ);
+                _terrainDurability[key] = _groundHealth;
+                return (_groundHealth, cratered, true);
+            }
+
+            _terrainDurability[key] = _groundHealth;
+            return (_groundHealth, null, false);
+        }
+
+        _terrainDurability[key] = MathF.Round(nextHp, 1);
+        return (_terrainDurability[key], null, false);
+    }
+
+    /// <summary>
     /// Finds the best reachable walkable surface height at (worldX, worldY) within <see cref="MaxStepHeight"/>
     /// of <paramref name="currentZ"/>. Prefers stair ramps cleanly over flat ground at stairwell openings.
     /// </summary>
@@ -634,7 +852,9 @@ public sealed class WorldMap
         var list = new List<WorldTile>();
         var now = DateTime.UtcNow;
 
-        void Add(int x, int y, float z, string type) =>
+        void Add(int x, int y, float z, string type)
+        {
+            var maxHp = WorldTileTypes.GetDefaultMaxHealth(type);
             list.Add(new WorldTile
             {
                 Id = Guid.NewGuid(),
@@ -643,8 +863,11 @@ public sealed class WorldMap
                 TileY = y,
                 Z = WorldTileTypes.SnapZ(z),
                 TileType = type,
+                Health = maxHp,
+                MaxHealth = maxHp,
                 UpdatedAt = now
             });
+        }
 
         // 1. GROUND LEVEL (Z = 0.0): Sacred Pavilion Hall (X: 3..11, Y: -9..-2)
         for (var x = 3; x <= 11; x++)

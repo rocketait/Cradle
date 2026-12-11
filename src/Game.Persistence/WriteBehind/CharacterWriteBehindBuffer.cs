@@ -123,6 +123,8 @@ public sealed class CharacterWriteBehindBuffer
                 X: cachedCopy.X,
                 Y: cachedCopy.Y,
                 Z: cachedCopy.Z,
+                Health: cachedCopy.Health,
+                MaxHealth: cachedCopy.MaxHealth,
                 CoreAspect: cachedCopy.CoreAspect,
                 AttunementAspect: cachedCopy.AttunementAspect,
                 AttunementProgress: cachedCopy.AttunementProgress,
@@ -263,6 +265,8 @@ public sealed class CharacterWriteBehindBuffer
                 entity.X = snapshot.X;
                 entity.Y = snapshot.Y;
                 entity.Z = snapshot.Z;
+                entity.Health = snapshot.Health;
+                entity.MaxHealth = snapshot.MaxHealth;
                 entity.CoreAspect = snapshot.CoreAspect;
                 entity.AttunementAspect = snapshot.AttunementAspect;
                 entity.AttunementProgress = snapshot.AttunementProgress;

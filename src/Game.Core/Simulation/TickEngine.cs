@@ -22,16 +22,18 @@ public sealed class TickEngine
     private const float UnderchargeFatiguePerSecond = 0.035f; // Slows deficit growth until core swings above threshold
     private const float UnderchargeCastFatigueBurst = 0.10f;
     private const float MaxCoreCapacityCap = 500f;
-    private const float BaseCycleAuraDrawPerSecond = 1.6f;    // Aura units consumed from the local cell per second
-    private const float OpposedAuraDrawPerSecond = 0.35f;     // Minimal rejected draw when cycling opposite aura
+    private const float BasePassiveMadraRegenScale = 0.5f;     // Re-baselined meditative passive core trickle
+    private const float BaseCyclingIntakeScale = 2.0f;         // Re-baselined cycling intake multiplier
+    private const float BaseCycleAuraDrawPerSecond = 1.6f;     // Aura units consumed from the local cell per second (scaled by BaseCyclingIntakeScale)
+    private const float OpposedAuraDrawPerSecond = 0.35f;      // Minimal rejected draw when cycling opposite aura
     private const float DepletedGroundCycleMadraPerSec = 0.15f;// Bare trace trickle when cycling empty ground
     private const float CoreRegenCapacityRatio = 0.0008f;
     private const float FocusMadraCostPerSecond = 2.0f;
-    private const float FocusDensityGainPerSecond = 1.25f;
+    private const float FocusDensityGainPerSecond = 0.125f;    // Re-baselined meditative core compression rate
     private const float PureShiftPerSecond = 1.8f;
     private const float AspectShiftPerSecond = 0.65f;
     private const float AttunementDecayPerSecond = 1.5f;
-    private const float BurnLockoutSeconds = 4.0f;
+    private const float BurnLockoutSeconds = 10.0f;
 
     // Placeholder default Striker technique constants
     public const float StrikerMadraCost = 18f;
@@ -55,10 +57,15 @@ public sealed class TickEngine
     private readonly List<ActiveStrikerEffect> _activeEffects = new();
     private readonly List<ActiveForgedConstruct> _forgedConstructs = new();
     private readonly List<ActiveRulerZone> _rulerZones = new();
+    private readonly List<ActiveDamageEvent> _damageEvents = new();
+    private readonly List<WorldTile> _dirtyUpsertedTiles = new();
+    private readonly List<(string ZoneId, int TileX, int TileY, float Z)> _dirtyDeletedTiles = new();
+    private readonly List<TerrainVertex> _dirtyTerrainVertices = new();
     private readonly SpatialGrid _spatialGrid = new();
     private readonly VitalAuraField _auraField;
     private readonly StageRuleSetRegistry _stageRules;
     private readonly WorldMap _worldMap;
+    private GameTuningOptions _tuning = GameTuningOptions.Default;
     private int _tickRatePerSecond;
     private long _currentTick;
 
@@ -210,6 +217,25 @@ public sealed class TickEngine
         }
     }
 
+    /// <summary>
+    /// Drains tiles damaged/destroyed and terrain vertices cratered by combat abilities since the last checkpoint
+    /// so <c>GameLoop</c> can persist world destruction cleanly to SQL.
+    /// </summary>
+    public (IReadOnlyList<WorldTile> UpsertedTiles, IReadOnlyList<(string ZoneId, int TileX, int TileY, float Z)> DeletedTiles, IReadOnlyList<TerrainVertex> SculptedVertices)
+        DrainDirtyWorldGeometry()
+    {
+        lock (_simLock)
+        {
+            var upserted = _dirtyUpsertedTiles.Count > 0 ? _dirtyUpsertedTiles.ToArray() : Array.Empty<WorldTile>();
+            var deleted = _dirtyDeletedTiles.Count > 0 ? _dirtyDeletedTiles.ToArray() : Array.Empty<(string, int, int, float)>();
+            var vertices = _dirtyTerrainVertices.Count > 0 ? _dirtyTerrainVertices.ToArray() : Array.Empty<TerrainVertex>();
+            _dirtyUpsertedTiles.Clear();
+            _dirtyDeletedTiles.Clear();
+            _dirtyTerrainVertices.Clear();
+            return (upserted, deleted, vertices);
+        }
+    }
+
     private float GetAuraRelativeZ(PlayerCharacter ch) =>
         ch.Z - _worldMap.GetTerrainHeight(ch.ZoneId, ch.X, ch.Y);
 
@@ -249,6 +275,48 @@ public sealed class TickEngine
         }
     }
 
+    public GameTuningOptions GetTuning()
+    {
+        lock (_simLock)
+        {
+            return _tuning;
+        }
+    }
+
+    /// <summary>
+    /// Applies updated SQL-backed <see cref="GameTuningOptions"/> live to the running simulation,
+    /// immediately rescaling online players' MaxHealth and placed tile/terrain durability caps.
+    /// </summary>
+    public GameTuningOptions UpdateTuning(GameTuningOptions tuning)
+    {
+        ArgumentNullException.ThrowIfNull(tuning);
+        var sanitized = tuning.Sanitize();
+
+        lock (_simLock)
+        {
+            var prevPlayerHpMult = _tuning.PlayerHealthMultiplier;
+            _tuning = sanitized;
+            _worldMap.ApplyHealthTuning(sanitized.WallHealthMultiplier, sanitized.GroundHealth);
+
+            if (MathF.Abs(prevPlayerHpMult - sanitized.PlayerHealthMultiplier) > 0.0001f)
+            {
+                foreach (var player in _players.Values)
+                {
+                    var ch = player.Character;
+                    var hpRatio = ch.MaxHealth > 0f ? Math.Clamp(ch.Health / ch.MaxHealth, 0f, 1f) : 1f;
+                    var nextMax = CombatRules.GetStageMaxHealth(ch.Stage, sanitized.PlayerHealthMultiplier);
+                    ch.MaxHealth = nextMax;
+                    ch.Health = player.RespawnSecondsRemaining > 0f
+                        ? 0f
+                        : MathF.Max(1f, MathF.Round(nextMax * hpRatio, 1));
+                    player.IsDirtyForPersistence = true;
+                }
+            }
+
+            return _tuning;
+        }
+    }
+
     public long StepOnce()
     {
         var tick = Interlocked.Increment(ref _currentTick);
@@ -264,7 +332,7 @@ public sealed class TickEngine
             }
 
             StepActiveEffects(dt);
-            _auraField.StepRegeneration(dt);
+            _auraField.StepRegeneration(dt * _tuning.AuraRegenMultiplier);
         }
 
         return tick;
@@ -579,7 +647,7 @@ public sealed class TickEngine
                 var (penalty, completed) = player.Weaver.TriggerBreathPulse(auraOk);
                 if (penalty > 0f)
                 {
-                    var strainMult = player.Character.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player);
+                    var strainMult = player.Character.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * _tuning.StrainMultiplier;
                     player.Character.ChannelHeat = MathF.Min(100f, player.Character.ChannelHeat + penalty * strainMult);
                     player.IsDirtyForPersistence = true;
                 }
@@ -595,7 +663,7 @@ public sealed class TickEngine
             var cyclePenalty = player.Circulator.TriggerBreathPulse();
             if (cyclePenalty > 0f)
             {
-                var strainMult = player.Character.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player);
+                var strainMult = player.Character.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * _tuning.StrainMultiplier;
                 player.Character.ChannelHeat = MathF.Min(100f, player.Character.ChannelHeat + cyclePenalty * strainMult);
                 player.IsDirtyForPersistence = true;
             }
@@ -767,7 +835,7 @@ public sealed class TickEngine
 
             // Mastery (0..100) reduces cost up to -20% and boosts potency up to +35%!
             var masteryFrac = Math.Clamp(technique.BindingMastery / 100f, 0f, 1f);
-            var madraCost = MathF.Max(4f, technique.MadraCost * (1f - 0.20f * masteryFrac));
+            var madraCost = MathF.Max(1f, technique.MadraCost * (1f - 0.20f * masteryFrac) * _tuning.SkillMadraCostMultiplier);
             var baseStrain = MathF.Max(3f, technique.StrainCost * (1f - 0.20f * masteryFrac));
             var power = technique.PowerMultiplier * (1f + 0.35f * masteryFrac) * aspectPotency;
 
@@ -799,14 +867,15 @@ public sealed class TickEngine
             var entersDeficit = core.MadraCurrent - madraCost < 0f;
             var strainApplied = (entersDeficit ? MathF.Max(baseStrain * 2.4f, StrikerDeficitStrainCost * 0.85f) : baseStrain)
                 * ch.ChannelStrainMultiplier
-                * GetEnforcerStrainMultiplier(player);
+                * GetEnforcerStrainMultiplier(player)
+                * _tuning.StrainMultiplier;
 
             core.MadraCurrent = MathF.Max(negativeFloor, core.MadraCurrent - madraCost);
             ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainApplied);
             ch.LastSeenAt = DateTime.UtcNow;
 
             var armEnforcerActive = player.ActiveEnforcer is { Target: EnforcerTargets.Arms, RemainingSeconds: > 0f };
-            var cooldown = armEnforcerActive ? StrikerCooldownSeconds * 0.65f : StrikerCooldownSeconds;
+            var cooldown = (armEnforcerActive ? StrikerCooldownSeconds * 0.65f : StrikerCooldownSeconds) * _tuning.SkillCooldownMultiplier;
             player.StrikerCooldownRemaining = cooldown;
             player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
             player.IsDirtyForPersistence = true;
@@ -816,15 +885,15 @@ public sealed class TickEngine
 
             UpdateSwingFatigueResets(core);
 
-            if (entersDeficit && core.MadraMax < MaxCoreCapacityCap)
+            if (entersDeficit && core.MadraMax < _tuning.MaxCoreCapacityCap)
             {
                 var tech = CyclingTechniques.Get(core.ActiveCyclingTechnique);
                 var eff = GetFatigueEfficiency(core.UnderchargeFatigue);
                 if (eff > 0.001f)
                 {
                     core.MadraMax = MathF.Min(
-                        MaxCoreCapacityCap,
-                        core.MadraMax + UnderchargeCastGrowthBurst * eff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier);
+                        _tuning.MaxCoreCapacityCap,
+                        core.MadraMax + UnderchargeCastGrowthBurst * eff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * _tuning.MadraCapExpansionMultiplier);
                     core.UnderchargeFatigue = MathF.Min(1f, core.UnderchargeFatigue + UnderchargeCastFatigueBurst * tech.FatigueBuildMultiplier);
                 }
             }
@@ -837,7 +906,8 @@ public sealed class TickEngine
                 var trait = AuraAspects.GetTrait(castAspect);
                 var armBoost = armEnforcerActive ? 1f + player.ActiveEnforcer!.StrikePowerBonus : 1f;
                 var rawRange = MathF.Round(trait.StrikerRange * power * armBoost, 2);
-                var range = MathF.Round(_worldMap.ClipRayToWalls(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, rawRange), 2);
+                var (range, hitTile, hitTerrain, impactX, impactY) =
+                    _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, rawRange);
 
                 _activeEffects.Add(new ActiveStrikerEffect(
                     EffectId: Guid.NewGuid(),
@@ -851,8 +921,24 @@ public sealed class TickEngine
                     OriginZ: ch.Z,
                     DirX: dirX,
                     DirY: dirY,
-                    Range: range,
+                    Range: MathF.Round(range, 2),
                     DurationSeconds: StrikerEffectDurationSeconds));
+
+                ApplyRaySkillDamageLocked(
+                    player,
+                    core,
+                    castAspect,
+                    baseDamage: 13.72f,
+                    powerMultiplier: power * armBoost,
+                    aspectPotency: aspectPotency,
+                    dirX: dirX,
+                    dirY: dirY,
+                    clippedRange: range,
+                    hitTile: hitTile,
+                    hitTerrain: hitTerrain,
+                    impactX: impactX,
+                    impactY: impactY,
+                    now: DateTime.UtcNow);
 
                 _auraField.ReleaseAura(ch.ZoneId, ch.X + dirX * 3.0f, ch.Y + dirY * 3.0f, castAspect, madraCost * 0.45f, castAuraDensity, GetAuraRelativeZ(ch));
                 message = $"Cast Striker: {technique.Name} ({castAspect}, Mastery {technique.BindingMastery:F0}%).";
@@ -887,7 +973,7 @@ public sealed class TickEngine
                 var spawnX = ch.X + dirX * 2.2f;
                 var spawnY = ch.Y + dirY * 2.2f;
 
-                _forgedConstructs.Add(new ActiveForgedConstruct(
+                var construct = new ActiveForgedConstruct(
                     ConstructId: Guid.NewGuid(),
                     OwnerCharacterId: ch.Id,
                     ZoneId: ch.ZoneId,
@@ -901,7 +987,30 @@ public sealed class TickEngine
                     DirX: dirX,
                     DirY: dirY,
                     Radius: radius,
-                    DurationSeconds: duration));
+                    DurationSeconds: duration,
+                    CasterCoreDensity: core.CoreDensity,
+                    PowerMultiplier: power,
+                    AspectPotency: aspectPotency);
+                _forgedConstructs.Add(construct);
+
+                if (!string.Equals(technique.ForgerShape, ForgerShapes.Shield, StringComparison.OrdinalIgnoreCase))
+                {
+                    ApplyAreaSkillDamageLocked(
+                        ch.Id,
+                        ch.ZoneId,
+                        spawnX,
+                        spawnY,
+                        ch.Z,
+                        radius + 0.35f,
+                        castAspect,
+                        baseDamage: 8.82f,
+                        casterCoreDensity: core.CoreDensity,
+                        powerMultiplier: power,
+                        aspectPotency: aspectPotency,
+                        damageTerrain: string.Equals(castAspect, AuraAspects.Earth, StringComparison.OrdinalIgnoreCase) ||
+                                       string.Equals(castAspect, AuraAspects.Force, StringComparison.OrdinalIgnoreCase),
+                        now: DateTime.UtcNow);
+                }
 
                 _auraField.ReleaseAura(ch.ZoneId, spawnX, spawnY, castAspect, madraCost * 0.30f, castAuraDensity, GetAuraRelativeZ(ch));
                 message = $"Forged {technique.Name} ({castAspect} {technique.ForgerShape}).";
@@ -924,14 +1033,32 @@ public sealed class TickEngine
                     CenterY: ch.Y,
                     CenterZ: ch.Z,
                     Radius: zoneRadius,
-                    DurationSeconds: 3.2f));
+                    DurationSeconds: 3.2f,
+                    CasterCoreDensity: core.CoreDensity,
+                    PowerMultiplier: power,
+                    AspectPotency: aspectPotency));
+
+                ApplyAreaSkillDamageLocked(
+                    ch.Id,
+                    ch.ZoneId,
+                    ch.X,
+                    ch.Y,
+                    ch.Z,
+                    zoneRadius,
+                    rulerAspect,
+                    baseDamage: 11.76f,
+                    casterCoreDensity: core.CoreDensity,
+                    powerMultiplier: power,
+                    aspectPotency: aspectPotency,
+                    damageTerrain: true,
+                    now: DateTime.UtcNow);
 
                 message = $"Commanded Ruler Domain: {technique.Name} ({rulerAspect} Vital Aura, r={zoneRadius:F1}).";
             }
 
             if (ch.ChannelHeat >= 100f)
             {
-                player.BurnSecondsRemaining = BurnLockoutSeconds;
+                player.BurnSecondsRemaining = _tuning.BurnLockoutSeconds;
                 player.ActiveAction = CoreAction.None;
             }
 
@@ -986,7 +1113,7 @@ public sealed class TickEngine
             if (player.CoreSwitchStressWindow > 0f)
             {
                 var intensity = Math.Clamp(player.CoreSwitchStressWindow / CoreSwitchWindowSeconds, 0.30f, 1.0f);
-                strainApplied = ch.CoreSwitchStrainCost * intensity * ch.ChannelStrainMultiplier;
+                strainApplied = ch.CoreSwitchStrainCost * intensity * ch.ChannelStrainMultiplier * _tuning.StrainMultiplier;
                 ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainApplied);
             }
 
@@ -1009,7 +1136,7 @@ public sealed class TickEngine
 
             if (ch.ChannelHeat >= 100f)
             {
-                player.BurnSecondsRemaining = BurnLockoutSeconds;
+                player.BurnSecondsRemaining = _tuning.BurnLockoutSeconds;
                 player.ActiveAction = CoreAction.None;
             }
 
@@ -1223,7 +1350,7 @@ public sealed class TickEngine
             };
 
             ch.Cores.Add(twinCore);
-            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + CoreSplitStrainCost * ch.ChannelStrainMultiplier);
+            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + CoreSplitStrainCost * ch.ChannelStrainMultiplier * _tuning.StrainMultiplier);
             ch.LastSeenAt = DateTime.UtcNow;
             ch.SyncMirrorsFromActiveCore();
 
@@ -1233,7 +1360,7 @@ public sealed class TickEngine
 
             if (ch.ChannelHeat >= 100f)
             {
-                player.BurnSecondsRemaining = BurnLockoutSeconds;
+                player.BurnSecondsRemaining = _tuning.BurnLockoutSeconds;
             }
 
             var retainedPct = MathF.Round(retention * 100f);
@@ -1281,7 +1408,8 @@ public sealed class TickEngine
             var core = ch.EnsureActiveCore();
             var coreMix = CoreAspectMix.Parse(core.AspectCompositionJson);
             var negativeFloor = -core.MadraMax * core.UnderchargeLimitRatio;
-            if (core.MadraCurrent - StrikerMadraCost < negativeFloor)
+            var strikerCost = StrikerMadraCost * _tuning.SkillMadraCostMultiplier;
+            if (core.MadraCurrent - strikerCost < negativeFloor)
             {
                 spawnedEffect = null;
                 message = "Active core is too depleted even for a deficit cast.";
@@ -1295,13 +1423,13 @@ public sealed class TickEngine
             var dirX = dirLen > 0.0001f ? player.FacingX / dirLen : 0f;
             var dirY = dirLen > 0.0001f ? player.FacingY / dirLen : 1f;
 
-            var entersOrDeepensDeficit = core.MadraCurrent - StrikerMadraCost < 0f;
+            var entersOrDeepensDeficit = core.MadraCurrent - strikerCost < 0f;
             var baseStrain = entersOrDeepensDeficit ? StrikerDeficitStrainCost : StrikerBaseStrainCost;
 
-            core.MadraCurrent = MathF.Max(negativeFloor, core.MadraCurrent - StrikerMadraCost);
-            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + baseStrain * ch.ChannelStrainMultiplier);
+            core.MadraCurrent = MathF.Max(negativeFloor, core.MadraCurrent - strikerCost);
+            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + baseStrain * ch.ChannelStrainMultiplier * _tuning.StrainMultiplier);
             ch.LastSeenAt = DateTime.UtcNow;
-            player.StrikerCooldownRemaining = StrikerCooldownSeconds;
+            player.StrikerCooldownRemaining = StrikerCooldownSeconds * _tuning.SkillCooldownMultiplier;
             player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
             player.IsDirtyForPersistence = true;
 
@@ -1309,15 +1437,15 @@ public sealed class TickEngine
             UpdateSwingFatigueResets(core);
 
             // Plunging into negative Madra stretches MadraMax (diminished by UnderchargeFatigue).
-            if (entersOrDeepensDeficit && core.MadraMax < MaxCoreCapacityCap)
+            if (entersOrDeepensDeficit && core.MadraMax < _tuning.MaxCoreCapacityCap)
             {
                 var tech = CyclingTechniques.Get(core.ActiveCyclingTechnique);
                 var eff = GetFatigueEfficiency(core.UnderchargeFatigue);
                 if (eff > 0.001f)
                 {
                     core.MadraMax = MathF.Min(
-                        MaxCoreCapacityCap,
-                        core.MadraMax + UnderchargeCastGrowthBurst * eff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier);
+                        _tuning.MaxCoreCapacityCap,
+                        core.MadraMax + UnderchargeCastGrowthBurst * eff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * _tuning.MadraCapExpansionMultiplier);
                     core.UnderchargeFatigue = MathF.Min(1f, core.UnderchargeFatigue + UnderchargeCastFatigueBurst * tech.FatigueBuildMultiplier);
                 }
             }
@@ -1330,7 +1458,7 @@ public sealed class TickEngine
 
             if (ch.ChannelHeat >= 100f)
             {
-                player.BurnSecondsRemaining = BurnLockoutSeconds;
+                player.BurnSecondsRemaining = _tuning.BurnLockoutSeconds;
                 player.ActiveAction = CoreAction.None;
             }
 
@@ -1361,8 +1489,9 @@ public sealed class TickEngine
             ch.SyncMirrorsFromActiveCore();
 
             var rawStrikerRange = MathF.Round(trait.StrikerRange * aspectPotency, 2);
-            var clippedStrikerRange = MathF.Round(
-                _worldMap.ClipRayToWalls(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, rawStrikerRange), 2);
+            var (clippedRange, hitTile, hitTerrain, impactX, impactY) =
+                _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, rawStrikerRange);
+            var clippedStrikerRange = MathF.Round(clippedRange, 2);
 
             var effect = new ActiveStrikerEffect(
                 EffectId: Guid.NewGuid(),
@@ -1380,6 +1509,21 @@ public sealed class TickEngine
                 DurationSeconds: StrikerEffectDurationSeconds);
 
             _activeEffects.Add(effect);
+            ApplyRaySkillDamageLocked(
+                player,
+                core,
+                trait.Name,
+                baseDamage: 11.76f,
+                powerMultiplier: 1.0f,
+                aspectPotency: aspectPotency,
+                dirX: dirX,
+                dirY: dirY,
+                clippedRange: clippedRange,
+                hitTile: hitTile,
+                hitTerrain: hitTerrain,
+                impactX: impactX,
+                impactY: impactY,
+                now: DateTime.UtcNow);
             spawnedEffect = effect.ToSnapshot();
             var potencyPct = MathF.Round(aspectPotency * 100f);
             message = potencyPct < 99f
@@ -1419,9 +1563,11 @@ public sealed class TickEngine
             }
 
             ch.Stage = "Copper";
+            ch.MaxHealth = MathF.Max(ch.MaxHealth, CombatRules.GetStageMaxHealth(ch.Stage, _tuning.PlayerHealthMultiplier));
+            ch.Health = ch.MaxHealth;
             // Keep CoreDensity continuous across stages (Copper starts at the 100 breakpoint).
             activeCore.CoreDensity = MathF.Max(CoreDensityScale.CopperBreakpoint, activeCore.CoreDensity);
-            activeCore.MadraMax = MathF.Min(MaxCoreCapacityCap, activeCore.MadraMax + 30f);
+            activeCore.MadraMax = MathF.Min(_tuning.MaxCoreCapacityCap, activeCore.MadraMax + 30f);
             activeCore.MadraCurrent = activeCore.MadraMax;
             activeCore.OverchargeFatigue = 0f;
             activeCore.UnderchargeFatigue = 0f;
@@ -1459,6 +1605,8 @@ public sealed class TickEngine
                 if (!string.IsNullOrWhiteSpace(stage))
                 {
                     ch.Stage = stage.Trim();
+                    ch.MaxHealth = CombatRules.GetStageMaxHealth(ch.Stage, _tuning.PlayerHealthMultiplier);
+                    ch.Health = ch.MaxHealth;
                     if (!coreDensity.HasValue)
                     {
                         core.CoreDensity = CoreDensityScale.AlignToStage(ch.Stage, core.CoreDensity);
@@ -1710,7 +1858,7 @@ public sealed class TickEngine
         {
             speedMultiplier *= 1f + enforcer.MoveSpeedBonus;
         }
-        var speed = ruleSet.BaseMoveSpeed * speedMultiplier;
+        var speed = ruleSet.BaseMoveSpeed * speedMultiplier * _tuning.MoveSpeedMultiplier;
 
         var targetX = player.Character.X + player.Input.MoveX * speed * dt;
         var targetY = player.Character.Y + player.Input.MoveY * speed * dt;
@@ -1797,7 +1945,7 @@ public sealed class TickEngine
             {
                 ch.ChannelHeat = MathF.Min(
                     100f,
-                    ch.ChannelHeat + weaveStrain * ch.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player));
+                    ch.ChannelHeat + weaveStrain * ch.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * _tuning.StrainMultiplier);
                 player.IsDirtyForPersistence = true;
             }
 
@@ -1921,7 +2069,7 @@ public sealed class TickEngine
             player.BurnSecondsRemaining = MathF.Max(0f, player.BurnSecondsRemaining - dt);
             player.ActiveAction = CoreAction.None;
             player.Circulator.ResetControls();
-            ch.ChannelHeat = MathF.Max(0f, ch.ChannelHeat - ch.ChannelRecoveryRate * 1.15f * dt);
+            ch.ChannelHeat = MathF.Max(0f, ch.ChannelHeat - ch.ChannelRecoveryRate * 1.15f * _tuning.ChannelRecoveryMultiplier * dt);
             ch.SyncMirrorsFromActiveCore();
             player.IsDirtyForPersistence = true;
             return;
@@ -1929,7 +2077,7 @@ public sealed class TickEngine
 
         if (turbulenceStrain > 0f)
         {
-            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + turbulenceStrain * ch.ChannelStrainMultiplier);
+            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + turbulenceStrain * ch.ChannelStrainMultiplier * _tuning.StrainMultiplier);
             player.IsDirtyForPersistence = true;
         }
 
@@ -1940,7 +2088,7 @@ public sealed class TickEngine
             var isFocusingThisCore = c.Id == core.Id && effectiveAction == CoreAction.Focus;
             if (!isFocusingThisCore && c.MadraCurrent < c.MadraMax)
             {
-                var passiveRegen = (c.MadraRegenRate + c.MadraMax * CoreRegenCapacityRatio) * dt;
+                var passiveRegen = (c.MadraRegenRate + c.MadraMax * CoreRegenCapacityRatio) * BasePassiveMadraRegenScale * _tuning.PassiveMadraRegenMultiplier * dt;
                 c.MadraCurrent = MathF.Min(c.MadraMax, c.MadraCurrent + passiveRegen);
                 UpdateSwingFatigueResets(c);
                 player.IsDirtyForPersistence = true;
@@ -1950,14 +2098,14 @@ public sealed class TickEngine
         // Negative Madra on the active core stretches MadraMax slightly (subject to UnderchargeFatigue)
         // while inflicting heavier Channel Strain than anything else if pushed.
         var isNegative = core.MadraCurrent < 0f;
-        if (isNegative && core.MadraMax < MaxCoreCapacityCap)
+        if (isNegative && core.MadraMax < _tuning.MaxCoreCapacityCap)
         {
             var underEff = GetFatigueEfficiency(core.UnderchargeFatigue);
             if (underEff > 0.001f)
             {
                 core.MadraMax = MathF.Min(
-                    MaxCoreCapacityCap,
-                    core.MadraMax + UnderchargeBaseGrowthPerSecond * underEff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * dt);
+                    _tuning.MaxCoreCapacityCap,
+                    core.MadraMax + UnderchargeBaseGrowthPerSecond * underEff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * _tuning.MadraCapExpansionMultiplier * dt);
                 core.UnderchargeFatigue = MathF.Min(1f, core.UnderchargeFatigue + UnderchargeFatiguePerSecond * tech.FatigueBuildMultiplier * dt);
                 player.IsDirtyForPersistence = true;
             }
@@ -1988,7 +2136,7 @@ public sealed class TickEngine
             {
                 var requestedAura = (isOpposite
                     ? OpposedAuraDrawPerSecond * dt
-                    : BaseCycleAuraDrawPerSecond * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier * effectiveDt);
+                    : BaseCycleAuraDrawPerSecond * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier * BaseCyclingIntakeScale * _tuning.CyclingIntakeMultiplier * effectiveDt);
 
                 var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, requestedAura, GetAuraRelativeZ(ch));
                 consumedAura = drawn.ConsumedAmount;
@@ -2029,12 +2177,12 @@ public sealed class TickEngine
                     if (tech.IsPurifier)
                     {
                         var purifyResistance = CoreDensityScale.GetAffinityShiftResistance(core.CoreDensity);
-                        CoreAspectMix.PurifyToward(coreMix, purifyTarget, (PurifyProgressPerSecond / purifyResistance) * effectiveDt);
+                        CoreAspectMix.PurifyToward(coreMix, purifyTarget, (PurifyProgressPerSecond * _tuning.AffinityShiftSpeedMultiplier / purifyResistance) * effectiveDt);
 
                         if (purifierFoundTarget && CoreAspectMix.GetWeight(coreMix, purifyTarget) < 0.98f)
                         {
                             var targetRatioMult = CoreAspectMix.GetTargetRatioSpeedMultiplier(coreMix, targetMix, purifyTarget);
-                            var shiftBase = hasPure ? PureShiftPerSecond : AspectShiftPerSecond;
+                            var shiftBase = (hasPure ? PureShiftPerSecond : AspectShiftPerSecond) * _tuning.AffinityShiftSpeedMultiplier;
                             var drawFrac = requestedAura > 0f ? Math.Clamp(consumedAura / requestedAura, 0f, 1f) : 0f;
                             var blendDelta = ((shiftBase * tech.AffinityShiftMultiplier * targetRatioMult *
                                 (0.5f + MathF.Min(2.5f, drawn.Density)) * drawFrac) /
@@ -2047,7 +2195,7 @@ public sealed class TickEngine
                         // Standard/Imprint/etc.: blend primary (and optional compatible secondary) ambient aspect into the core mix.
                         // If a TargetAspectRatio is set, moving toward the goal is easier (1.65x) and drifting away/overshooting is harder (0.30x).
                         var densityResistance = CoreDensityScale.GetAffinityShiftResistance(core.CoreDensity);
-                        var shiftBase = hasPure ? PureShiftPerSecond : AspectShiftPerSecond;
+                        var shiftBase = (hasPure ? PureShiftPerSecond : AspectShiftPerSecond) * _tuning.AffinityShiftSpeedMultiplier;
                         var drawFrac = requestedAura > 0f ? Math.Clamp(consumedAura / requestedAura, 0f, 1f) : 0f;
                         var primaryShare = 1f - effectiveSecondaryRatio;
 
@@ -2078,7 +2226,7 @@ public sealed class TickEngine
                         var regenDiminish = MathF.Max(0.15f, 1f - (core.MadraRegenRate / (CyclingTechniques.MaxPassiveRegenRate + 2f)));
                         core.MadraRegenRate = MathF.Min(
                             CyclingTechniques.MaxPassiveRegenRate,
-                            core.MadraRegenRate + tech.PassiveRegenGrowthPerSecond * regenDiminish * effectiveDt);
+                            core.MadraRegenRate + tech.PassiveRegenGrowthPerSecond * regenDiminish * BaseCyclingIntakeScale * _tuning.CyclingIntakeMultiplier * effectiveDt);
                     }
                 }
             }
@@ -2087,13 +2235,13 @@ public sealed class TickEngine
                 // No ambient Vital Aura here: Pure cores circulate & overcharge internally (there is no Pure aura in the world),
                 // while aspected cores receive only minimal trickle unless using Wellspring/RefiningFilter internally.
                 madraGain = coreIsPure
-                    ? (core.MadraRegenRate * 1.4f + 0.45f) * core.CycleEfficiencyMultiplier * tech.AuraToMadraEfficiency * effectiveDt
-                    : DepletedGroundCycleMadraPerSec * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier * effectiveDt;
+                    ? (core.MadraRegenRate * 1.4f + 0.45f) * core.CycleEfficiencyMultiplier * tech.AuraToMadraEfficiency * BaseCyclingIntakeScale * _tuning.CyclingIntakeMultiplier * effectiveDt
+                    : DepletedGroundCycleMadraPerSec * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier * BaseCyclingIntakeScale * _tuning.CyclingIntakeMultiplier * effectiveDt;
 
                 if (tech.IsPurifier)
                 {
                     var purifyResistance = CoreDensityScale.GetAffinityShiftResistance(core.CoreDensity);
-                    CoreAspectMix.PurifyToward(coreMix, purifyTarget, (PurifyProgressPerSecond * 0.75f / purifyResistance) * effectiveDt);
+                    CoreAspectMix.PurifyToward(coreMix, purifyTarget, (PurifyProgressPerSecond * 0.75f * _tuning.AffinityShiftSpeedMultiplier / purifyResistance) * effectiveDt);
                 }
 
                 if (tech.PassiveRegenGrowthPerSecond > 0f && core.MadraRegenRate < CyclingTechniques.MaxPassiveRegenRate)
@@ -2103,7 +2251,7 @@ public sealed class TickEngine
                     var internalBonus = coreIsPure ? 0.65f : 0.45f;
                     core.MadraRegenRate = MathF.Min(
                         CyclingTechniques.MaxPassiveRegenRate,
-                        core.MadraRegenRate + tech.PassiveRegenGrowthPerSecond * internalBonus * regenDiminish * effectiveDt);
+                        core.MadraRegenRate + tech.PassiveRegenGrowthPerSecond * internalBonus * regenDiminish * BaseCyclingIntakeScale * _tuning.CyclingIntakeMultiplier * effectiveDt);
                 }
             }
 
@@ -2119,7 +2267,7 @@ public sealed class TickEngine
             if (isOvercharging && canOverchargeHere)
             {
                 madraGain *= 0.55f;
-                if (core.MadraMax < MaxCoreCapacityCap)
+                if (core.MadraMax < _tuning.MaxCoreCapacityCap)
                 {
                     var overEff = GetFatigueEfficiency(core.OverchargeFatigue);
                     if (overEff > 0.001f)
@@ -2128,13 +2276,13 @@ public sealed class TickEngine
                             ? (isHarmonious ? Math.Clamp(relativeDensity, 0.4f, 2.2f) : 0.65f)
                             : 0.75f; // Internal Pure core overcharge circulation
                         core.MadraMax = MathF.Min(
-                            MaxCoreCapacityCap,
-                            core.MadraMax + OverchargeBaseGrowthPerSecond * auraBonus * overEff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * effectiveDt);
+                            _tuning.MaxCoreCapacityCap,
+                            core.MadraMax + OverchargeBaseGrowthPerSecond * auraBonus * overEff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * _tuning.MadraCapExpansionMultiplier * effectiveDt);
                         core.OverchargeFatigue = MathF.Min(1f, core.OverchargeFatigue + OverchargeFatiguePerSecond * tech.FatigueBuildMultiplier * dt);
                     }
                 }
             }
-            else if (!isOpposite && core.MadraCurrent > 0.05f && tech.CoreGrowthMultiplier >= 0.70f && core.MadraMax < MaxCoreCapacityCap)
+            else if (!isOpposite && core.MadraCurrent > 0.05f && tech.CoreGrowthMultiplier >= 0.70f && core.MadraMax < _tuning.MaxCoreCapacityCap)
             {
                 // Internal dry-ground / sub-capacity grinding: stretches MadraMax slowly using your own stored Madra!
                 var overEff = GetFatigueEfficiency(core.OverchargeFatigue);
@@ -2143,8 +2291,8 @@ public sealed class TickEngine
                     var fullnessFactor = Math.Clamp(core.MadraCurrent / MathF.Max(1f, core.MadraMax), 0.25f, 1.0f);
                     var internalScale = hasUsableAura ? 0.22f : 0.30f; // Slower than aura overcharging so finding Vital Aura remains essential
                     core.MadraMax = MathF.Min(
-                        MaxCoreCapacityCap,
-                        core.MadraMax + OverchargeBaseGrowthPerSecond * internalScale * fullnessFactor * overEff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * effectiveDt);
+                        _tuning.MaxCoreCapacityCap,
+                        core.MadraMax + OverchargeBaseGrowthPerSecond * internalScale * fullnessFactor * overEff * core.CoreGrowthMultiplier * tech.CoreGrowthMultiplier * _tuning.MadraCapExpansionMultiplier * effectiveDt);
                     core.OverchargeFatigue = MathF.Min(1f, core.OverchargeFatigue + OverchargeFatiguePerSecond * 0.35f * tech.FatigueBuildMultiplier * dt);
                 }
             }
@@ -2156,7 +2304,7 @@ public sealed class TickEngine
                 core.MadraCurrent = MathF.Min(cap, core.MadraCurrent + madraGain);
             }
 
-            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainGainRate * ch.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * dt);
+            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainGainRate * ch.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * _tuning.StrainMultiplier * dt);
             ch.LastSeenAt = now;
             player.IsDirtyForPersistence = true;
         }
@@ -2176,8 +2324,8 @@ public sealed class TickEngine
                 core.MadraCurrent = MathF.Max(0f, core.MadraCurrent - madraSpent);
                 core.CoreDensity = MathF.Min(
                     stageCeiling,
-                    core.CoreDensity + FocusDensityGainPerSecond * spendRatio * pressureBonus * core.FocusEfficiencyMultiplier * effectiveDt);
-                ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + focusStrainRate * ch.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * dt);
+                    core.CoreDensity + FocusDensityGainPerSecond * _tuning.FocusSpeedMultiplier * spendRatio * pressureBonus * core.FocusEfficiencyMultiplier * effectiveDt);
+                ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + focusStrainRate * ch.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * _tuning.StrainMultiplier * dt);
                 ch.LastSeenAt = now;
                 player.IsDirtyForPersistence = true;
 
@@ -2194,7 +2342,7 @@ public sealed class TickEngine
                 }
                 if (ch.ChannelHeat > 0f)
                 {
-                    ch.ChannelHeat = MathF.Max(0f, ch.ChannelHeat - ch.ChannelRecoveryRate * dt);
+                    ch.ChannelHeat = MathF.Max(0f, ch.ChannelHeat - ch.ChannelRecoveryRate * _tuning.ChannelRecoveryMultiplier * dt);
                     player.IsDirtyForPersistence = true;
                 }
             }
@@ -2205,7 +2353,7 @@ public sealed class TickEngine
             // overcharge is preserved with zero decay.
             if (ch.ChannelHeat > 0f)
             {
-                var recoveryRate = isNegative ? ch.ChannelRecoveryRate * 0.45f : ch.ChannelRecoveryRate;
+                var recoveryRate = (isNegative ? ch.ChannelRecoveryRate * 0.45f : ch.ChannelRecoveryRate) * _tuning.ChannelRecoveryMultiplier;
                 ch.ChannelHeat = MathF.Max(0f, ch.ChannelHeat - recoveryRate * dt);
                 player.IsDirtyForPersistence = true;
             }
@@ -2216,7 +2364,7 @@ public sealed class TickEngine
 
         if (ch.ChannelHeat >= 100f)
         {
-            player.BurnSecondsRemaining = BurnLockoutSeconds;
+            player.BurnSecondsRemaining = _tuning.BurnLockoutSeconds;
             player.ActiveAction = CoreAction.None;
             player.IsDirtyForPersistence = true;
         }
@@ -2276,10 +2424,21 @@ public sealed class TickEngine
         return remaining * remaining;
     }
 
-    private static void SanitizeCharacterStats(PlayerCharacter ch)
+    private void SanitizeCharacterStats(PlayerCharacter ch)
     {
         if (ch.ChannelStrainMultiplier <= 0f) ch.ChannelStrainMultiplier = 1.0f;
         if (ch.ChannelRecoveryRate <= 0f) ch.ChannelRecoveryRate = 3.5f;
+        var stageMaxHp = CombatRules.GetStageMaxHealth(ch.Stage, _tuning.PlayerHealthMultiplier);
+        if (MathF.Abs(ch.MaxHealth - stageMaxHp) > 0.05f)
+        {
+            var ratio = ch.MaxHealth > 0f && ch.Health > 0f ? Math.Clamp(ch.Health / ch.MaxHealth, 0f, 1f) : 1f;
+            ch.MaxHealth = stageMaxHp;
+            ch.Health = MathF.Max(1f, MathF.Round(stageMaxHp * ratio, 1));
+        }
+        else if (ch.Health <= 0f || ch.Health > ch.MaxHealth)
+        {
+            ch.Health = ch.MaxHealth;
+        }
         if (ch.CoreSplitRetentionRatio < 0.25f || ch.CoreSplitRetentionRatio > 0.50f) ch.CoreSplitRetentionRatio = 0.40f;
         if (ch.CoreSwitchStrainCost < 0f || ch.CoreSwitchStrainCost > 60f) ch.CoreSwitchStrainCost = 14.0f;
 
@@ -2334,6 +2493,46 @@ public sealed class TickEngine
 
     private void StepActiveEffects(float dt)
     {
+        var now = DateTime.UtcNow;
+
+        // Player passive health regeneration (out of combat) & defeated respawn timer
+        foreach (var player in _players.Values)
+        {
+            var ch = player.Character;
+            if (player.RespawnSecondsRemaining > 0f)
+            {
+                player.RespawnSecondsRemaining = MathF.Max(0f, player.RespawnSecondsRemaining - dt);
+                if (player.RespawnSecondsRemaining <= 0f)
+                {
+                    ch.Health = ch.MaxHealth;
+                    var spawnZ = _worldMap.GetTerrainHeight(ch.ZoneId, 0f, 0f);
+                    var nextChunk = ChunkCoord.FromPosition(0f, 0f);
+                    if (nextChunk != player.CurrentChunk)
+                    {
+                        _spatialGrid.Move(ch.ZoneId, player.CurrentChunk, nextChunk, player.Session.ConnectionId);
+                        player.CurrentChunk = nextChunk;
+                    }
+                    ch.X = 0f;
+                    ch.Y = 0f;
+                    ch.Z = spawnZ;
+                    ch.LastSeenAt = now;
+                    player.IsDirtyForPersistence = true;
+                }
+                continue;
+            }
+
+            if (player.SecondsSinceDamaged < 10f)
+            {
+                player.SecondsSinceDamaged += dt;
+            }
+
+            if (ch.Health < ch.MaxHealth && player.SecondsSinceDamaged >= 4.0f)
+            {
+                ch.Health = MathF.Min(ch.MaxHealth, ch.Health + _tuning.PlayerHealthRegenPerSecond * dt);
+                player.IsDirtyForPersistence = true;
+            }
+        }
+
         for (var i = _activeEffects.Count - 1; i >= 0; i--)
         {
             var effect = _activeEffects[i];
@@ -2348,6 +2547,26 @@ public sealed class TickEngine
         {
             var construct = _forgedConstructs[i];
             construct.AgeSeconds += dt;
+            construct.PulseTimer += dt;
+            if (construct.PulseTimer >= 0.70f &&
+                !string.Equals(construct.Shape, ForgerShapes.Shield, StringComparison.OrdinalIgnoreCase))
+            {
+                construct.PulseTimer = 0f;
+                ApplyAreaSkillDamageLocked(
+                    construct.OwnerCharacterId,
+                    construct.ZoneId,
+                    construct.X,
+                    construct.Y,
+                    construct.Z,
+                    construct.Radius + 0.3f,
+                    construct.Aspect,
+                    baseDamage: 5.88f,
+                    casterCoreDensity: construct.CasterCoreDensity,
+                    powerMultiplier: construct.PowerMultiplier,
+                    aspectPotency: construct.AspectPotency,
+                    damageTerrain: false,
+                    now: now);
+            }
             if (construct.AgeSeconds >= construct.DurationSeconds)
             {
                 _forgedConstructs.RemoveAt(i);
@@ -2358,11 +2577,390 @@ public sealed class TickEngine
         {
             var zone = _rulerZones[i];
             zone.AgeSeconds += dt;
+            zone.PulseTimer += dt;
+            if (zone.PulseTimer >= 0.80f)
+            {
+                zone.PulseTimer = 0f;
+                ApplyAreaSkillDamageLocked(
+                    zone.OwnerCharacterId,
+                    zone.ZoneId,
+                    zone.CenterX,
+                    zone.CenterY,
+                    zone.CenterZ,
+                    zone.Radius,
+                    zone.Aspect,
+                    baseDamage: 6.86f,
+                    casterCoreDensity: zone.CasterCoreDensity,
+                    powerMultiplier: zone.PowerMultiplier,
+                    aspectPotency: zone.AspectPotency,
+                    damageTerrain: true,
+                    now: now);
+            }
             if (zone.AgeSeconds >= zone.DurationSeconds)
             {
                 _rulerZones.RemoveAt(i);
             }
         }
+
+        for (var i = _damageEvents.Count - 1; i >= 0; i--)
+        {
+            var ev = _damageEvents[i];
+            ev.AgeSeconds += dt;
+            if (ev.AgeSeconds >= ev.DurationSeconds)
+            {
+                _damageEvents.RemoveAt(i);
+            }
+        }
+    }
+
+    private void ApplyRaySkillDamageLocked(
+        SimulatedPlayer caster,
+        PlayerCore casterCore,
+        string attackAspect,
+        float baseDamage,
+        float powerMultiplier,
+        float aspectPotency,
+        float dirX,
+        float dirY,
+        float clippedRange,
+        WorldTile? hitTile,
+        bool hitTerrain,
+        float impactX,
+        float impactY,
+        DateTime now)
+    {
+        var ch = caster.Character;
+
+        // 1. Check enemy players intersected by the ray (within 0.65 horizontal radius and 0.85 Z band)
+        foreach (var target in _players.Values)
+        {
+            if (target.Character.Id == ch.Id ||
+                target.RespawnSecondsRemaining > 0f ||
+                !string.Equals(target.Character.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(target.Character.Z - ch.Z) > 0.85f)
+            {
+                continue;
+            }
+
+            var toX = target.Character.X - ch.X;
+            var toY = target.Character.Y - ch.Y;
+            var proj = toX * dirX + toY * dirY;
+            if (proj < 0.1f || proj > clippedRange + 0.35f)
+            {
+                continue;
+            }
+
+            var perpX = toX - dirX * proj;
+            var perpY = toY - dirY * proj;
+            if (perpX * perpX + perpY * perpY <= 0.65f * 0.65f)
+            {
+                ApplyDamageToPlayerLocked(
+                    target,
+                    attackAspect,
+                    baseDamage,
+                    casterCore.CoreDensity,
+                    powerMultiplier,
+                    aspectPotency,
+                    now);
+            }
+        }
+
+        // 2. If the ray struck a solid wall, damage/shatter that wall (Fire shreds WoodWall, Earth/Force shatter StoneWall!)
+        if (hitTile is not null)
+        {
+            ApplyDamageToTileLocked(
+                hitTile,
+                attackAspect,
+                baseDamage,
+                casterCore.CoreDensity,
+                powerMultiplier,
+                aspectPotency);
+            return;
+        }
+
+        // 3. If the ray struck a hillside OR ended on open ground (Earth/Force/Water beams gouge the earth!)
+        if (hitTerrain ||
+            string.Equals(attackAspect, AuraAspects.Earth, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(attackAspect, AuraAspects.Force, StringComparison.OrdinalIgnoreCase))
+        {
+            var vx = (int)MathF.Round(impactX);
+            var vy = (int)MathF.Round(impactY);
+            ApplyDamageToTerrainVertexLocked(
+                ch.ZoneId,
+                vx,
+                vy,
+                attackAspect,
+                baseDamage,
+                casterCore.CoreDensity,
+                powerMultiplier,
+                aspectPotency);
+        }
+    }
+
+    private void ApplyAreaSkillDamageLocked(
+        Guid casterCharacterId,
+        string zoneId,
+        float centerX,
+        float centerY,
+        float centerZ,
+        float radius,
+        string attackAspect,
+        float baseDamage,
+        float casterCoreDensity,
+        float powerMultiplier,
+        float aspectPotency,
+        bool damageTerrain,
+        DateTime now)
+    {
+        var radiusSq = radius * radius;
+
+        // 1. Damage enemy players inside the area
+        foreach (var target in _players.Values)
+        {
+            if (target.Character.Id == casterCharacterId ||
+                target.RespawnSecondsRemaining > 0f ||
+                !string.Equals(target.Character.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(target.Character.Z - centerZ) > 0.95f)
+            {
+                continue;
+            }
+
+            var dx = target.Character.X - centerX;
+            var dy = target.Character.Y - centerY;
+            if (dx * dx + dy * dy <= radiusSq)
+            {
+                ApplyDamageToPlayerLocked(
+                    target,
+                    attackAspect,
+                    baseDamage,
+                    casterCoreDensity,
+                    powerMultiplier,
+                    aspectPotency,
+                    now);
+            }
+        }
+
+        // 2. Damage nearby walls/railings/floors inside the area (capped per pulse so huge domains don't spam events)
+        var nearbyTiles = _worldMap.GetTilesInRadius(zoneId, centerX, centerY, centerZ, MathF.Min(radius, 4.5f));
+        var tileHits = 0;
+        foreach (var tile in nearbyTiles)
+        {
+            // Prioritize vertical structures first, or floors when Earth/Fire/Force hits hard
+            if (!WorldTileTypes.BlocksMovement(tile.TileType) &&
+                !string.Equals(attackAspect, AuraAspects.Earth, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(attackAspect, AuraAspects.Fire, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(attackAspect, AuraAspects.Force, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            ApplyDamageToTileLocked(
+                tile,
+                attackAspect,
+                baseDamage * 0.75f,
+                casterCoreDensity,
+                powerMultiplier,
+                aspectPotency);
+            if (++tileHits >= 8)
+            {
+                break;
+            }
+        }
+
+        // 3. Damage ground terrain at the epicenter when terrain-cratering abilities trigger
+        if (damageTerrain)
+        {
+            var vx = (int)MathF.Round(centerX);
+            var vy = (int)MathF.Round(centerY);
+            ApplyDamageToTerrainVertexLocked(
+                zoneId,
+                vx,
+                vy,
+                attackAspect,
+                baseDamage * 0.85f,
+                casterCoreDensity,
+                powerMultiplier,
+                aspectPotency);
+        }
+    }
+
+    private void ApplyDamageToPlayerLocked(
+        SimulatedPlayer target,
+        string attackAspect,
+        float baseDamage,
+        float casterCoreDensity,
+        float powerMultiplier,
+        float aspectPotency,
+        DateTime now)
+    {
+        var ch = target.Character;
+        var defCore = ch.EnsureActiveCore();
+        var defAspect = defCore.GetDominantAspect();
+
+        // FullBody Enforcer + nearby own Forged Shield reduce incoming damage!
+        float mitigation = 0f;
+        if (target.ActiveEnforcer is { Target: EnforcerTargets.FullBody, RemainingSeconds: > 0f } enf)
+        {
+            mitigation += Math.Clamp(enf.StrainReduction, 0.15f, 0.40f);
+        }
+        foreach (var shield in _forgedConstructs)
+        {
+            if (shield.OwnerCharacterId == ch.Id &&
+                string.Equals(shield.Shape, ForgerShapes.Shield, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(shield.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                var d2 = (shield.X - ch.X) * (shield.X - ch.X) + (shield.Y - ch.Y) * (shield.Y - ch.Y);
+                if (d2 <= (shield.Radius + 1.5f) * (shield.Radius + 1.5f))
+                {
+                    mitigation += 0.25f;
+                    break;
+                }
+            }
+        }
+
+        var (damage, effTag) = CombatRules.ComputeDamage(
+            baseDamage,
+            casterCoreDensity,
+            powerMultiplier,
+            aspectPotency,
+            attackAspect,
+            DamageTargetMaterial.Player,
+            defAspect,
+            mitigation,
+            _tuning);
+
+        ch.Health = MathF.Max(0f, MathF.Round(ch.Health - damage, 1));
+        ch.LastSeenAt = now;
+        target.SecondsSinceDamaged = 0f;
+        target.IsDirtyForPersistence = true;
+
+        var tag = effTag;
+        if (ch.Health <= 0.01f)
+        {
+            target.RespawnSecondsRemaining = _tuning.PlayerRespawnDelaySeconds;
+            target.ActiveAction = CoreAction.None;
+            target.Input = MovementInput.Zero;
+            tag = "KO!";
+        }
+
+        EmitDamageEventLocked(ch.ZoneId, ch.X, ch.Y, ch.Z + 0.5f, damage, attackAspect, "Player", tag);
+    }
+
+    private void ApplyDamageToTileLocked(
+        WorldTile tile,
+        string attackAspect,
+        float baseDamage,
+        float casterCoreDensity,
+        float powerMultiplier,
+        float aspectPotency)
+    {
+        var material = CombatRules.GetTileMaterial(tile.TileType);
+        var (damage, effTag) = CombatRules.ComputeDamage(
+            baseDamage,
+            casterCoreDensity,
+            powerMultiplier,
+            aspectPotency,
+            attackAspect,
+            material,
+            tuning: _tuning);
+
+        if (!_worldMap.DamageTile(tile.ZoneId, tile.TileX, tile.TileY, tile.Z, damage, out var affected, out var destroyed))
+        {
+            return;
+        }
+
+        if (destroyed)
+        {
+            _dirtyDeletedTiles.Add((tile.ZoneId, tile.TileX, tile.TileY, tile.Z));
+        }
+        else if (affected is not null)
+        {
+            _dirtyUpsertedTiles.Add(affected);
+        }
+
+        var tag = destroyed ? "BROKEN!" : effTag;
+        EmitDamageEventLocked(
+            tile.ZoneId,
+            tile.TileX + 0.5f,
+            tile.TileY + 0.5f,
+            tile.Z + 0.45f,
+            damage,
+            attackAspect,
+            material.ToString(),
+            tag);
+    }
+
+    private void ApplyDamageToTerrainVertexLocked(
+        string zoneId,
+        int vx,
+        int vy,
+        string attackAspect,
+        float baseDamage,
+        float casterCoreDensity,
+        float powerMultiplier,
+        float aspectPotency)
+    {
+        var (damage, effTag) = CombatRules.ComputeDamage(
+            baseDamage,
+            casterCoreDensity,
+            powerMultiplier,
+            aspectPotency,
+            attackAspect,
+            DamageTargetMaterial.Terrain,
+            tuning: _tuning);
+
+        var (_, crateredVertex, cratered) = _worldMap.DamageTerrainVertex(zoneId, vx, vy, damage);
+        var surfaceZ = _worldMap.GetTerrainVertexZ(zoneId, vx, vy);
+
+        if (cratered && crateredVertex is not null)
+        {
+            _dirtyTerrainVertices.Add(crateredVertex);
+            // Smoothly settle any player standing right on the newly cratered patch!
+            foreach (var p in _players.Values)
+            {
+                if (string.Equals(p.Character.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase) &&
+                    MathF.Abs(p.Character.X - vx) <= 1.5f &&
+                    MathF.Abs(p.Character.Y - vy) <= 1.5f)
+                {
+                    if (!_worldMap.TryFindSupportZ(p.Character.ZoneId, p.Character.X, p.Character.Y, p.Character.Z, out var adj))
+                    {
+                        adj = _worldMap.GetTerrainHeight(p.Character.ZoneId, p.Character.X, p.Character.Y);
+                    }
+                    p.Character.Z = MathF.Round(adj, 3);
+                    p.IsDirtyForPersistence = true;
+                }
+            }
+        }
+
+        EmitDamageEventLocked(zoneId, vx, vy, surfaceZ + 0.25f, damage, attackAspect, "Terrain", cratered ? "CRATER!" : effTag);
+    }
+
+    private void EmitDamageEventLocked(
+        string zoneId,
+        float x,
+        float y,
+        float z,
+        float amount,
+        string aspect,
+        string targetKind,
+        string tag)
+    {
+        if (_damageEvents.Count >= 64)
+        {
+            _damageEvents.RemoveAt(0);
+        }
+        _damageEvents.Add(new ActiveDamageEvent(
+            EventId: Guid.NewGuid(),
+            ZoneId: zoneId,
+            Chunk: ChunkCoord.FromPosition(x, y),
+            X: MathF.Round(x, 2),
+            Y: MathF.Round(y, 2),
+            Z: MathF.Round(z, 2),
+            Amount: MathF.Round(amount, 1),
+            Aspect: aspect,
+            TargetKind: targetKind,
+            Tag: tag,
+            DurationSeconds: 0.95f));
     }
 
     private static float GetEnforcerStrainMultiplier(SimulatedPlayer player) =>
@@ -2567,7 +3165,9 @@ public sealed class TickEngine
                 ActiveAction: visibleAction,
                 IsBurned: other.BurnSecondsRemaining > 0f,
                 ActiveEnforcerTarget: other.ActiveEnforcer is { RemainingSeconds: > 0f } ? other.ActiveEnforcer.Target : null,
-                ActiveEnforcerAspect: other.ActiveEnforcer is { RemainingSeconds: > 0f } ? other.ActiveEnforcer.Aspect : null));
+                ActiveEnforcerAspect: other.ActiveEnforcer is { RemainingSeconds: > 0f } ? other.ActiveEnforcer.Aspect : null,
+                Health: MathF.Round(other.Character.Health, 1),
+                MaxHealth: MathF.Round(other.Character.MaxHealth, 1)));
         }
 
         var ch = viewer.Character;
@@ -2590,7 +3190,7 @@ public sealed class TickEngine
         var canCastStriker =
             viewer.BurnSecondsRemaining <= 0f &&
             viewer.StrikerCooldownRemaining <= 0f &&
-            activeCore.MadraCurrent - StrikerMadraCost >= negativeFloor;
+            activeCore.MadraCurrent - StrikerMadraCost * _tuning.SkillMadraCostMultiplier >= negativeFloor;
         var canSplitCore =
             viewer.BurnSecondsRemaining <= 0f &&
             CanStageSplitCore(ch.Stage) &&
@@ -2737,6 +3337,17 @@ public sealed class TickEngine
         var visibleTiles = _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
         var visibleTerrain = _worldMap.GetTerrainVerticesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
 
+        List<DamageEventSnapshot>? visibleDamageEvents = null;
+        foreach (var ev in _damageEvents)
+        {
+            if (string.Equals(ev.ZoneId, ch.ZoneId, StringComparison.Ordinal) &&
+                ev.Chunk.IsWithinNeighborhood(viewer.CurrentChunk, ruleSet.PerceptionChunkRadius))
+            {
+                visibleDamageEvents ??= new List<DamageEventSnapshot>();
+                visibleDamageEvents.Add(ev.ToSnapshot());
+            }
+        }
+
         var raw = new WorldStateSnapshot(
             ServerTick: tick,
             ZoneId: ch.ZoneId,
@@ -2750,7 +3361,8 @@ public sealed class TickEngine
             ForgedConstructs: visibleConstructs,
             RulerZones: visibleRulerZones,
             WorldTiles: visibleTiles,
-            TerrainVertices: visibleTerrain.Count > 0 ? visibleTerrain : null);
+            TerrainVertices: visibleTerrain.Count > 0 ? visibleTerrain : null,
+            DamageEvents: visibleDamageEvents);
 
         return ruleSet.FilterSnapshot(raw);
     }
@@ -2805,6 +3417,8 @@ public sealed class TickEngine
         public float LastAmbientAmount { get; set; }
         public float FacingX { get; set; }
         public float FacingY { get; set; } = 1f;
+        public float SecondsSinceDamaged { get; set; } = 10f;
+        public float RespawnSecondsRemaining { get; set; }
         public bool IsDirtyForPersistence { get; set; }
     }
 
@@ -2896,7 +3510,10 @@ public sealed class TickEngine
         float DirX,
         float DirY,
         float Radius,
-        float DurationSeconds)
+        float DurationSeconds,
+        float CasterCoreDensity = 0f,
+        float PowerMultiplier = 1f,
+        float AspectPotency = 1f)
     {
         public Guid ConstructId { get; } = ConstructId;
         public Guid OwnerCharacterId { get; } = OwnerCharacterId;
@@ -2912,7 +3529,11 @@ public sealed class TickEngine
         public float DirY { get; } = DirY;
         public float Radius { get; } = Radius;
         public float DurationSeconds { get; } = DurationSeconds;
+        public float CasterCoreDensity { get; } = CasterCoreDensity;
+        public float PowerMultiplier { get; } = PowerMultiplier;
+        public float AspectPotency { get; } = AspectPotency;
         public float AgeSeconds { get; set; }
+        public float PulseTimer { get; set; }
 
         public ForgedConstructSnapshot ToSnapshot() =>
             new(
@@ -2941,7 +3562,10 @@ public sealed class TickEngine
         float CenterY,
         float CenterZ,
         float Radius,
-        float DurationSeconds)
+        float DurationSeconds,
+        float CasterCoreDensity = 0f,
+        float PowerMultiplier = 1f,
+        float AspectPotency = 1f)
     {
         public Guid ZoneEffectId { get; } = ZoneEffectId;
         public Guid OwnerCharacterId { get; } = OwnerCharacterId;
@@ -2954,7 +3578,11 @@ public sealed class TickEngine
         public float CenterZ { get; } = CenterZ;
         public float Radius { get; } = Radius;
         public float DurationSeconds { get; } = DurationSeconds;
+        public float CasterCoreDensity { get; } = CasterCoreDensity;
+        public float PowerMultiplier { get; } = PowerMultiplier;
+        public float AspectPotency { get; } = AspectPotency;
         public float AgeSeconds { get; set; }
+        public float PulseTimer { get; set; }
 
         public RulerZoneSnapshot ToSnapshot() =>
             new(
@@ -2966,6 +3594,45 @@ public sealed class TickEngine
                 CenterY: CenterY,
                 CenterZ: CenterZ,
                 Radius: Radius,
+                Progress: Math.Clamp(AgeSeconds / DurationSeconds, 0f, 1f));
+    }
+
+    private sealed class ActiveDamageEvent(
+        Guid EventId,
+        string ZoneId,
+        ChunkCoord Chunk,
+        float X,
+        float Y,
+        float Z,
+        float Amount,
+        string Aspect,
+        string TargetKind,
+        string Tag,
+        float DurationSeconds)
+    {
+        public Guid EventId { get; } = EventId;
+        public string ZoneId { get; } = ZoneId;
+        public ChunkCoord Chunk { get; } = Chunk;
+        public float X { get; } = X;
+        public float Y { get; } = Y;
+        public float Z { get; } = Z;
+        public float Amount { get; } = Amount;
+        public string Aspect { get; } = Aspect;
+        public string TargetKind { get; } = TargetKind;
+        public string Tag { get; } = Tag;
+        public float DurationSeconds { get; } = DurationSeconds;
+        public float AgeSeconds { get; set; }
+
+        public DamageEventSnapshot ToSnapshot() =>
+            new(
+                EventId: EventId,
+                X: X,
+                Y: Y,
+                Z: Z,
+                Amount: Amount,
+                Aspect: Aspect,
+                TargetKind: TargetKind,
+                Tag: Tag,
                 Progress: Math.Clamp(AgeSeconds / DurationSeconds, 0f, 1f));
     }
 }

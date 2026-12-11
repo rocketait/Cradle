@@ -10,7 +10,7 @@ public sealed class FoundationRuleSet : IStageRuleSet
 {
     public string StageName => "Foundation";
 
-    public float BaseMoveSpeed => 5.5f;
+    public float BaseMoveSpeed => 4.125f;
 
     public int PerceptionChunkRadius => 1;
 
@@ -44,7 +44,7 @@ public sealed class CopperRuleSet : IStageRuleSet
 {
     public string StageName => "Copper";
 
-    public float BaseMoveSpeed => 6.25f;
+    public float BaseMoveSpeed => 4.6875f;
 
     public int PerceptionChunkRadius => 1;
 

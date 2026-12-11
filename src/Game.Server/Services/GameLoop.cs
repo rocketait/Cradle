@@ -20,6 +20,7 @@ public sealed class GameLoop : BackgroundService
 
     private readonly TickEngine _tickEngine;
     private readonly IPlayerRepository _playerRepository;
+    private readonly IWorldTileRepository _worldTileRepository;
     private readonly IDbContextFactory<GameDbContext> _dbContextFactory;
     private readonly IHubContext<GameHub> _hubContext;
     private readonly ILogger<GameLoop> _logger;
@@ -29,12 +30,14 @@ public sealed class GameLoop : BackgroundService
     public GameLoop(
         TickEngine tickEngine,
         IPlayerRepository playerRepository,
+        IWorldTileRepository worldTileRepository,
         IDbContextFactory<GameDbContext> dbContextFactory,
         IHubContext<GameHub> hubContext,
         ILogger<GameLoop> logger)
     {
         _tickEngine = tickEngine;
         _playerRepository = playerRepository;
+        _worldTileRepository = worldTileRepository;
         _dbContextFactory = dbContextFactory;
         _hubContext = hubContext;
         _logger = logger;
@@ -90,6 +93,21 @@ public sealed class GameLoop : BackgroundService
                 foreach (var character in movedCharacters)
                 {
                     _playerRepository.MarkStateUpdated(character);
+                }
+
+                // Persist any walls/floors damaged or broken and terrain vertices cratered by combat abilities.
+                var (upsertedTiles, deletedTiles, crateredVertices) = _tickEngine.DrainDirtyWorldGeometry();
+                foreach (var tile in upsertedTiles)
+                {
+                    await _worldTileRepository.UpsertAsync(tile, stoppingToken).ConfigureAwait(false);
+                }
+                foreach (var (zoneId, tx, ty, z) in deletedTiles)
+                {
+                    await _worldTileRepository.DeleteAsync(zoneId, tx, ty, z, stoppingToken).ConfigureAwait(false);
+                }
+                if (crateredVertices.Count > 0)
+                {
+                    await _worldTileRepository.UpsertTerrainVerticesAsync(crateredVertices, stoppingToken).ConfigureAwait(false);
                 }
 
                 _lastKnownDatabaseConnected = await CheckDatabaseConnectivityAsync(stoppingToken)

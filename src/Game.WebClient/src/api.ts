@@ -2,8 +2,10 @@ import {
     AccountDto,
     ActiveSessionDto,
     AuraFieldSpawnResult,
+    GameTuningDto,
     PlayerCharacterDto,
     ServerSettingsDto,
+    TuningStateDto,
     WorldAuraSourceDto
 } from "./models.js";
 
@@ -190,6 +192,81 @@ export async function adminUpdateTickRate(
         body: JSON.stringify({ tickRatePerSecond })
     });
     return parseJsonOrThrow<ServerSettingsDto>(response);
+}
+
+export async function adminGetTuning(adminAccountId: string): Promise<TuningStateDto> {
+    const response = await fetch("/api/admin/tuning", {
+        headers: adminHeaders(adminAccountId)
+    });
+    return parseJsonOrThrow<TuningStateDto>(response);
+}
+
+export async function adminUpdateTuning(
+    adminAccountId: string,
+    values: GameTuningDto,
+    presetId?: string
+): Promise<TuningStateDto> {
+    const response = await fetch("/api/admin/tuning", {
+        method: "PUT",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify({ values, presetId })
+    });
+    return parseJsonOrThrow<TuningStateDto>(response);
+}
+
+export async function adminActivateTuningPreset(
+    adminAccountId: string,
+    presetId: string
+): Promise<TuningStateDto> {
+    const response = await fetch(
+        `/api/admin/tuning/presets/${encodeURIComponent(presetId)}/activate`,
+        {
+            method: "POST",
+            headers: adminHeaders(adminAccountId)
+        }
+    );
+    return parseJsonOrThrow<TuningStateDto>(response);
+}
+
+export async function adminCreateTuningPreset(
+    adminAccountId: string,
+    name: string,
+    values: GameTuningDto
+): Promise<TuningStateDto> {
+    const response = await fetch("/api/admin/tuning/presets", {
+        method: "POST",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify({ name, values })
+    });
+    return parseJsonOrThrow<TuningStateDto>(response);
+}
+
+export async function adminResetTuningPreset(
+    adminAccountId: string,
+    presetId: string
+): Promise<TuningStateDto> {
+    const response = await fetch(
+        `/api/admin/tuning/presets/${encodeURIComponent(presetId)}/reset`,
+        {
+            method: "POST",
+            headers: adminHeaders(adminAccountId)
+        }
+    );
+    return parseJsonOrThrow<TuningStateDto>(response);
+}
+
+export async function adminDeleteTuningPreset(
+    adminAccountId: string,
+    presetId: string
+): Promise<TuningStateDto> {
+    const response = await fetch(
+        `/api/admin/tuning/presets/${encodeURIComponent(presetId)}`,
+        {
+            method: "DELETE",
+            headers: adminHeaders(adminAccountId)
+        }
+    );
+    return parseJsonOrThrow<TuningStateDto>(response);
 }
 
 export async function adminUpdateCultivation(

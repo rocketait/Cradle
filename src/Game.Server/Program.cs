@@ -63,11 +63,12 @@ await using (var scope = app.Services.CreateAsyncScope())
             seededAdmin.Id);
     }
 
-    // Load persisted TickRatePerSecond from ServerConfigs if present; otherwise seed from appsettings.json.
+    // Load persisted TickRatePerSecond and GameTuningOptions from SQL ServerConfigs.
     var configRepository = scope.ServiceProvider.GetRequiredService<IServerConfigRepository>();
     var tickEngine = scope.ServiceProvider.GetRequiredService<TickEngine>();
-    var savedTickRateRaw = await configRepository.GetValueAsync("TickRatePerSecond");
-    if (int.TryParse(savedTickRateRaw, out var savedTickRate) &&
+    var allConfigs = await configRepository.GetAllAsync();
+    if (allConfigs.TryGetValue("TickRatePerSecond", out var savedTickRateRaw) &&
+        int.TryParse(savedTickRateRaw, out var savedTickRate) &&
         savedTickRate >= TickEngine.MinTickRatePerSecond &&
         savedTickRate <= TickEngine.MaxTickRatePerSecond)
     {
@@ -76,6 +77,41 @@ await using (var scope = app.Services.CreateAsyncScope())
     else
     {
         await configRepository.SetValueAsync("TickRatePerSecond", tickEngine.TickRatePerSecond.ToString());
+    }
+
+    // Seed factory Tuning Presets (Balanced, Cradle Steep Tiers, Fast Testing) ONCE if not already in SQL,
+    // so any custom edits made to them are always preserved across restarts.
+    var seedConfigEntries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var factoryPreset in TuningPresetStore.BuildFactoryPresets())
+    {
+        var nameKey = TuningPresetStore.GetPrefixForPreset(factoryPreset.Id) + "Name";
+        if (!allConfigs.ContainsKey(nameKey))
+        {
+            foreach (var (k, v) in TuningPresetStore.ToConfigEntries(factoryPreset))
+            {
+                seedConfigEntries[k] = v;
+            }
+        }
+    }
+
+    if (!allConfigs.ContainsKey(TuningPresetStore.ActivePresetConfigKey))
+    {
+        seedConfigEntries[TuningPresetStore.ActivePresetConfigKey] = TuningPresetStore.DefaultPresetId;
+    }
+
+    // Seed any missing active Tuning:* defaults into SQL ServerConfigs so every tunable value lives in SQL.
+    var loadedTuning = GameTuningOptions.FromConfigDictionary(allConfigs);
+    foreach (var (k, v) in loadedTuning.ToConfigDictionary())
+    {
+        if (!allConfigs.ContainsKey(k))
+        {
+            seedConfigEntries[k] = v;
+        }
+    }
+
+    if (seedConfigEntries.Count > 0)
+    {
+        await configRepository.SetValuesAsync(seedConfigEntries);
     }
 
     // Seed starter multi-elevation Sacred Valley structures if WorldTiles is empty, then load all tiles into TickEngine.
@@ -87,6 +123,9 @@ await using (var scope = app.Services.CreateAsyncScope())
     tickEngine.LoadWorldTiles(allWorldTiles);
     var allTerrainVertices = await worldTileRepository.GetAllTerrainVerticesAsync();
     tickEngine.LoadTerrainVertices(allTerrainVertices);
+
+    // Apply SQL-backed live tuning after tiles load so WallHealthMultiplier & GroundHealth sync cleanly.
+    tickEngine.UpdateTuning(loadedTuning);
 
     // Hydrate Vital Aura sources exclusively from SQL (dbo.AuraSources).
     // Seed initial starter valley sources ONCE on a brand-new DB; after that, SQL edits/deletions are 100% authoritative.
@@ -352,6 +391,213 @@ adminGroup.MapPut("/settings/tick-rate", async (
     await hubContext.Clients.All.SendAsync(GameHub.ServerStatusEvent, gameLoop.BuildCurrentSnapshot(), ct);
 
     return Results.Ok(new ServerSettingsDto(tickEngine.TickRatePerSecond, settings.StartingZoneId));
+});
+
+static async Task<TuningStateSnapshot> BuildTuningStateAsync(
+    IServerConfigRepository configRepository,
+    TickEngine tickEngine,
+    CancellationToken ct)
+{
+    var allConfigs = await configRepository.GetAllAsync(ct);
+    var presets = TuningPresetStore.LoadPresetsFromConfigs(allConfigs);
+    var activeId = allConfigs.TryGetValue(TuningPresetStore.ActivePresetConfigKey, out var rawActive)
+        ? TuningPresetStore.NormalizeId(rawActive)
+        : TuningPresetStore.DefaultPresetId;
+
+    if (!presets.Any(p => string.Equals(p.Id, activeId, StringComparison.OrdinalIgnoreCase)) && presets.Count > 0)
+    {
+        activeId = presets[0].Id;
+    }
+
+    return new TuningStateSnapshot(activeId, tickEngine.GetTuning(), presets);
+}
+
+adminGroup.MapGet("/tuning", async (
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    CancellationToken ct) =>
+{
+    var snapshot = await BuildTuningStateAsync(configRepository, tickEngine, ct);
+    return Results.Ok(snapshot);
+});
+
+adminGroup.MapPut("/tuning", async (
+    SaveTuningRequest request,
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    CancellationToken ct) =>
+{
+    if (request.Values is null)
+    {
+        return Results.BadRequest(new { error = "Tuning values payload is required." });
+    }
+
+    var applied = tickEngine.UpdateTuning(request.Values);
+    var allConfigs = await configRepository.GetAllAsync(ct);
+    var existingPresets = TuningPresetStore.LoadPresetsFromConfigs(allConfigs);
+
+    var requestedId = !string.IsNullOrWhiteSpace(request.PresetId)
+        ? TuningPresetStore.NormalizeId(request.PresetId)
+        : allConfigs.TryGetValue(TuningPresetStore.ActivePresetConfigKey, out var rawActive)
+            ? TuningPresetStore.NormalizeId(rawActive)
+            : TuningPresetStore.DefaultPresetId;
+
+    var targetPreset = existingPresets.FirstOrDefault(p =>
+        string.Equals(p.Id, requestedId, StringComparison.OrdinalIgnoreCase))
+        ?? existingPresets.FirstOrDefault()
+        ?? new TuningPreset(TuningPresetStore.DefaultPresetId, "Balanced", true, applied);
+
+    var updatedPreset = targetPreset with { Values = applied };
+
+    var batch = applied.ToConfigDictionary();
+    batch[TuningPresetStore.ActivePresetConfigKey] = updatedPreset.Id;
+    foreach (var (k, v) in TuningPresetStore.ToConfigEntries(updatedPreset))
+    {
+        batch[k] = v;
+    }
+
+    await configRepository.SetValuesAsync(batch, ct);
+    var snapshot = await BuildTuningStateAsync(configRepository, tickEngine, ct);
+    return Results.Ok(snapshot);
+});
+
+adminGroup.MapPost("/tuning/presets/{presetId}/activate", async (
+    string presetId,
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    CancellationToken ct) =>
+{
+    var normalizedId = TuningPresetStore.NormalizeId(presetId);
+    var allConfigs = await configRepository.GetAllAsync(ct);
+    var presets = TuningPresetStore.LoadPresetsFromConfigs(allConfigs);
+    var target = presets.FirstOrDefault(p =>
+        string.Equals(p.Id, normalizedId, StringComparison.OrdinalIgnoreCase));
+
+    if (target is null)
+    {
+        return Results.NotFound(new { error = $"Tuning preset '{presetId}' was not found." });
+    }
+
+    var applied = tickEngine.UpdateTuning(target.Values);
+    var batch = applied.ToConfigDictionary();
+    batch[TuningPresetStore.ActivePresetConfigKey] = target.Id;
+    await configRepository.SetValuesAsync(batch, ct);
+
+    var snapshot = await BuildTuningStateAsync(configRepository, tickEngine, ct);
+    return Results.Ok(snapshot);
+});
+
+adminGroup.MapPost("/tuning/presets", async (
+    CreateTuningPresetRequest request,
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    CancellationToken ct) =>
+{
+    var name = (request.Name ?? string.Empty).Trim();
+    if (string.IsNullOrWhiteSpace(name) || name.Length > 40)
+    {
+        return Results.BadRequest(new { error = "Preset name must be between 1 and 40 characters." });
+    }
+
+    var id = TuningPresetStore.NormalizeId(name);
+    if (string.IsNullOrWhiteSpace(id))
+    {
+        return Results.BadRequest(new { error = "Preset name must include at least one letter or number." });
+    }
+
+    if (TuningPresetStore.GetFactoryPreset(id) is not null)
+    {
+        return Results.Conflict(new { error = $"'{name}' matches a built-in preset. Select that preset and click Save to modify it instead." });
+    }
+
+    var applied = tickEngine.UpdateTuning(request.Values ?? tickEngine.GetTuning());
+    var preset = new TuningPreset(id, name, IsBuiltIn: false, Values: applied);
+
+    var batch = applied.ToConfigDictionary();
+    batch[TuningPresetStore.ActivePresetConfigKey] = preset.Id;
+    foreach (var (k, v) in TuningPresetStore.ToConfigEntries(preset))
+    {
+        batch[k] = v;
+    }
+
+    await configRepository.SetValuesAsync(batch, ct);
+    var snapshot = await BuildTuningStateAsync(configRepository, tickEngine, ct);
+    return Results.Ok(snapshot);
+});
+
+adminGroup.MapPost("/tuning/presets/{presetId}/reset", async (
+    string presetId,
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    CancellationToken ct) =>
+{
+    var normalizedId = TuningPresetStore.NormalizeId(presetId);
+    var factory = TuningPresetStore.GetFactoryPreset(normalizedId);
+    if (factory is null)
+    {
+        return Results.BadRequest(new { error = $"'{presetId}' is not a built-in preset and has no factory default to reset to." });
+    }
+
+    var allConfigs = await configRepository.GetAllAsync(ct);
+    var activeId = allConfigs.TryGetValue(TuningPresetStore.ActivePresetConfigKey, out var rawActive)
+        ? TuningPresetStore.NormalizeId(rawActive)
+        : TuningPresetStore.DefaultPresetId;
+
+    var batch = TuningPresetStore.ToConfigEntries(factory);
+    if (string.Equals(activeId, factory.Id, StringComparison.OrdinalIgnoreCase))
+    {
+        var applied = tickEngine.UpdateTuning(factory.Values);
+        foreach (var (k, v) in applied.ToConfigDictionary())
+        {
+            batch[k] = v;
+        }
+    }
+
+    await configRepository.SetValuesAsync(batch, ct);
+    var snapshot = await BuildTuningStateAsync(configRepository, tickEngine, ct);
+    return Results.Ok(snapshot);
+});
+
+adminGroup.MapDelete("/tuning/presets/{presetId}", async (
+    string presetId,
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    CancellationToken ct) =>
+{
+    var normalizedId = TuningPresetStore.NormalizeId(presetId);
+    if (TuningPresetStore.GetFactoryPreset(normalizedId) is not null)
+    {
+        return Results.BadRequest(new { error = "Built-in presets cannot be deleted (use Reset Preset instead)." });
+    }
+
+    var allConfigs = await configRepository.GetAllAsync(ct);
+    var presets = TuningPresetStore.LoadPresetsFromConfigs(allConfigs);
+    var target = presets.FirstOrDefault(p =>
+        string.Equals(p.Id, normalizedId, StringComparison.OrdinalIgnoreCase));
+    if (target is null)
+    {
+        return Results.NotFound(new { error = $"Preset '{presetId}' was not found." });
+    }
+
+    await configRepository.DeleteByPrefixAsync(TuningPresetStore.GetPrefixForPreset(target.Id), ct);
+
+    var activeId = allConfigs.TryGetValue(TuningPresetStore.ActivePresetConfigKey, out var rawActive)
+        ? TuningPresetStore.NormalizeId(rawActive)
+        : TuningPresetStore.DefaultPresetId;
+
+    if (string.Equals(activeId, target.Id, StringComparison.OrdinalIgnoreCase))
+    {
+        var fallback = presets.FirstOrDefault(p =>
+            string.Equals(p.Id, TuningPresetStore.DefaultPresetId, StringComparison.OrdinalIgnoreCase))
+            ?? TuningPresetStore.BuildFactoryPresets()[0];
+        var applied = tickEngine.UpdateTuning(fallback.Values);
+        var batch = applied.ToConfigDictionary();
+        batch[TuningPresetStore.ActivePresetConfigKey] = fallback.Id;
+        await configRepository.SetValuesAsync(batch, ct);
+    }
+
+    var snapshot = await BuildTuningStateAsync(configRepository, tickEngine, ct);
+    return Results.Ok(snapshot);
 });
 
 adminGroup.MapGet("/accounts/{accountId:guid}/characters", async (

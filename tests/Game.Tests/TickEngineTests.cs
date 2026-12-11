@@ -50,7 +50,7 @@ public sealed class TickEngineTests
         engine.EnterWorld("conn-speed", character);
         engine.SetPlayerInput("conn-speed", new MovementInput(1f, 0f));
 
-        // 30 ticks at 30 tps = exactly 1 second -> Foundation BaseMoveSpeed (5.5 units/sec).
+        // 30 ticks at 30 tps = exactly 1 second -> Foundation BaseMoveSpeed (4.125 units/sec).
         for (var i = 0; i < 30; i++)
         {
             engine.StepOnce();
@@ -58,7 +58,7 @@ public sealed class TickEngineTests
 
         Assert.True(engine.TryGetCharacterState("conn-speed", out var moved));
         Assert.NotNull(moved);
-        Assert.InRange(moved!.X, 5.45f, 5.55f);
+        Assert.InRange(moved!.X, 4.08f, 4.17f);
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class TickEngineTests
         // Attempt a speed exploit by sending an oversized vector; server must clamp to unit length.
         Assert.True(engine.SetPlayerInput("conn-1", new MovementInput(100f, 0f)));
 
-        // Advance exactly 1 second (20 ticks at 20 tps). Foundation BaseMoveSpeed = 5.5 units/sec.
+        // Advance exactly 1 second (20 ticks at 20 tps). Foundation BaseMoveSpeed = 4.125 units/sec.
         for (var i = 0; i < 20; i++)
         {
             engine.StepOnce();
@@ -122,19 +122,19 @@ public sealed class TickEngineTests
 
         Assert.True(engine.TryGetCharacterState("conn-1", out var moved));
         Assert.NotNull(moved);
-        Assert.InRange(moved!.X, 5.45f, 5.55f);
+        Assert.InRange(moved!.X, 4.08f, 4.17f);
         Assert.InRange(moved.Y, -0.01f, 0.01f);
 
         // Dirty movement queue returns the moved character once, then clears.
         var dirty = engine.DrainDirtyCharacters();
         Assert.Single(dirty);
-        Assert.InRange(dirty[0].X, 5.45f, 5.55f);
+        Assert.InRange(dirty[0].X, 4.08f, 4.17f);
         Assert.Empty(engine.DrainDirtyCharacters());
 
         // Leaving world returns the latest authoritative coordinates for final SQL flush.
         Assert.True(engine.LeaveWorld("conn-1", out _, out var finalState));
         Assert.NotNull(finalState);
-        Assert.InRange(finalState!.X, 5.45f, 5.55f);
+        Assert.InRange(finalState!.X, 4.08f, 4.17f);
     }
 
     [Fact]
@@ -182,9 +182,9 @@ public sealed class TickEngineTests
         Assert.Contains(initialSnapshot.Entities, e => e.CharacterId == playerB.Id);
         Assert.DoesNotContain(initialSnapshot.Entities, e => e.CharacterId == playerC.Id);
 
-        // Move PlayerA east across the chunk boundary into Chunk (1, 0) (~3 seconds -> 16.5 units).
+        // Move PlayerA east across the chunk boundary into Chunk (1, 0) (~4.25 seconds -> ~17.5 units).
         engine.SetPlayerInput("conn-a", new MovementInput(1f, 0f));
-        for (var i = 0; i < 65; i++)
+        for (var i = 0; i < 85; i++)
         {
             engine.StepOnce();
         }
@@ -391,7 +391,7 @@ public sealed class TickEngineTests
         }
 
         Assert.True(engine.TryGetCharacterState("conn-regen", out var afterIdle));
-        Assert.True(afterIdle!.MadraCurrent > 50.3f, $"Expected passive core Madra trickle regen, got {afterIdle.MadraCurrent}");
+        Assert.True(afterIdle!.MadraCurrent > 50.15f, $"Expected passive core Madra trickle regen, got {afterIdle.MadraCurrent}");
         Assert.True(afterIdle.MadraCurrent <= 100f, "Passive regen must never overfill past MadraMax.");
     }
 
@@ -886,7 +886,7 @@ public sealed class TickEngineTests
             CoreAspect = AuraAspects.Pure,
             MadraCurrent = 110f,
             MadraMax = 100f,
-            CoreDensity = 92f,
+            CoreDensity = 99.2f,
             ZoneId = "StartingValley_Center",
             X = 3.5f,
             Y = -3.5f
@@ -924,8 +924,8 @@ public sealed class TickEngineTests
         Assert.True(engine.SetCoreAction("conn-bt", CoreAction.Focus));
         for (var i = 0; i < 150; i++) engine.StepOnce();
         var copperAfterFocus = engine.BuildWorldSnapshotForConnection("conn-bt")!.SelfCore!;
-        Assert.True(copperAfterFocus.CoreDensity > 105f);
-        Assert.True(copperAfterFocus.CoreDensityStagePercent > 5f);
+        Assert.True(copperAfterFocus.CoreDensity > 100.5f);
+        Assert.True(copperAfterFocus.CoreDensityStagePercent > 0.5f);
     }
 
     [Fact]
@@ -1697,7 +1697,7 @@ public sealed class TickEngineTests
         Assert.Equal("Focus", snap.CyclingFlow!.DetectedPattern);
         Assert.True(snap.CyclingFlow.CompletedLoops >= 1, $"Expected at least 1 completed circulatory loop, got {snap.CyclingFlow.CompletedLoops}");
         Assert.True(snap.CyclingFlow.FlowQuality > 0.6f, $"Expected strong FlowQuality, got {snap.CyclingFlow.FlowQuality}");
-        Assert.True(snap.CoreDensity > 2.5f, $"Expected tight contracted circle to compress Madra into CoreDensity, got {snap.CoreDensity}");
+        Assert.True(snap.CoreDensity > 0.25f, $"Expected tight contracted circle to compress Madra into CoreDensity, got {snap.CoreDensity}");
     }
 
     [Fact]

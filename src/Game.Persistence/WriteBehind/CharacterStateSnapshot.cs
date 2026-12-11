@@ -13,6 +13,8 @@ public sealed record CharacterStateSnapshot(
     float X,
     float Y,
     float Z,
+    float Health,
+    float MaxHealth,
     string CoreAspect,
     string? AttunementAspect,
     float AttunementProgress,

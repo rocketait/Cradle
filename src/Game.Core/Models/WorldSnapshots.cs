@@ -9,7 +9,23 @@ public sealed record WorldTileSnapshot(
     int TileX,
     int TileY,
     float Z,
-    string TileType);
+    string TileType,
+    float Health = 100f,
+    float MaxHealth = 100f);
+
+/// <summary>
+/// Ephemeral floating combat/destruction damage event broadcast to nearby players for crisp visual feedback.
+/// </summary>
+public sealed record DamageEventSnapshot(
+    Guid EventId,
+    float X,
+    float Y,
+    float Z,
+    float Amount,
+    string Aspect,
+    string TargetKind,
+    string Tag,
+    float Progress);
 
 /// <summary>
 /// Admin-sculpted ground elevation override at integer terrain vertex (VertexX, VertexY)
@@ -38,7 +54,9 @@ public sealed record WorldEntitySnapshot(
     string ActiveAction,
     bool IsBurned,
     string? ActiveEnforcerTarget = null,
-    string? ActiveEnforcerAspect = null);
+    string? ActiveEnforcerAspect = null,
+    float Health = 100f,
+    float MaxHealth = 100f);
 
 /// <summary>
 /// Ephemeral authoritative Striker technique visual effect broadcast to nearby players in the 3x3 chunk neighborhood.
@@ -261,4 +279,5 @@ public sealed record WorldStateSnapshot(
     IReadOnlyList<ForgedConstructSnapshot>? ForgedConstructs = null,
     IReadOnlyList<RulerZoneSnapshot>? RulerZones = null,
     IReadOnlyList<WorldTileSnapshot>? WorldTiles = null,
-    IReadOnlyList<TerrainVertexSnapshot>? TerrainVertices = null);
+    IReadOnlyList<TerrainVertexSnapshot>? TerrainVertices = null,
+    IReadOnlyList<DamageEventSnapshot>? DamageEvents = null);

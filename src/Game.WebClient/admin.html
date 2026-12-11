@@ -123,6 +123,185 @@
             <p id="admin-settings-message" class="feedback"></p>
         </section>
 
+        <!-- Game Balance & Tuning Panel (all presets & values saved in SQL ServerConfigs & applied live) -->
+        <section class="panel admin-panel-full">
+            <div class="panel-header-row">
+                <div>
+                    <h2>Game Balance &amp; Tuning</h2>
+                    <span class="meta">Each preset saves its own tweaks in SQL <code>ServerConfigs</code> &bull; Switching presets preserves your edits</span>
+                </div>
+                <div class="tuning-active-status">
+                    <span class="badge badge-ok" id="admin-active-preset-badge">Active: Balanced</span>
+                    <span class="badge badge-warn hidden" id="admin-tuning-dirty-badge">Unsaved edits</span>
+                </div>
+            </div>
+
+            <div class="tuning-presets-shell">
+                <div id="admin-tuning-presets-bar" class="preset-group"></div>
+
+                <div class="tuning-preset-manage-row">
+                    <input
+                        id="admin-new-preset-name"
+                        type="text"
+                        maxlength="40"
+                        placeholder="New preset name (e.g. Live Prod)..."
+                        autocomplete="off"
+                    />
+                    <button type="button" id="admin-save-as-preset-btn" class="btn-secondary">Save as New Preset</button>
+                    <button type="button" id="admin-tuning-reset-btn" class="btn-danger-outline">Reset Preset</button>
+                    <button type="button" id="admin-tuning-delete-btn" class="btn-danger-outline hidden">Delete Preset</button>
+                </div>
+            </div>
+
+            <form id="admin-tuning-form" class="tuning-form">
+                <!-- Group 1: Health & World Durability -->
+                <fieldset class="tuning-group">
+                    <legend>Health &amp; World Durability</legend>
+                    <div class="tuning-grid">
+                        <label class="tuning-field">
+                            <span class="field-label">Player Health Scale (&times;)</span>
+                            <input id="tune-player-hp-mult" type="number" inputmode="decimal" min="0.05" max="100" step="any" value="1" required />
+                            <span class="tuning-hint">Scales stage Max HP (Found. 100, Copper 140, Jade 280)</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Player HP Regen / sec</span>
+                            <input id="tune-player-hp-regen" type="number" inputmode="decimal" min="0" max="500" step="any" value="0.5" required />
+                            <span class="tuning-hint">Out-of-combat passive healing per second</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Respawn Delay (sec)</span>
+                            <input id="tune-respawn-delay" type="number" inputmode="decimal" min="0.1" max="60" step="any" value="3.5" required />
+                            <span class="tuning-hint">Seconds before KO&rsquo;d players respawn at origin</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Ground Health (HP)</span>
+                            <input id="tune-ground-hp" type="number" inputmode="decimal" min="1" max="50000" step="any" value="300" required />
+                            <span class="tuning-hint">Terrain vertex HP before cratering (&minus;0.25 Z)</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Wall &amp; Structure HP (&times;)</span>
+                            <input id="tune-wall-hp-mult" type="number" inputmode="decimal" min="0.05" max="100" step="any" value="1" required />
+                            <span class="tuning-hint">Scales StoneWall (400), WoodWall (180), Floors, Stairs</span>
+                        </label>
+                    </div>
+                    <p id="tune-health-preview" class="tuning-preview"></p>
+                </fieldset>
+
+                <!-- Group 2: Combat & Core-Density Damage Scaling -->
+                <fieldset class="tuning-group">
+                    <legend>Combat &amp; Density Damage Scaling</legend>
+                    <div class="tuning-grid">
+                        <label class="tuning-field">
+                            <span class="field-label">Ability Damage (&times;)</span>
+                            <input id="tune-ability-dmg" type="number" inputmode="decimal" min="0.01" max="100" step="any" value="1" required />
+                            <span class="tuning-hint">Global damage multiplier on all skills</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Density Damage Exponent</span>
+                            <input id="tune-density-exp" type="number" inputmode="decimal" min="0.1" max="6" step="any" value="2.4" required />
+                            <span class="tuning-hint">2.4 = base Cradle tier curve; 1.0 = linear</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Density Step / Stage</span>
+                            <input id="tune-density-step" type="number" inputmode="decimal" min="0.05" max="5" step="any" value="0.8" required />
+                            <span class="tuning-hint">Rating jump per 100 Core Density (each stage)</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Elemental Weakness Scale</span>
+                            <input id="tune-weakness-scale" type="number" inputmode="decimal" min="0" max="5" step="any" value="1" required />
+                            <span class="tuning-hint">0 = neutral; 1 = Fire 2.2&times; Wood / Earth 2.4&times; Ground</span>
+                        </label>
+                    </div>
+                    <p id="tune-damage-preview" class="tuning-preview"></p>
+                </fieldset>
+
+                <!-- Group 3: Cultivation, Channels & Madra -->
+                <fieldset class="tuning-group">
+                    <legend>Cultivation, Channels &amp; Madra Rates</legend>
+                    <div class="tuning-grid">
+                        <label class="tuning-field">
+                            <span class="field-label">Strain Multiplier (&times;)</span>
+                            <input id="tune-strain-mult" type="number" inputmode="decimal" min="0" max="25" step="any" value="1" required />
+                            <span class="tuning-hint">All Channel Strain from cycling, focusing &amp; casting</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Channel Recovery (&times;)</span>
+                            <input id="tune-channel-recovery" type="number" inputmode="decimal" min="0.05" max="50" step="any" value="1" required />
+                            <span class="tuning-hint">How quickly Channel Strain cools down when resting</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Burn Lockout (sec)</span>
+                            <input id="tune-burn-lockout" type="number" inputmode="decimal" min="0.1" max="60" step="any" value="10" required />
+                            <span class="tuning-hint">Lockout duration when Channel Strain reaches 100%</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Mana Regen (&times;)</span>
+                            <input id="tune-passive-regen" type="number" inputmode="decimal" min="0" max="100" step="any" value="1" required />
+                            <span class="tuning-hint">Passive core Madra trickle regeneration speed</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Cycling Regen (&times;)</span>
+                            <input id="tune-cycling-intake" type="number" inputmode="decimal" min="0.01" max="100" step="any" value="1" required />
+                            <span class="tuning-hint">Madra intake &amp; Vital Aura draw speed while cycling</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Focus Speed (&times;)</span>
+                            <input id="tune-focus-speed" type="number" inputmode="decimal" min="0.01" max="100" step="any" value="1" required />
+                            <span class="tuning-hint">Core Density compression speed while Focusing</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Mana Cap Expanding (&times;)</span>
+                            <input id="tune-cap-expand" type="number" inputmode="decimal" min="0" max="100" step="any" value="1" required />
+                            <span class="tuning-hint">MadraMax growth from overcharge, deficit &amp; dry cycling</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Max Core Madra Cap</span>
+                            <input id="tune-max-core-cap" type="number" inputmode="decimal" min="50" max="50000" step="any" value="500" required />
+                            <span class="tuning-hint">Upper ceiling for core MadraMax expansion</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Affinity Shift Speed (&times;)</span>
+                            <input id="tune-affinity-shift" type="number" inputmode="decimal" min="0.01" max="100" step="any" value="1" required />
+                            <span class="tuning-hint">How fast cores attune or purify toward cycled aura</span>
+                        </label>
+                    </div>
+                </fieldset>
+
+                <!-- Group 4: World & Game Feel -->
+                <fieldset class="tuning-group">
+                    <legend>World &amp; Game Feel</legend>
+                    <div class="tuning-grid">
+                        <label class="tuning-field">
+                            <span class="field-label">Player Move Speed (&times;)</span>
+                            <input id="tune-move-speed" type="number" inputmode="decimal" min="0.1" max="10" step="any" value="1" required />
+                            <span class="tuning-hint">Global movement speed across all stages</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Skill Cooldown (&times;)</span>
+                            <input id="tune-skill-cd" type="number" inputmode="decimal" min="0.05" max="10" step="any" value="1" required />
+                            <span class="tuning-hint">Lower = snappier casts; higher = slower pacing</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Skill Madra Cost (&times;)</span>
+                            <input id="tune-skill-cost" type="number" inputmode="decimal" min="0" max="10" step="any" value="1" required />
+                            <span class="tuning-hint">Global Madra cost multiplier for abilities</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Vital Aura Regen (&times;)</span>
+                            <input id="tune-aura-regen" type="number" inputmode="decimal" min="0" max="100" step="any" value="1" required />
+                            <span class="tuning-hint">How quickly world SQL aura sources replenish</span>
+                        </label>
+                    </div>
+                </fieldset>
+
+                <div class="tuning-actions">
+                    <button type="submit" id="admin-tuning-save-btn" class="btn-primary">Save &amp; Apply to Balanced</button>
+                    <button type="button" id="admin-tuning-reload-btn" class="btn-secondary">Revert Unsaved Edits</button>
+                </div>
+            </form>
+            <p id="admin-tuning-message" class="feedback"></p>
+        </section>
+
         <!-- Vital Aura Field Spawner Panel (live world injection until aura-generating world items land) -->
         <section class="panel admin-panel-full">
             <div class="panel-header-row">

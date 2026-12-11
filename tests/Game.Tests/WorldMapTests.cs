@@ -306,4 +306,249 @@ public sealed class WorldMapTests
         var afterRemove = field.SampleAt("StartingValley_Center", 10f, 10f, 0f);
         Assert.Equal(0f, afterRemove.Amount);
     }
+
+    [Fact]
+    public void Combat_ScalesDamageByCoreDensity_AppliesWeaknesses_DestroysWalls_AndCratersTerrain()
+    {
+        // 1. CoreDensity scaling: Copper (150 density) hits much harder than fresh Foundation (0 density)!
+        var (foundDmg, _) = CombatRules.ComputeDamage(28f, 0f, 1f, 1f, AuraAspects.Fire, DamageTargetMaterial.Player);
+        var (copperDmg, _) = CombatRules.ComputeDamage(28f, 150f, 1f, 1f, AuraAspects.Fire, DamageTargetMaterial.Player);
+        Assert.True(copperDmg > foundDmg * 2.0f, $"Expected Copper ({copperDmg}) to hit >2x harder than Foundation ({foundDmg}).");
+
+        // 2. Elemental weaknesses: Fire shreds WoodWall (2.2x) vs resists StoneWall (0.65x); Earth shreds Terrain (2.4x)!
+        var (fireWood, fireWoodTag) = CombatRules.ComputeDamage(24f, 120f, 1f, 1f, AuraAspects.Fire, DamageTargetMaterial.Wood);
+        var (fireStone, fireStoneTag) = CombatRules.ComputeDamage(24f, 120f, 1f, 1f, AuraAspects.Fire, DamageTargetMaterial.Stone);
+        Assert.Equal("WEAK!", fireWoodTag);
+        Assert.Equal("RESIST", fireStoneTag);
+        Assert.True(fireWood > fireStone * 3.0f);
+
+        var (earthTerrain, earthTerrainTag) = CombatRules.ComputeDamage(24f, 120f, 1f, 1f, AuraAspects.Earth, DamageTargetMaterial.Terrain);
+        var (fireTerrain, _) = CombatRules.ComputeDamage(24f, 120f, 1f, 1f, AuraAspects.Fire, DamageTargetMaterial.Terrain);
+        Assert.Equal("WEAK!", earthTerrainTag);
+        Assert.True(earthTerrain > fireTerrain * 4.0f);
+
+        // 3. Live simulation: Copper Fire Striker destroys a WoodWall and queues SQL deletion!
+        var map = new WorldMap();
+        map.SetTile("StartingValley_Center", 2, 0, 0f, WorldTileTypes.WoodWall);
+        var engine = new TickEngine(tickRatePerSecond: 30, worldMap: map);
+
+        var fireCopper = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "FlameCopper",
+            Stage = "Copper",
+            CoreAspect = AuraAspects.Fire,
+            CoreDensity = 150f,
+            MadraCurrent = 200f,
+            MadraMax = 200f,
+            ZoneId = "StartingValley_Center",
+            X = 0.5f,
+            Y = 0.5f,
+            Z = 0f
+        };
+        engine.EnterWorld("conn-fire", fireCopper);
+        engine.SetPlayerInput("conn-fire", new MovementInput(1f, 0f));
+        engine.StepOnce();
+        engine.SetPlayerInput("conn-fire", MovementInput.Zero);
+
+        // Cast Fire Striker twice -> 90 HP WoodWall shatters (2.2x Fire weakness)!
+        Assert.True(engine.TryCastStriker("conn-fire", out _, out _));
+        for (var i = 0; i < 25; i++) engine.StepOnce();
+        Assert.True(engine.TryCastStriker("conn-fire", out _, out _));
+
+        var (_, deletedTiles, _) = engine.DrainDirtyWorldGeometry();
+        Assert.Contains(deletedTiles, d => d.TileX == 2 && d.TileY == 0);
+        Assert.Equal(0, map.TileCount);
+
+        // 4. Live simulation: Earth Copper blasts open ground -> craters terrain downward by -0.25 Z!
+        var earthCopper = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "QuakeCopper",
+            Stage = "Copper",
+            CoreAspect = AuraAspects.Earth,
+            CoreDensity = 180f,
+            MadraCurrent = 200f,
+            MadraMax = 200f,
+            ZoneId = "StartingValley_Center",
+            X = 0.5f,
+            Y = 5.5f,
+            Z = 0f
+        };
+        engine.EnterWorld("conn-earth", earthCopper);
+        engine.SetPlayerInput("conn-earth", new MovementInput(1f, 0f));
+        engine.StepOnce();
+        engine.SetPlayerInput("conn-earth", MovementInput.Zero);
+
+        Assert.True(engine.TryCastStriker("conn-earth", out _, out _));
+        for (var i = 0; i < 25; i++) engine.StepOnce();
+        Assert.True(engine.TryCastStriker("conn-earth", out _, out _));
+
+        var (_, _, crateredVertices) = engine.DrainDirtyWorldGeometry();
+        Assert.NotEmpty(crateredVertices);
+        Assert.Contains(crateredVertices, v => v.Z < -0.1f);
+
+        // 5. PvP Player Health Damage: FlameCopper strikes a Water Foundation player (1.35x counter!)
+        var victim = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "WaterTarget",
+            Stage = "Foundation",
+            CoreAspect = AuraAspects.Water,
+            CoreDensity = 0f,
+            ZoneId = "StartingValley_Center",
+            X = 3.0f,
+            Y = 0.5f,
+            Z = 0f
+        };
+        engine.EnterWorld("conn-victim", victim);
+        for (var i = 0; i < 25; i++) engine.StepOnce();
+        Assert.True(engine.TryCastStriker("conn-fire", out _, out _));
+
+        engine.TryGetCharacterState("conn-victim", out var damagedVictim);
+        Assert.NotNull(damagedVictim);
+        Assert.True(damagedVictim!.Health < damagedVictim.MaxHealth,
+            $"Expected player to take damage from Striker (hp={damagedVictim.Health}/{damagedVictim.MaxHealth}).");
+        var snap = engine.BuildWorldSnapshotForConnection("conn-fire")!;
+        Assert.NotNull(snap.DamageEvents);
+        Assert.NotEmpty(snap.DamageEvents!);
+    }
+
+    [Fact]
+    public void LiveTuning_RoundTripsSqlConfig_ScalesDensityGapHealthAndRatesLive()
+    {
+        // 1. Round-trip serialization to/from SQL ServerConfigs dictionary
+        var custom = new GameTuningOptions
+        {
+            PlayerHealthMultiplier = 2.0f,
+            GroundHealth = 250f,
+            WallHealthMultiplier = 3.0f,
+            AbilityDamageMultiplier = 1.25f,
+            DensityDamageExponent = 2.5f,
+            DensityStepPerStage = 0.85f,
+            StrainMultiplier = 0.5f,
+            PassiveMadraRegenMultiplier = 4.0f,
+            CyclingIntakeMultiplier = 3.0f,
+            FocusSpeedMultiplier = 5.0f,
+            MadraCapExpansionMultiplier = 3.5f,
+            MoveSpeedMultiplier = 1.5f
+        };
+
+        var dict = custom.ToConfigDictionary();
+        Assert.True(dict.Count >= 22);
+        var hydrated = GameTuningOptions.FromConfigDictionary(dict);
+        Assert.Equal(2.0f, hydrated.PlayerHealthMultiplier);
+        Assert.Equal(250f, hydrated.GroundHealth);
+        Assert.Equal(3.0f, hydrated.WallHealthMultiplier);
+        Assert.Equal(2.5f, hydrated.DensityDamageExponent);
+        Assert.Equal(5.0f, hydrated.FocusSpeedMultiplier);
+
+        // 2. Exponential density gap: with Exponent 2.5 & Step 0.85, Jade (300) deals >5x Copper (100)!
+        var (copperDmg, _) = CombatRules.ComputeDamage(28f, 100f, 1f, 1f, AuraAspects.Fire, DamageTargetMaterial.Player, tuning: hydrated);
+        var (jadeDmg, _) = CombatRules.ComputeDamage(28f, 300f, 1f, 1f, AuraAspects.Fire, DamageTargetMaterial.Player, tuning: hydrated);
+        Assert.True(jadeDmg > copperDmg * 5.0f,
+            $"Expected steep tuning to make Jade ({jadeDmg}) hit >5x Copper ({copperDmg}).");
+
+        // 3. Live TickEngine tuning updates online players' MaxHealth, wall MaxHealth, and Focus/Strain rates!
+        var map = new WorldMap();
+        map.SetTile("StartingValley_Center", 2, 0, 0f, WorldTileTypes.WoodWall);
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+
+        var ch = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "TunedMonk",
+            Stage = "Copper",
+            CoreAspect = AuraAspects.Pure,
+            CoreDensity = 100f,
+            MadraCurrent = 80f,
+            MadraMax = 100f,
+            ZoneId = "StartingValley_Center",
+            X = 0f,
+            Y = 0f,
+            Z = 0f
+        };
+        engine.EnterWorld("conn-tune", ch);
+
+        engine.TryGetCharacterState("conn-tune", out var beforeState);
+        Assert.Equal(140f, beforeState!.MaxHealth);
+
+        engine.UpdateTuning(hydrated);
+
+        // Online player MaxHealth immediately doubles from 140 -> 280!
+        engine.TryGetCharacterState("conn-tune", out var afterState);
+        Assert.Equal(280f, afterState!.MaxHealth);
+        Assert.Equal(280f, afterState.Health);
+
+        // Placed WoodWall immediately scales from 180 -> 540 MaxHealth!
+        var snapAfter = engine.BuildWorldSnapshotForConnection("conn-tune")!;
+        var wallSnap = Assert.Single(snapAfter.WorldTiles!, t => t.TileX == 2 && t.TileY == 0);
+        Assert.Equal(540f, wallSnap.MaxHealth);
+        Assert.Equal(540f, wallSnap.Health);
+
+        // Focus speed 5x + Strain 0.5x applies live on ticks
+        engine.SetCoreAction("conn-tune", CoreAction.Focus);
+        for (var i = 0; i < 20; i++) engine.StepOnce(); // 1 second
+        engine.TryGetCharacterState("conn-tune", out var focusedState);
+        Assert.True(focusedState!.CoreDensity > 100.5f, $"Expected 5x focus speed to gain >0.5 density in 1s (got {focusedState.CoreDensity}).");
+        Assert.True(focusedState.ChannelHeat < 2.2f, $"Expected 0.5x strain to stay low after 1s focus (got {focusedState.ChannelHeat}).");
+    }
+
+    [Fact]
+    public void TuningPresets_PersistIndependentEditsPerPreset_AndSupportCustomPresets()
+    {
+        // Seed all built-in factory presets into a simulated ServerConfigs dictionary
+        var sqlConfigs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var preset in TuningPresetStore.BuildFactoryPresets())
+        {
+            foreach (var (k, v) in TuningPresetStore.ToConfigEntries(preset))
+            {
+                sqlConfigs[k] = v;
+            }
+        }
+
+        // Modify "fast-test" FocusSpeedMultiplier from 15.0 -> 2.75 and save it back
+        var loaded = TuningPresetStore.LoadPresetsFromConfigs(sqlConfigs);
+        var fast = Assert.Single(loaded, p => p.Id == "fast-test");
+        Assert.Equal(15.0f, fast.Values.FocusSpeedMultiplier);
+
+        var modifiedFast = fast with { Values = fast.Values with { FocusSpeedMultiplier = 2.75f, MoveSpeedMultiplier = 1.8f } };
+        foreach (var (k, v) in TuningPresetStore.ToConfigEntries(modifiedFast))
+        {
+            sqlConfigs[k] = v;
+        }
+
+        // Also add a custom preset ("Live Prod")
+        var liveProd = new TuningPreset(
+            TuningPresetStore.NormalizeId("Live Prod"),
+            "Live Prod",
+            IsBuiltIn: false,
+            Values: GameTuningOptions.Default with { DensityDamageExponent = 2.2f, GroundHealth = 180f });
+        foreach (var (k, v) in TuningPresetStore.ToConfigEntries(liveProd))
+        {
+            sqlConfigs[k] = v;
+        }
+
+        // Re-load all presets: Fast Testing keeps 2.75/1.8, Balanced stays 1.0, and Live Prod exists as custom!
+        var reloaded = TuningPresetStore.LoadPresetsFromConfigs(sqlConfigs);
+        Assert.Equal(4, reloaded.Count);
+
+        var reloadedFast = Assert.Single(reloaded, p => p.Id == "fast-test");
+        Assert.Equal(2.75f, reloadedFast.Values.FocusSpeedMultiplier);
+        Assert.Equal(1.8f, reloadedFast.Values.MoveSpeedMultiplier);
+        Assert.True(reloadedFast.IsBuiltIn);
+
+        var reloadedBalanced = Assert.Single(reloaded, p => p.Id == "balanced");
+        Assert.Equal(1.0f, reloadedBalanced.Values.FocusSpeedMultiplier);
+
+        var reloadedCustom = Assert.Single(reloaded, p => p.Id == "live-prod");
+        Assert.Equal("Live Prod", reloadedCustom.Name);
+        Assert.False(reloadedCustom.IsBuiltIn);
+        Assert.Equal(2.2f, reloadedCustom.Values.DensityDamageExponent);
+        Assert.Equal(180f, reloadedCustom.Values.GroundHealth);
+    }
 }

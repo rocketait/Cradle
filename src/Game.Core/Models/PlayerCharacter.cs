@@ -27,6 +27,16 @@ public sealed class PlayerCharacter
     public float Z { get; set; } = 0f;
 
     /// <summary>
+    /// Current physical vitality / health points of this character.
+    /// </summary>
+    public float Health { get; set; } = 100f;
+
+    /// <summary>
+    /// Maximum physical health points (scales upward on cultivation Stage breakthroughs).
+    /// </summary>
+    public float MaxHealth { get; set; } = 100f;
+
+    /// <summary>
     /// Dominant madra aspect stored in this character's core (Foundation starts as "Pure").
     /// </summary>
     public string CoreAspect { get; set; } = "Pure";
@@ -248,6 +258,8 @@ public sealed class PlayerCharacter
         X = X,
         Y = Y,
         Z = Z,
+        Health = Health,
+        MaxHealth = MaxHealth,
         CoreAspect = CoreAspect,
         AttunementAspect = AttunementAspect,
         AttunementProgress = AttunementProgress,

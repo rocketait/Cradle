@@ -575,6 +575,8 @@ const worldCanvas = new WorldCanvasRenderer(
         zoneLabel: byId<HTMLElement>("hud-zone-label"),
         stagePips: byId<HTMLElement>("hud-stage-pips"),
         coreSwitcher: byId<HTMLElement>("hud-core-switcher"),
+        healthText: byId<HTMLElement>("hud-health-text"),
+        healthFill: byId<HTMLElement>("hud-health-fill"),
         madraText: byId<HTMLElement>("hud-madra-text"),
         madraFill: byId<HTMLElement>("hud-madra-fill"),
         madraSwingMark: byId<HTMLElement>("hud-madra-swing-mark"),

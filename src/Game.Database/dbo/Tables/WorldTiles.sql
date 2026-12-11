@@ -6,6 +6,8 @@ CREATE TABLE [dbo].[WorldTiles]
     [TileY]     INT              NOT NULL,
     [Z]         REAL             NOT NULL CONSTRAINT [DF_WorldTiles_Z] DEFAULT (0),
     [TileType]  NVARCHAR(32)     NOT NULL,
+    [Health]    REAL             NOT NULL CONSTRAINT [DF_WorldTiles_Health] DEFAULT (180),
+    [MaxHealth] REAL             NOT NULL CONSTRAINT [DF_WorldTiles_MaxHealth] DEFAULT (180),
     [UpdatedAt] DATETIME2(7)     NOT NULL,
 
     CONSTRAINT [PK_WorldTiles] PRIMARY KEY CLUSTERED ([Id] ASC)

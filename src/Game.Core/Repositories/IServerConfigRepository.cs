@@ -9,5 +9,9 @@ public interface IServerConfigRepository
 
     Task SetValueAsync(string key, string value, CancellationToken ct = default);
 
+    Task SetValuesAsync(IReadOnlyDictionary<string, string> entries, CancellationToken ct = default);
+
+    Task DeleteByPrefixAsync(string keyPrefix, CancellationToken ct = default);
+
     Task<IReadOnlyDictionary<string, string>> GetAllAsync(CancellationToken ct = default);
 }

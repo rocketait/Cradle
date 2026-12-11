@@ -61,6 +61,20 @@ public static class WorldTileTypes
         IsFloor(tileType) || IsStairs(tileType);
 
     /// <summary>
+    /// Default structural durability (MaxHealth) for each world tile material type.
+    /// </summary>
+    public static float GetDefaultMaxHealth(string tileType) => tileType switch
+    {
+        StoneWall => 400f,
+        StoneFloor => 360f,
+        WoodWall => 180f,
+        WoodFloor => 150f,
+        Railing => 100f,
+        StairsNorth or StairsSouth or StairsEast or StairsWest => 220f,
+        _ => 200f
+    };
+
+    /// <summary>
     /// Quantizes a float Z elevation to 0.25-unit increments (e.g. 0.0, 0.25, 0.5, 1.0, -1.0)
     /// so stacked tiles at the same (TileX, TileY) have clean, deterministic SQL keys.
     /// </summary>
@@ -114,6 +128,10 @@ public sealed class WorldTile
 
     public string TileType { get; set; } = WorldTileTypes.StoneFloor;
 
+    public float Health { get; set; } = 180f;
+
+    public float MaxHealth { get; set; } = 180f;
+
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     public WorldTile Clone() => new()
@@ -124,6 +142,8 @@ public sealed class WorldTile
         TileY = TileY,
         Z = Z,
         TileType = TileType,
+        Health = Health,
+        MaxHealth = MaxHealth,
         UpdatedAt = UpdatedAt
     };
 }

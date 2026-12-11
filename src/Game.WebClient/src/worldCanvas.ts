@@ -1,5 +1,6 @@
 import {
     CoreOperationResult,
+    DamageEventSnapshot,
     ForgedConstructSnapshot,
     PlayerCharacterDto,
     PlayerCoreSnapshot,
@@ -60,6 +61,8 @@ export interface WorldHudElements {
     zoneLabel: HTMLElement;
     stagePips: HTMLElement;
     coreSwitcher: HTMLElement;
+    healthText: HTMLElement;
+    healthFill: HTMLElement;
     madraText: HTMLElement;
     madraFill: HTMLElement;
     madraSwingMark: HTMLElement;
@@ -171,6 +174,7 @@ export class WorldCanvasRenderer {
     private forgedConstructs: ForgedConstructSnapshot[] = [];
     private rulerZones: RulerZoneSnapshot[] = [];
     private worldTiles: WorldTileSnapshot[] = [];
+    private damageEvents: DamageEventSnapshot[] = [];
     private readonly terrainOverrides = new Map<string, number>();
     private lastRenderedStage = "";
     private lastCoreIdsKey = "";
@@ -291,6 +295,8 @@ export class WorldCanvasRenderer {
             chunkY,
             activeAction: "None",
             isBurned: false,
+            health: character.health ?? 100,
+            maxHealth: character.maxHealth ?? 100,
             isLocal: true
         });
 
@@ -352,6 +358,7 @@ export class WorldCanvasRenderer {
         this.forgedConstructs = [];
         this.rulerZones = [];
         this.worldTiles = [];
+        this.damageEvents = [];
 
         this.cameraX = character.x;
         this.cameraY = character.y;
@@ -501,6 +508,7 @@ export class WorldCanvasRenderer {
         this.auraCells = null;
         this.activeEffects = [];
         this.worldTiles = [];
+        this.damageEvents = [];
         this.terrainOverrides.clear();
         this.localCharacterId = null;
         this.isMounted = false;
@@ -535,6 +543,7 @@ export class WorldCanvasRenderer {
         this.forgedConstructs = snapshot.forgedConstructs ?? [];
         this.rulerZones = snapshot.rulerZones ?? [];
         this.worldTiles = snapshot.worldTiles ?? [];
+        this.damageEvents = snapshot.damageEvents ?? [];
         this.syncTerrainOverrides(snapshot.terrainVertices);
 
         const seenIds = new Set<string>();
@@ -568,6 +577,8 @@ export class WorldCanvasRenderer {
                 existing.isBurned = incoming.isBurned;
                 existing.activeEnforcerTarget = incoming.activeEnforcerTarget ?? null;
                 existing.activeEnforcerAspect = incoming.activeEnforcerAspect ?? null;
+                existing.health = incoming.health ?? existing.health;
+                existing.maxHealth = incoming.maxHealth ?? existing.maxHealth;
                 existing.isLocal = isLocal;
             } else {
                 this.entities.set(incoming.characterId, {
@@ -589,6 +600,8 @@ export class WorldCanvasRenderer {
                     isBurned: incoming.isBurned,
                     activeEnforcerTarget: incoming.activeEnforcerTarget ?? null,
                     activeEnforcerAspect: incoming.activeEnforcerAspect ?? null,
+                    health: incoming.health ?? 100,
+                    maxHealth: incoming.maxHealth ?? 100,
                     isLocal
                 });
             }
@@ -1293,6 +1306,7 @@ export class WorldCanvasRenderer {
 
             const rows: [string, string][] = [
                 ["Type", "Sacred Artist (Player)"],
+                ["Health", `${Math.round(entity.health)} / ${Math.round(entity.maxHealth)}`],
                 ["Activity", activity]
             ];
             if (entity.activeEnforcerTarget) {
@@ -1400,7 +1414,7 @@ export class WorldCanvasRenderer {
         const key =
             `tile:${tileX},${tileY}:${this.isAdminUser}:${this.copperSightEnabled}:${Math.round(selfZ * 4)}:` +
             `${groundZ.toFixed(2)}:${isSculpted}:` +
-            stack.map((t) => `${t.tileType}@${t.z.toFixed(2)}`).join(",") +
+            stack.map((t) => `${t.tileType}@${t.z.toFixed(2)}:${Math.round(t.health ?? 0)}`).join(",") +
             `:${auraCell ? `${auraCell.aspect}@${auraCell.density}@${Math.round(auraCell.amount)}` : "none"}`;
         if (!force && key === this.lastInspectRenderKey) {
             return;
@@ -1437,6 +1451,12 @@ export class WorldCanvasRenderer {
                 ["Elevation", relLabel],
                 ["Terrain", slope > 0.82 ? "Impassable Cliff" : "Walkable"]
             ];
+            if (primaryTile && primaryTile.maxHealth) {
+                rows.push(["Durability", `${Math.round(primaryTile.health ?? primaryTile.maxHealth)} / ${Math.round(primaryTile.maxHealth)}`]);
+                rows.push(["Weakness", this.describeMaterialWeakness(primaryTile.tileType)]);
+            } else {
+                rows.push(["Weakness", "Earth (2.4x), Force (1.75x)"]);
+            }
             if (auraCell && this.copperSightEnabled) {
                 const aspectLabel = auraCell.secondaryAspect
                     ? `${auraCell.aspect} + ${auraCell.secondaryAspect}`
@@ -1488,12 +1508,15 @@ export class WorldCanvasRenderer {
                 const zSign = tile.z > 0 ? "+" : "";
                 title.textContent = `${tile.tileType} @ Z ${zSign}${tile.z.toFixed(2)}`;
                 const relGround = tile.z - groundZ;
+                const hpTag = tile.maxHealth
+                    ? ` • HP ${Math.round(tile.health ?? tile.maxHealth)}/${Math.round(tile.maxHealth)}`
+                    : "";
                 const sub = document.createElement("small");
-                sub.textContent = Math.abs(relGround) <= 0.15
+                sub.textContent = (Math.abs(relGround) <= 0.15
                     ? "Flush on ground"
                     : relGround > 0
                         ? `Elevated +${relGround.toFixed(2)} above terrain`
-                        : `Underground ${relGround.toFixed(2)} below terrain`;
+                        : `Underground ${relGround.toFixed(2)} below terrain`) + hpTag;
                 meta.appendChild(title);
                 meta.appendChild(sub);
 
@@ -2178,7 +2201,12 @@ export class WorldCanvasRenderer {
             ctx.restore();
         }
 
-        // 3. Inspected target selection outline (players & admins)
+        // 3. Floating combat & destruction damage numbers
+        if (this.damageEvents.length > 0) {
+            this.drawDamageEvents(ctx, w, h);
+        }
+
+        // 4. Inspected target selection outline (players & admins)
         if (this.inspectedTarget) {
             this.drawInspectHighlight(ctx, w, h);
         }
@@ -2293,6 +2321,8 @@ export class WorldCanvasRenderer {
             ctx.fillStyle = `rgba(5, 10, 18, ${shadeAlpha.toFixed(2)})`;
             ctx.fillRect(sx, sy, s + 1, s + (showExposedSouthEdge ? 7 : 1));
         }
+
+        this.drawTileDamageOverlay(ctx, sx, sy, s, tile);
 
         ctx.restore();
     }
@@ -2500,6 +2530,83 @@ export class WorldCanvasRenderer {
         if (shadeAlpha > 0) {
             ctx.fillStyle = `rgba(5, 10, 18, ${shadeAlpha.toFixed(2)})`;
             ctx.fillRect(sx, sy - WALL_HEIGHT_PX, s + 1, s + WALL_HEIGHT_PX + 1);
+        }
+
+        this.drawTileDamageOverlay(ctx, sx, tile.tileType === "Railing" ? sy : sy - WALL_HEIGHT_PX, s, tile);
+
+        ctx.restore();
+    }
+
+    private describeMaterialWeakness(tileType: string): string {
+        if (tileType === "StoneWall" || tileType === "StoneFloor") {
+            return "Earth (1.85x), Force (1.65x)";
+        }
+        return "Fire (2.2x), Sword (1.45x)";
+    }
+
+    private drawTileDamageOverlay(
+        ctx: CanvasRenderingContext2D,
+        sx: number,
+        sy: number,
+        s: number,
+        tile: WorldTileSnapshot
+    ): void {
+        if (!tile.maxHealth || tile.health === undefined || tile.health >= tile.maxHealth - 0.1) {
+            return;
+        }
+        const ratio = Math.max(0, Math.min(1, tile.health / tile.maxHealth));
+        const damageFrac = 1 - ratio;
+
+        // Draw crisp fracture crack lines proportional to structural damage
+        ctx.strokeStyle = `rgba(15, 23, 42, ${(0.45 + damageFrac * 0.45).toFixed(2)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(sx + s * 0.22, sy + s * 0.20);
+        ctx.lineTo(sx + s * 0.48, sy + s * 0.44);
+        ctx.lineTo(sx + s * 0.36, sy + s * 0.72);
+        if (damageFrac > 0.35) {
+            ctx.moveTo(sx + s * 0.48, sy + s * 0.44);
+            ctx.lineTo(sx + s * 0.78, sy + s * 0.62);
+        }
+        if (damageFrac > 0.65) {
+            ctx.moveTo(sx + s * 0.68, sy + s * 0.18);
+            ctx.lineTo(sx + s * 0.48, sy + s * 0.44);
+        }
+        ctx.stroke();
+
+        // Compact structural durability bar at the top edge of the damaged tile
+        const barW = s - 8;
+        const barH = 4;
+        const bx = sx + 4;
+        const by = sy + 4;
+        ctx.fillStyle = "rgba(2, 6, 14, 0.78)";
+        ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+        ctx.fillStyle = ratio > 0.5 ? "#f59e0b" : "#ef4444";
+        ctx.fillRect(bx, by, Math.max(1, barW * ratio), barH);
+    }
+
+    private drawDamageEvents(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+        ctx.save();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        for (const ev of this.damageEvents) {
+            const sx = this.worldToScreenX(ev.x, width);
+            const sy = this.worldToScreenY(ev.y, height, ev.z) - ev.progress * 36;
+            const alpha = Math.max(0, 1 - ev.progress * ev.progress);
+            const rgb = ASPECT_COLORS[ev.aspect] ?? "248, 250, 252";
+            const isCritTag = ev.tag === "WEAK!" || ev.tag === "BROKEN!" || ev.tag === "CRATER!" || ev.tag === "KO!";
+
+            ctx.globalAlpha = alpha;
+            const label = ev.tag ? `-${Math.round(ev.amount)} ${ev.tag}` : `-${Math.round(ev.amount)}`;
+            ctx.font = isCritTag
+                ? '800 13px "Segoe UI", system-ui, sans-serif'
+                : '700 12px "Segoe UI", system-ui, sans-serif';
+            ctx.strokeStyle = "rgba(2, 6, 14, 0.9)";
+            ctx.lineWidth = 3;
+            ctx.strokeText(label, sx, sy);
+            ctx.fillStyle = isCritTag ? "#fde047" : `rgb(${rgb})`;
+            ctx.fillText(label, sx, sy);
         }
 
         ctx.restore();
@@ -3019,6 +3126,19 @@ export class WorldCanvasRenderer {
             : "";
         ctx.fillText(`${entity.stage}${zDeltaTag}`, sx, sy - radius + 2);
 
+        // Overhead mini health bar whenever a player is below full health
+        if (entity.maxHealth > 0 && entity.health < entity.maxHealth - 0.1) {
+            const ratio = Math.max(0, Math.min(1, entity.health / entity.maxHealth));
+            const barW = 36;
+            const barH = 5;
+            const bx = sx - barW * 0.5;
+            const by = sy + radius + 6;
+            ctx.fillStyle = "rgba(2, 6, 14, 0.8)";
+            ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+            ctx.fillStyle = ratio > 0.4 ? "#22c55e" : "#ef4444";
+            ctx.fillRect(bx, by, barW * ratio, barH);
+        }
+
         ctx.restore();
     }
 
@@ -3296,6 +3416,13 @@ export class WorldCanvasRenderer {
     private updateDynamicHud(): void {
         const localPlayer = this.getLocalPlayer();
         if (localPlayer) {
+            const hpPct = localPlayer.maxHealth > 0
+                ? Math.min(100, Math.max(0, (localPlayer.health / localPlayer.maxHealth) * 100))
+                : 100;
+            this.hud.healthText.textContent = `${Math.round(localPlayer.health)} / ${Math.round(localPlayer.maxHealth)}`;
+            this.hud.healthFill.style.width = `${hpPct.toFixed(1)}%`;
+            this.hud.healthFill.classList.toggle("low-hp", hpPct <= 35);
+
             this.hud.coordsLabel.textContent =
                 `(${localPlayer.targetX.toFixed(2)}, ${localPlayer.targetY.toFixed(2)}, Z:${localPlayer.targetZ.toFixed(2)})`;
             const zSign = localPlayer.targetZ > 0.01 ? "+" : "";

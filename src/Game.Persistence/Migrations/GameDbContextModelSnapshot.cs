@@ -109,6 +109,9 @@ namespace Game.Persistence.Migrations
                     b.Property<float>("FocusEfficiencyMultiplier")
                         .HasColumnType("real");
 
+                    b.Property<float>("Health")
+                        .HasColumnType("real");
+
                     b.Property<DateTime>("LastSeenAt")
                         .HasColumnType("datetime2");
 
@@ -119,6 +122,9 @@ namespace Game.Persistence.Migrations
                         .HasColumnType("real");
 
                     b.Property<float>("MadraRegenRate")
+                        .HasColumnType("real");
+
+                    b.Property<float>("MaxHealth")
                         .HasColumnType("real");
 
                     b.Property<string>("Name")
@@ -448,6 +454,12 @@ namespace Game.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<float>("Health")
+                        .HasColumnType("real");
+
+                    b.Property<float>("MaxHealth")
+                        .HasColumnType("real");
 
                     b.Property<string>("TileType")
                         .IsRequired()
