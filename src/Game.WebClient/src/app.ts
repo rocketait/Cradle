@@ -52,9 +52,330 @@ function byId<T extends HTMLElement>(id: string): T {
     return element as T;
 }
 
-// Header elements
+// Header & Network Status elements
 const signalrBadge = byId<HTMLSpanElement>("signalr-badge");
+const headerPingBadge = byId<HTMLSpanElement>("header-ping-badge");
 const headerAdminLink = byId<HTMLAnchorElement>("header-admin-link");
+const connectionBanner = byId<HTMLElement>("connection-banner");
+const connectionBannerText = byId<HTMLElement>("connection-banner-text");
+const retryConnectionButton = byId<HTMLButtonElement>("btn-retry-connection");
+const hudNetworkPill = byId<HTMLElement>("hud-network-pill");
+const hudNetworkText = byId<HTMLElement>("hud-network-text");
+
+// Live Network Telemetry (Ping RTT, Jitter, Dropped Packets/Ticks, & Server Stall/Offline Detection)
+type ConnectionPhase = "connecting" | "online" | "reconnecting" | "offline";
+
+interface PingProbeRecord {
+    atMs: number;
+    ok: boolean;
+    rttMs: number;
+}
+
+interface TickGapRecord {
+    atMs: number;
+    expected: number;
+    missed: number;
+}
+
+const netStats = {
+    phase: "connecting" as ConnectionPhase,
+    pingMs: null as number | null,
+    jitterMs: 0,
+    packetLossPct: 0,
+    lastStatusAt: 0,
+    lastWorldStateAt: 0,
+    lastWorldTick: null as number | null,
+    consecutivePingFailures: 0,
+    probes: [] as PingProbeRecord[],
+    tickGaps: [] as TickGapRecord[],
+    pingInFlight: false,
+    retryTimer: null as number | null,
+    monitorStarted: false
+};
+
+function resetWorldNetCounters(): void {
+    netStats.lastWorldStateAt = performance.now();
+    netStats.lastWorldTick = null;
+    netStats.tickGaps = [];
+}
+
+function recordWorldSnapshotArrival(serverTick: number): void {
+    const now = performance.now();
+    netStats.lastWorldStateAt = now;
+    netStats.lastStatusAt = now;
+
+    if (netStats.lastWorldTick !== null) {
+        const delta = serverTick - netStats.lastWorldTick;
+        // Ignore delta <= 0 (duplicate immediate reply snapshots on same tick) and huge jumps after reconnect.
+        if (delta >= 1 && delta <= 120) {
+            netStats.tickGaps.push({
+                atMs: now,
+                expected: delta,
+                missed: delta - 1
+            });
+        }
+    }
+    netStats.lastWorldTick = serverTick;
+    pruneAndComputeNetworkHealth(now);
+}
+
+function pruneAndComputeNetworkHealth(now: number): void {
+    const tickWindowCutoff = now - 6000;
+    while (netStats.tickGaps.length > 0 && netStats.tickGaps[0].atMs < tickWindowCutoff) {
+        netStats.tickGaps.shift();
+    }
+
+    const probeWindowCutoff = now - 22000;
+    while (netStats.probes.length > 0 && netStats.probes[0].atMs < probeWindowCutoff) {
+        netStats.probes.shift();
+    }
+
+    // Compute ping RTT + jitter from successful probes in the rolling window.
+    const okProbes = netStats.probes.filter((p) => p.ok);
+    if (okProbes.length > 0) {
+        const latest = okProbes[okProbes.length - 1];
+        netStats.pingMs = latest.rttMs;
+        if (okProbes.length >= 2) {
+            let diffSum = 0;
+            for (let i = 1; i < okProbes.length; i++) {
+                diffSum += Math.abs(okProbes[i].rttMs - okProbes[i - 1].rttMs);
+            }
+            netStats.jitterMs = Math.round(diffSum / (okProbes.length - 1));
+        } else {
+            netStats.jitterMs = 0;
+        }
+    }
+
+    // Combine probe timeouts and skipped world tick snapshots into a single clean packet-loss %.
+    const probeFailed = netStats.probes.filter((p) => !p.ok).length;
+    const probeLossPct = netStats.probes.length > 0 ? (probeFailed / netStats.probes.length) * 100 : 0;
+
+    let tickExpected = 0;
+    let tickMissed = 0;
+    for (const g of netStats.tickGaps) {
+        tickExpected += g.expected;
+        tickMissed += g.missed;
+    }
+    const tickLossPct = tickExpected >= 10 ? (tickMissed / tickExpected) * 100 : 0;
+    netStats.packetLossPct = Math.round(Math.max(probeLossPct, tickLossPct));
+
+    renderNetworkUi(now);
+}
+
+function renderNetworkUi(now = performance.now()): void {
+    const browserOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+    const worldStallMs =
+        state.screen === "world" && netStats.lastWorldStateAt > 0
+            ? now - netStats.lastWorldStateAt
+            : 0;
+    const statusStallMs =
+        netStats.phase === "online" && netStats.lastStatusAt > 0
+            ? now - netStats.lastStatusAt
+            : 0;
+
+    const isHardOffline = browserOffline || netStats.phase === "offline";
+    const isReconnecting = netStats.phase === "reconnecting";
+    const isConnecting = netStats.phase === "connecting";
+    const isServerUnresponsive =
+        netStats.phase === "online" &&
+        (netStats.consecutivePingFailures >= 2 || worldStallMs >= 2500 || statusStallMs >= 4500);
+    const isStalledPacketFeed =
+        netStats.phase === "online" &&
+        !isServerUnresponsive &&
+        (worldStallMs >= 750 || netStats.consecutivePingFailures === 1);
+
+    const ping = netStats.pingMs;
+    const loss = netStats.packetLossPct;
+    const jitter = netStats.jitterMs;
+
+    const hasSevereIssue = isHardOffline || isServerUnresponsive || loss >= 10 || (ping !== null && ping >= 240);
+    const hasModerateIssue =
+        isReconnecting ||
+        isConnecting ||
+        isStalledPacketFeed ||
+        loss >= 2 ||
+        jitter >= 45 ||
+        (ping !== null && ping >= 100);
+
+    // 1. Update Login/Header Realm & Ping Badges
+    if (isHardOffline) {
+        setBadge(signalrBadge, browserOffline ? "No Internet" : "Offline", "err");
+        setBadge(headerPingBadge, "Offline", "err");
+    } else if (isReconnecting) {
+        setBadge(signalrBadge, "Reconnecting...", "warn");
+        setBadge(headerPingBadge, "Retry...", "warn");
+    } else if (isConnecting) {
+        setBadge(signalrBadge, "Connecting...", "warn");
+        setBadge(headerPingBadge, "-- ms", "warn");
+    } else if (isServerUnresponsive) {
+        setBadge(signalrBadge, "Unresponsive", "err");
+        setBadge(headerPingBadge, "Timeout", "err");
+    } else {
+        setBadge(signalrBadge, "Online", "ok");
+        const pingLabel = ping !== null ? `${ping} ms` : "-- ms";
+        const pingClass = hasSevereIssue ? "err" : hasModerateIssue ? "warn" : "ok";
+        setBadge(headerPingBadge, loss >= 2 ? `${pingLabel} (${loss}% loss)` : pingLabel, pingClass);
+    }
+
+    // 2. Update Always-Visible In-World Compact Network Pill (Desktop & Mobile!)
+    const pillClass = hasSevereIssue ? "net-pill net-bad" : hasModerateIssue ? "net-pill net-warn" : "net-pill net-good";
+    hudNetworkPill.className = pillClass;
+
+    if (isHardOffline) {
+        hudNetworkText.textContent = "Offline";
+    } else if (isReconnecting) {
+        hudNetworkText.textContent = "Reconnecting";
+    } else if (isConnecting) {
+        hudNetworkText.textContent = "Connecting";
+    } else if (isServerUnresponsive) {
+        hudNetworkText.textContent = "No Reply";
+    } else if (isStalledPacketFeed) {
+        hudNetworkText.textContent = `Lag ${(worldStallMs / 1000).toFixed(1)}s`;
+    } else {
+        const pingStr = ping !== null ? `${ping} ms` : "-- ms";
+        hudNetworkText.textContent = loss >= 2 ? `${pingStr} · ${loss}%` : pingStr;
+    }
+
+    hudNetworkPill.title =
+        `Status: ${isHardOffline ? "Offline" : isServerUnresponsive ? "Server Unresponsive" : netStats.phase}` +
+        ` • Ping: ${ping !== null ? `${ping} ms` : "--"}` +
+        ` • Jitter: ${jitter} ms` +
+        ` • Packet Loss: ${loss}%`;
+
+    // 3. Update Prominent Global Connection / Packet Loss Alert Banner
+    if (isHardOffline) {
+        connectionBanner.className = "connection-banner banner-err";
+        connectionBannerText.textContent = browserOffline
+            ? "Device offline — check your Wi-Fi or cellular connection."
+            : "Server offline or unreachable — retrying automatically...";
+        retryConnectionButton.classList.remove("hidden");
+    } else if (isReconnecting) {
+        connectionBanner.className = "connection-banner banner-warn";
+        connectionBannerText.textContent = "Connection lost — reconnecting to realm...";
+        retryConnectionButton.classList.add("hidden");
+    } else if (isServerUnresponsive) {
+        connectionBanner.className = "connection-banner banner-err";
+        const sec = (Math.max(worldStallMs, statusStallMs) / 1000).toFixed(1);
+        connectionBannerText.textContent = `Server not responding (${sec}s) — possible outage or dropped connection.`;
+        retryConnectionButton.classList.remove("hidden");
+    } else if (isStalledPacketFeed) {
+        connectionBanner.className = "connection-banner banner-warn";
+        connectionBannerText.textContent =
+            worldStallMs >= 750
+                ? `Network stall (${(worldStallMs / 1000).toFixed(1)}s without world updates) — packet loss detected.`
+                : "Ping timeout detected — checking connection stability...";
+        retryConnectionButton.classList.add("hidden");
+    } else if (netStats.phase === "online" && (loss >= 5 || (ping !== null && ping >= 200))) {
+        connectionBanner.className = loss >= 10 || (ping !== null && ping >= 260)
+            ? "connection-banner banner-err"
+            : "connection-banner banner-warn";
+        const parts: string[] = [];
+        if (ping !== null && ping >= 150) parts.push(`high ping ${ping} ms`);
+        if (loss >= 5) parts.push(`${loss}% dropped packets`);
+        if (jitter >= 45) parts.push(`${jitter} ms jitter`);
+        connectionBannerText.textContent = `Network issues detected: ${parts.join(" • ")}`;
+        retryConnectionButton.classList.add("hidden");
+    } else {
+        connectionBanner.classList.add("hidden");
+    }
+}
+
+async function runPingProbe(): Promise<void> {
+    if (!hubConnection || hubConnection.state !== "Connected" || netStats.pingInFlight) {
+        return;
+    }
+
+    netStats.pingInFlight = true;
+    const sentAt = performance.now();
+    const sentRounded = Math.round(sentAt);
+
+    let timeoutHandle: number | null = null;
+    try {
+        const timeoutPromise = new Promise<never>((_, reject) => {
+            timeoutHandle = window.setTimeout(() => reject(new Error("Ping timeout")), 2500);
+        });
+        await Promise.race([hubConnection.invoke<number>("Ping", sentRounded), timeoutPromise]);
+        const rtt = Math.max(1, Math.round(performance.now() - sentAt));
+        netStats.consecutivePingFailures = 0;
+        netStats.probes.push({ atMs: performance.now(), ok: true, rttMs: rtt });
+    } catch {
+        netStats.consecutivePingFailures++;
+        netStats.probes.push({ atMs: performance.now(), ok: false, rttMs: 2500 });
+    } finally {
+        if (timeoutHandle !== null) {
+            window.clearTimeout(timeoutHandle);
+        }
+        netStats.pingInFlight = false;
+        pruneAndComputeNetworkHealth(performance.now());
+    }
+}
+
+function startNetworkMonitorLoops(): void {
+    if (netStats.monitorStarted) {
+        return;
+    }
+    netStats.monitorStarted = true;
+
+    window.setInterval(() => {
+        void runPingProbe();
+    }, 2000);
+
+    window.setInterval(() => {
+        pruneAndComputeNetworkHealth(performance.now());
+    }, 500);
+
+    window.addEventListener("offline", () => renderNetworkUi());
+    window.addEventListener("online", () => {
+        renderNetworkUi();
+        if (netStats.phase === "offline") {
+            void manualRetryConnection();
+        }
+    });
+}
+
+function scheduleOfflineAutoRetry(): void {
+    if (netStats.retryTimer !== null) {
+        return;
+    }
+    netStats.retryTimer = window.setTimeout(() => {
+        netStats.retryTimer = null;
+        if (netStats.phase === "offline") {
+            void manualRetryConnection();
+        }
+    }, 5000);
+}
+
+async function manualRetryConnection(): Promise<void> {
+    if (netStats.retryTimer !== null) {
+        window.clearTimeout(netStats.retryTimer);
+        netStats.retryTimer = null;
+    }
+
+    if (hubConnection && hubConnection.state === "Connected") {
+        netStats.phase = "online";
+        netStats.consecutivePingFailures = 0;
+        void runPingProbe();
+        renderNetworkUi();
+        return;
+    }
+
+    netStats.phase = "reconnecting";
+    renderNetworkUi();
+
+    if (hubConnection) {
+        try {
+            await hubConnection.stop();
+        } catch {
+            // Ignore stop errors before fresh start.
+        }
+        hubConnection = null;
+    }
+
+    const connected = await startSignalR();
+    if (connected && state.screen === "world" && state.activeCharacter) {
+        await ensureActiveWorldSession();
+    }
+}
 
 // Screen containers
 const loginView = byId<HTMLElement>("login-view");
@@ -229,6 +550,18 @@ async function setWorldTile(tileX: number, tileY: number, z: number, tileType: s
     }
 }
 
+async function sculptTerrain(vertexX: number, vertexY: number, mode: string, targetZ: number): Promise<CoreOperationResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", character: null };
+    }
+
+    try {
+        return await hubConnection.invoke<CoreOperationResult>("SculptTerrain", vertexX, vertexY, mode, targetZ);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, character: null };
+    }
+}
+
 const worldCanvas = new WorldCanvasRenderer(
     byId<HTMLCanvasElement>("world-canvas"),
     {
@@ -287,7 +620,12 @@ const worldCanvas = new WorldCanvasRenderer(
         buildZMatchButton: byId<HTMLButtonElement>("btn-build-z-match"),
         buildDoneButton: byId<HTMLButtonElement>("btn-build-done"),
         buildZLabel: byId<HTMLElement>("build-z-label"),
-        buildBrushPalette: byId<HTMLElement>("build-brush-palette")
+        buildBrushPalette: byId<HTMLElement>("build-brush-palette"),
+        inspectCard: byId<HTMLElement>("hud-inspect-card"),
+        inspectTitle: byId<HTMLElement>("inspect-title"),
+        inspectBadge: byId<HTMLElement>("inspect-badge"),
+        inspectBody: byId<HTMLElement>("inspect-body"),
+        inspectCloseButton: byId<HTMLButtonElement>("btn-close-inspect")
     },
     sendMovementInput,
     sendCoreAction,
@@ -295,7 +633,8 @@ const worldCanvas = new WorldCanvasRenderer(
     castTechnique,
     selectCore,
     setCoreTargetRatio,
-    setWorldTile
+    setWorldTile,
+    sculptTerrain
 );
 const worldLeaveButton = byId<HTMLButtonElement>("world-leave-btn");
 const openCharacterButton = byId<HTMLButtonElement>("btn-open-character");
@@ -744,9 +1083,11 @@ async function handleEnterWorld(characterId: string): Promise<void> {
         }
 
         state.activeCharacter = result.character;
+        resetWorldNetCounters();
         navigateTo("world");
         characterWindow.setCharacterIdentity(result.character.name, result.character.stage);
         worldCanvas.mount(result.character);
+        renderNetworkUi();
     } catch (error) {
         setFeedback(rosterMessage, `EnterWorld error: ${(error as Error).message}`, true);
     }
@@ -764,6 +1105,9 @@ async function handleLeaveWorld(): Promise<void> {
     }
 
     state.activeCharacter = null;
+    netStats.lastWorldStateAt = 0;
+    netStats.lastWorldTick = null;
+    netStats.tickGaps = [];
 
     if (state.currentAccount) {
         navigateTo("character-select");
@@ -772,41 +1116,56 @@ async function handleLeaveWorld(): Promise<void> {
     } else {
         navigateTo("login");
     }
+    renderNetworkUi();
 }
 
 // --- SignalR Connection & Boot ---
 
-async function startSignalR(): Promise<void> {
+async function startSignalR(): Promise<boolean> {
+    startNetworkMonitorLoops();
+
     if (typeof signalR === "undefined") {
+        netStats.phase = "offline";
         setBadge(signalrBadge, "Client Error", "err");
-        return;
+        renderNetworkUi();
+        return false;
     }
 
-    setBadge(signalrBadge, "Connecting...", "warn");
+    netStats.phase = "connecting";
+    renderNetworkUi();
 
     hubConnection = new signalR.HubConnectionBuilder()
         .withUrl("/gamehub")
-        .withAutomaticReconnect()
+        .withAutomaticReconnect([0, 1500, 3000, 5000, 8000, 12000])
         .configureLogging(signalR.LogLevel.Warning)
         .build();
 
     hubConnection.on<ServerStatusSnapshot>("ReceiveServerStatus", (snapshot) => {
+        netStats.lastStatusAt = performance.now();
         worldCanvas.setServerTick(snapshot.currentTick);
         hudTickRateBadge.textContent = `Live ${snapshot.tickRate} tps`;
     });
 
     hubConnection.on<WorldStateSnapshot>("ReceiveWorldState", (snapshot) => {
+        recordWorldSnapshotArrival(snapshot.serverTick);
         worldCanvas.applyWorldSnapshot(snapshot);
         const selfEntity = snapshot.entities.find((e) => e.characterId === snapshot.selfCharacterId);
         characterWindow.applyCoreSnapshot(snapshot.selfCore, selfEntity?.stage);
     });
 
     hubConnection.onreconnecting(() => {
-        setBadge(signalrBadge, "Reconnecting...", "warn");
+        netStats.phase = "reconnecting";
+        renderNetworkUi();
     });
 
     hubConnection.onreconnected(() => {
-        setBadge(signalrBadge, "Online", "ok");
+        netStats.phase = "online";
+        netStats.consecutivePingFailures = 0;
+        netStats.lastStatusAt = performance.now();
+        resetWorldNetCounters();
+        void runPingProbe();
+        renderNetworkUi();
+
         if (state.screen === "world" && state.activeCharacter) {
             void ensureActiveWorldSession().then((rejoined) => {
                 if (!rejoined && state.screen === "world") {
@@ -819,20 +1178,25 @@ async function startSignalR(): Promise<void> {
     });
 
     hubConnection.onclose(() => {
-        setBadge(signalrBadge, "Offline", "err");
-        if (state.screen === "world") {
-            state.activeCharacter = null;
-            navigateTo(state.currentAccount ? "character-select" : "login");
-            setFeedback(rosterMessage, "Disconnected from realm.", true);
-        }
+        netStats.phase = "offline";
+        renderNetworkUi();
+        scheduleOfflineAutoRetry();
     });
 
     try {
         await hubConnection.start();
-        setBadge(signalrBadge, "Online", "ok");
+        netStats.phase = "online";
+        netStats.consecutivePingFailures = 0;
+        netStats.lastStatusAt = performance.now();
+        void runPingProbe();
+        renderNetworkUi();
+        return true;
     } catch (error) {
-        setBadge(signalrBadge, "Offline", "err");
+        netStats.phase = "offline";
+        renderNetworkUi();
         setFeedback(loginMessage, `Realm connection failed: ${(error as Error).message}`, true);
+        scheduleOfflineAutoRetry();
+        return false;
     }
 }
 
@@ -891,6 +1255,10 @@ worldLeaveButton.addEventListener("click", () => {
 
 openCharacterButton.addEventListener("click", () => {
     characterWindow.toggle();
+});
+
+retryConnectionButton.addEventListener("click", () => {
+    void manualRetryConnection();
 });
 
 window.addEventListener("keydown", (event) => {

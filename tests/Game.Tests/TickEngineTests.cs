@@ -1880,18 +1880,20 @@ public sealed class TickEngineTests
     }
 
     [Fact]
-    public void ProceduralOuterChunkAuraPockets_HaveLargeReservoirs()
+    public void SeededSqlAuraSources_HaveLargeReservoirs_AndEmptyFieldHasNoHardcodedAura()
     {
         var field = new VitalAuraField();
 
-        // Sample an outer chunk (1, 1) and verify its natural procedural pocket has substantial peak amount (> 600).
-        var cells = field.SampleNeighborhood("StartingValley_Center", new ChunkCoord(1, 1), radius: 0);
-        Assert.NotEmpty(cells);
-        var maxAmount = cells.Max(c => c.Amount);
-        Assert.True(maxAmount >= 600f, $"Expected outer procedural aura chunk to have a large reservoir (>= 600), got {maxAmount:F1}");
+        // With no SQL sources loaded, VitalAuraField contains zero hardcoded world aura.
+        Assert.Empty(field.SampleNeighborhood("StartingValley_Center", new ChunkCoord(1, 1), radius: 0));
 
-        // Also verify handcrafted StartingValley landmarks were boosted well above old 320 cap.
-        var fireLandmark = field.SampleAt("StartingValley_Center", 11f, 6f);
-        Assert.True(fireLandmark.Amount >= 1000f, $"Expected Fire landmark reservoir >= 1000, got {fireLandmark.Amount:F1}");
+        // Once SQL starter sources are loaded, reservoirs are substantial (>= 1000 peak).
+        field.LoadSources(VitalAuraField.BuildStarterValleySources("StartingValley_Center"));
+        var fireSource = field.SampleAt("StartingValley_Center", 11f, 6f);
+        Assert.True(fireSource.Amount >= 1000f, $"Expected Fire aura source reservoir >= 1000, got {fireSource.Amount:F1}");
+
+        var cells = field.SampleNeighborhood("StartingValley_Center", new ChunkCoord(0, 0), radius: 1);
+        Assert.NotEmpty(cells);
+        Assert.True(cells.Max(c => c.Amount) >= 1000f);
     }
 }

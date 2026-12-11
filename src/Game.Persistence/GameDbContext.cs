@@ -23,6 +23,10 @@ public sealed class GameDbContext : DbContext
 
     public DbSet<WorldTile> WorldTiles => Set<WorldTile>();
 
+    public DbSet<TerrainVertex> TerrainVertices => Set<TerrainVertex>();
+
+    public DbSet<WorldAuraSource> AuraSources => Set<WorldAuraSource>();
+
     public DbSet<ServerConfig> ServerConfigs => Set<ServerConfig>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -175,6 +179,46 @@ public sealed class GameDbContext : DbContext
 
             entity.HasIndex(t => new { t.ZoneId, t.TileX, t.TileY, t.Z })
                 .IsUnique();
+        });
+
+        modelBuilder.Entity<TerrainVertex>(entity =>
+        {
+            entity.ToTable("TerrainVertices");
+            entity.HasKey(v => v.Id);
+
+            entity.Property(v => v.ZoneId)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.HasIndex(v => new { v.ZoneId, v.VertexX, v.VertexY })
+                .IsUnique();
+        });
+
+        modelBuilder.Entity<WorldAuraSource>(entity =>
+        {
+            entity.ToTable("AuraSources");
+            entity.HasKey(s => s.Id);
+
+            entity.Property(s => s.ZoneId)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.Property(s => s.Name)
+                .IsRequired()
+                .HasMaxLength(80);
+
+            entity.Property(s => s.SourceKind)
+                .IsRequired()
+                .HasMaxLength(32);
+
+            entity.Property(s => s.Aspect)
+                .IsRequired()
+                .HasMaxLength(32);
+
+            entity.Property(s => s.SecondaryAspect)
+                .HasMaxLength(32);
+
+            entity.HasIndex(s => new { s.ZoneId, s.IsActive });
         });
 
         modelBuilder.Entity<ServerConfig>(entity =>

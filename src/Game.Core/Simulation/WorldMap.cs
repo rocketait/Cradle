@@ -12,16 +12,21 @@ public sealed class WorldMap
 {
     public const float PlayerRadius = 0.28f;
     public const float MaxStepHeight = 0.44f;
+    public const float MaxWalkableSlope = 0.88f;
 
     private readonly record struct TileKey(string ZoneId, int TileX, int TileY, int ZKey);
     private readonly record struct ColumnKey(string ZoneId, int TileX, int TileY);
+    private readonly record struct VertexKey(string ZoneId, int VertexX, int VertexY);
     private readonly record struct ZoneChunkKey(string ZoneId, ChunkCoord Chunk);
 
     private readonly Dictionary<TileKey, WorldTile> _tiles = new();
     private readonly Dictionary<ColumnKey, List<WorldTile>> _columns = new();
     private readonly Dictionary<ZoneChunkKey, HashSet<TileKey>> _chunkIndex = new();
+    private readonly Dictionary<VertexKey, TerrainVertex> _terrainVertices = new();
+    private readonly Dictionary<ZoneChunkKey, HashSet<VertexKey>> _terrainChunkIndex = new();
 
     public int TileCount => _tiles.Count;
+    public int TerrainVertexCount => _terrainVertices.Count;
 
     public void LoadTiles(IEnumerable<WorldTile> tiles)
     {
@@ -158,6 +163,242 @@ public sealed class WorldMap
         return results;
     }
 
+    public void LoadTerrainVertices(IEnumerable<TerrainVertex> vertices)
+    {
+        _terrainVertices.Clear();
+        _terrainChunkIndex.Clear();
+
+        foreach (var v in vertices)
+        {
+            SetTerrainVertex(v.ZoneId, v.VertexX, v.VertexY, v.Z, v.Id, v.UpdatedAt);
+        }
+    }
+
+    public TerrainVertex SetTerrainVertex(
+        string zoneId,
+        int vertexX,
+        int vertexY,
+        float z,
+        Guid? id = null,
+        DateTime? updatedAt = null)
+    {
+        var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        var clampedZ = WorldTileTypes.SnapZ(Math.Clamp(z, TerrainHeightmap.MinSculptedZ, TerrainHeightmap.MaxSculptedZ));
+        var key = new VertexKey(normalizedZone, vertexX, vertexY);
+
+        if (_terrainVertices.TryGetValue(key, out var existing))
+        {
+            existing.Z = clampedZ;
+            existing.UpdatedAt = updatedAt ?? DateTime.UtcNow;
+            return existing.Clone();
+        }
+
+        var vertex = new TerrainVertex
+        {
+            Id = id ?? Guid.NewGuid(),
+            ZoneId = normalizedZone,
+            VertexX = vertexX,
+            VertexY = vertexY,
+            Z = clampedZ,
+            UpdatedAt = updatedAt ?? DateTime.UtcNow
+        };
+
+        _terrainVertices[key] = vertex;
+
+        var chunkKey = new ZoneChunkKey(normalizedZone, ChunkCoord.FromPosition(vertexX, vertexY));
+        if (!_terrainChunkIndex.TryGetValue(chunkKey, out var set))
+        {
+            set = new HashSet<VertexKey>();
+            _terrainChunkIndex[chunkKey] = set;
+        }
+        set.Add(key);
+
+        return vertex.Clone();
+    }
+
+    public bool RemoveTerrainVertex(string zoneId, int vertexX, int vertexY)
+    {
+        var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        var key = new VertexKey(normalizedZone, vertexX, vertexY);
+        if (!_terrainVertices.Remove(key))
+        {
+            return false;
+        }
+
+        var chunkKey = new ZoneChunkKey(normalizedZone, ChunkCoord.FromPosition(vertexX, vertexY));
+        if (_terrainChunkIndex.TryGetValue(chunkKey, out var set))
+        {
+            set.Remove(key);
+            if (set.Count == 0)
+            {
+                _terrainChunkIndex.Remove(chunkKey);
+            }
+        }
+
+        return true;
+    }
+
+    public IReadOnlyList<TerrainVertexSnapshot> GetTerrainVerticesInNeighborhood(
+        string zoneId,
+        ChunkCoord centerChunk,
+        int chunkRadius = 1)
+    {
+        var results = new List<TerrainVertexSnapshot>();
+        for (var dx = -chunkRadius; dx <= chunkRadius; dx++)
+        {
+            for (var dy = -chunkRadius; dy <= chunkRadius; dy++)
+            {
+                var ck = new ZoneChunkKey(zoneId, new ChunkCoord(centerChunk.X + dx, centerChunk.Y + dy));
+                if (!_terrainChunkIndex.TryGetValue(ck, out var keys))
+                {
+                    continue;
+                }
+
+                foreach (var key in keys)
+                {
+                    if (_terrainVertices.TryGetValue(key, out var vertex))
+                    {
+                        results.Add(new TerrainVertexSnapshot(vertex.VertexX, vertex.VertexY, vertex.Z));
+                    }
+                }
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Returns the authoritative ground elevation at integer terrain vertex (vx, vy):
+    /// uses the admin-sculpted override when present, otherwise the deterministic rolling-hills heightmap.
+    /// </summary>
+    public float GetTerrainVertexZ(string zoneId, int vx, int vy)
+    {
+        var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        if (_terrainVertices.TryGetValue(new VertexKey(normalizedZone, vx, vy), out var vertex))
+        {
+            return vertex.Z;
+        }
+
+        return TerrainHeightmap.EvaluateBaseZ(normalizedZone, vx, vy);
+    }
+
+    /// <summary>
+    /// Evaluates the continuous bilinearly interpolated terrain height Z at any (worldX, worldY).
+    /// Matches the client 2.5D rolling-hills mesh corner-for-corner.
+    /// </summary>
+    public float GetTerrainHeight(string zoneId, float worldX, float worldY)
+    {
+        var x0 = (int)MathF.Floor(worldX);
+        var y0 = (int)MathF.Floor(worldY);
+        var fx = Math.Clamp(worldX - x0, 0f, 1f);
+        var fy = Math.Clamp(worldY - y0, 0f, 1f);
+
+        var z00 = GetTerrainVertexZ(zoneId, x0, y0);
+        var z10 = GetTerrainVertexZ(zoneId, x0 + 1, y0);
+        var z01 = GetTerrainVertexZ(zoneId, x0, y0 + 1);
+        var z11 = GetTerrainVertexZ(zoneId, x0 + 1, y0 + 1);
+
+        var zTop = z00 + (z10 - z00) * fx;
+        var zBot = z01 + (z11 - z01) * fx;
+        return zTop + (zBot - zTop) * fy;
+    }
+
+    /// <summary>
+    /// Computes the local slope gradient magnitude across the current 1x1 terrain quad.
+    /// Gentle rolling hills stay well below ~0.35; steep sculpted cliffs (> MaxWalkableSlope) block walking.
+    /// </summary>
+    public float GetTerrainSlopeMagnitude(string zoneId, float worldX, float worldY)
+    {
+        var x0 = (int)MathF.Floor(worldX);
+        var y0 = (int)MathF.Floor(worldY);
+
+        var z00 = GetTerrainVertexZ(zoneId, x0, y0);
+        var z10 = GetTerrainVertexZ(zoneId, x0 + 1, y0);
+        var z01 = GetTerrainVertexZ(zoneId, x0, y0 + 1);
+        var z11 = GetTerrainVertexZ(zoneId, x0 + 1, y0 + 1);
+
+        var dzdx = ((z10 - z00) + (z11 - z01)) * 0.5f;
+        var dzdy = ((z01 - z00) + (z11 - z10)) * 0.5f;
+        return MathF.Sqrt(dzdx * dzdx + dzdy * dzdy);
+    }
+
+    /// <summary>
+    /// Applies a smooth admin terrain sculpting brush (Raise, Lower, Flatten, or Reset) around (centerX, centerY)
+    /// and returns the modified/removed <see cref="TerrainVertex"/> records for SQL persistence.
+    /// </summary>
+    public (IReadOnlyList<TerrainVertex> Upserted, IReadOnlyList<(int X, int Y)> Removed) SculptTerrain(
+        string zoneId,
+        int centerX,
+        int centerY,
+        string mode,
+        float targetZ)
+    {
+        var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        var normalizedMode = TerrainSculptModes.Normalize(mode);
+        var upserted = new List<TerrainVertex>();
+        var removed = new List<(int X, int Y)>();
+
+        (int Dx, int Dy)[] cross = [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)];
+
+        if (normalizedMode == TerrainSculptModes.Reset)
+        {
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    var vx = centerX + dx;
+                    var vy = centerY + dy;
+                    if (RemoveTerrainVertex(normalizedZone, vx, vy))
+                    {
+                        removed.Add((vx, vy));
+                    }
+                }
+            }
+            return (upserted, removed);
+        }
+
+        if (normalizedMode == TerrainSculptModes.Flatten)
+        {
+            var flatZ = WorldTileTypes.SnapZ(Math.Clamp(targetZ, TerrainHeightmap.MinSculptedZ, TerrainHeightmap.MaxSculptedZ));
+            // Flatten the full 3x3 vertex patch (4 completely level 1x1 tiles) so buildings sit 100% flush!
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    upserted.Add(SetTerrainVertex(normalizedZone, centerX + dx, centerY + dy, flatZ));
+                }
+            }
+            return (upserted, removed);
+        }
+
+        // Raise / Lower: shift center vertex by ±0.25 and gently pull cardinal neighbors along
+        // whenever the height gap exceeds 0.35 so hills stay organic and rolling instead of jagged spikes!
+        var delta = normalizedMode == TerrainSculptModes.Raise ? 0.25f : -0.25f;
+        var currentCenter = GetTerrainVertexZ(normalizedZone, centerX, centerY);
+        var newCenterZ = WorldTileTypes.SnapZ(
+            Math.Clamp(currentCenter + delta, TerrainHeightmap.MinSculptedZ, TerrainHeightmap.MaxSculptedZ));
+        upserted.Add(SetTerrainVertex(normalizedZone, centerX, centerY, newCenterZ));
+
+        for (var i = 1; i < cross.Length; i++)
+        {
+            var vx = centerX + cross[i].Dx;
+            var vy = centerY + cross[i].Dy;
+            var neighborZ = GetTerrainVertexZ(normalizedZone, vx, vy);
+            if (delta > 0f && newCenterZ - neighborZ > 0.35f)
+            {
+                var lifted = WorldTileTypes.SnapZ(MathF.Min(newCenterZ - 0.25f, neighborZ + 0.25f));
+                upserted.Add(SetTerrainVertex(normalizedZone, vx, vy, lifted));
+            }
+            else if (delta < 0f && neighborZ - newCenterZ > 0.35f)
+            {
+                var lowered = WorldTileTypes.SnapZ(MathF.Max(newCenterZ + 0.25f, neighborZ - 0.25f));
+                upserted.Add(SetTerrainVertex(normalizedZone, vx, vy, lowered));
+            }
+        }
+
+        return (upserted, removed);
+    }
+
     /// <summary>
     /// Resolves player movement from (currentX, currentY, currentZ) toward (targetX, targetY) with
     /// separate X/Y sliding against solid walls/railings, drop-off protection, and continuous Z ramp climbing.
@@ -245,6 +486,12 @@ public sealed class WorldMap
                     }
                 }
             }
+
+            // Rising hills also naturally block horizontal Striker beams!
+            if (GetTerrainHeight(zoneId, px, py) > casterZ + 0.55f)
+            {
+                return MathF.Max(0.4f, dist);
+            }
         }
 
         return maxRange;
@@ -259,6 +506,7 @@ public sealed class WorldMap
         var tx = (int)MathF.Floor(worldX);
         var ty = (int)MathF.Floor(worldY);
         var colKey = new ColumnKey(zoneId, tx, ty);
+        var terrainZ = GetTerrainHeight(zoneId, worldX, worldY);
 
         bool found = false;
         bool foundStair = false;
@@ -272,7 +520,7 @@ public sealed class WorldMap
             {
                 if (WorldTileTypes.IsStairs(tile.TileType))
                 {
-                    if (tile.Z <= 0.05f && tile.Z + WorldTileTypes.StairRise >= -0.05f)
+                    if (tile.Z <= terrainZ + 0.05f && tile.Z + WorldTileTypes.StairRise >= terrainZ - 0.05f)
                     {
                         hasStairCoveringGround = true;
                     }
@@ -309,13 +557,14 @@ public sealed class WorldMap
             }
         }
 
-        // Implicit open valley ground plane at Z = 0.0 (replaced whenever a stair ramp occupies Z = 0 on this tile).
+        // Continuous open rolling-hills terrain surface (replaced whenever a stair ramp bridges it on this tile).
         if (!hasStairCoveringGround && !foundStair)
         {
-            var groundDiff = MathF.Abs(0f - currentZ);
-            if (groundDiff <= MaxStepHeight && groundDiff < bestScore)
+            var groundDiff = MathF.Abs(terrainZ - currentZ);
+            var slope = GetTerrainSlopeMagnitude(zoneId, worldX, worldY);
+            if (groundDiff <= MaxStepHeight && slope <= MaxWalkableSlope && groundDiff < bestScore)
             {
-                chosenZ = 0f;
+                chosenZ = terrainZ;
                 found = true;
             }
         }

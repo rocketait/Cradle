@@ -12,6 +12,15 @@ public sealed record WorldTileSnapshot(
     string TileType);
 
 /// <summary>
+/// Admin-sculpted ground elevation override at integer terrain vertex (VertexX, VertexY)
+/// included in <see cref="WorldStateSnapshot"/> for the player's chunk neighborhood.
+/// </summary>
+public sealed record TerrainVertexSnapshot(
+    int VertexX,
+    int VertexY,
+    float Z);
+
+/// <summary>
 /// Authoritative state of a single visible player entity sent to clients on world ticks.
 /// </summary>
 public sealed record WorldEntitySnapshot(
@@ -251,4 +260,5 @@ public sealed record WorldStateSnapshot(
     IReadOnlyList<StrikerEffectSnapshot>? ActiveEffects = null,
     IReadOnlyList<ForgedConstructSnapshot>? ForgedConstructs = null,
     IReadOnlyList<RulerZoneSnapshot>? RulerZones = null,
-    IReadOnlyList<WorldTileSnapshot>? WorldTiles = null);
+    IReadOnlyList<WorldTileSnapshot>? WorldTiles = null,
+    IReadOnlyList<TerrainVertexSnapshot>? TerrainVertices = null);

@@ -66,6 +66,27 @@ export interface AuraFieldSpawnResult {
     cellsInfused: number;
     secondaryAspect?: string | null;
     z?: number;
+    sourceId?: string | null;
+    name?: string | null;
+}
+
+export interface WorldAuraSourceDto {
+    id: string;
+    zoneId: string;
+    name: string;
+    sourceKind: string;
+    x: number;
+    y: number;
+    z: number;
+    aspect: string;
+    secondaryAspect?: string | null;
+    secondaryRatio: number;
+    peakDensity: number;
+    peakAmount: number;
+    radius: number;
+    regenPerSecond: number;
+    isActive: boolean;
+    updatedAt: string;
 }
 
 export interface CoreOperationResult {
@@ -338,6 +359,12 @@ export interface WorldTileSnapshot {
     tileType: string;
 }
 
+export interface TerrainVertexSnapshot {
+    vertexX: number;
+    vertexY: number;
+    z: number;
+}
+
 export interface WorldEntitySnapshot {
     characterId: string;
     name: string;
@@ -369,6 +396,7 @@ export interface WorldStateSnapshot {
     forgedConstructs?: ForgedConstructSnapshot[] | null;
     rulerZones?: RulerZoneSnapshot[] | null;
     worldTiles?: WorldTileSnapshot[] | null;
+    terrainVertices?: TerrainVertexSnapshot[] | null;
 }
 
 export interface WorldEntityView {

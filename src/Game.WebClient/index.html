@@ -19,9 +19,20 @@
                 <span class="label">Realm</span>
                 <span id="signalr-badge" class="badge badge-warn">Connecting...</span>
             </div>
+            <div class="metric">
+                <span class="label">Ping</span>
+                <span id="header-ping-badge" class="badge badge-muted">-- ms</span>
+            </div>
             <a id="header-admin-link" href="/admin" class="btn-link btn-secondary hidden">Admin Console</a>
         </div>
     </header>
+
+    <!-- Global Connection / Packet Loss Alert Banner (visible on Login, Roster, and In-World on Desktop & Mobile) -->
+    <div id="connection-banner" class="connection-banner hidden" role="status" aria-live="polite">
+        <span id="connection-banner-dot" class="net-dot"></span>
+        <span id="connection-banner-text">Connecting to realm...</span>
+        <button type="button" id="btn-retry-connection" class="btn-secondary btn-compact hidden">Retry Now</button>
+    </div>
 
     <!-- Screen 1: Player Login Page (no password yet; never lists other players' accounts) -->
     <main id="login-view" class="page-center">
@@ -156,6 +167,10 @@
                     <strong id="hud-character-name">---</strong>
                     <span id="hud-core-aspect-badge" class="badge badge-ok">Core: Pure</span>
                     <span id="hud-elevation-badge" class="badge badge-muted">Z: 0.0</span>
+                    <span id="hud-network-pill" class="net-pill net-warn" title="Live connection status, ping, and packet loss">
+                        <span class="net-dot" aria-hidden="true"></span>
+                        <span id="hud-network-text">-- ms</span>
+                    </span>
                     <span id="hud-zone-label" class="hud-zone">StartingValley_Center</span>
                 </div>
                 <div id="hud-stage-pips" class="stage-pips"></div>
@@ -180,6 +195,7 @@
                     <button type="button" id="btn-build-done" class="btn-danger btn-compact" title="Exit Build Mode">Done</button>
                 </div>
                 <div id="build-brush-palette" class="build-brush-palette">
+                    <button type="button" class="build-brush-btn build-brush-inspect" data-tile-type="Inspect" title="Inspect tiles, exact Z heights, terrain, &amp; entities">Inspect</button>
                     <button type="button" class="build-brush-btn active" data-tile-type="StoneWall">Stone Wall</button>
                     <button type="button" class="build-brush-btn" data-tile-type="WoodWall">Wood Wall</button>
                     <button type="button" class="build-brush-btn" data-tile-type="StoneFloor">Stone Floor</button>
@@ -190,9 +206,26 @@
                     <button type="button" class="build-brush-btn" data-tile-type="StairsEast">Stairs →E</button>
                     <button type="button" class="build-brush-btn" data-tile-type="StairsWest">Stairs ←W</button>
                     <button type="button" class="build-brush-btn build-brush-erase" data-tile-type="Empty">Erase</button>
+                    <span class="build-palette-divider" aria-hidden="true"></span>
+                    <button type="button" class="build-brush-btn build-brush-terrain" data-tile-type="TerrainRaise" title="Raise rolling terrain smoothly (+0.25 Z)">Hill +</button>
+                    <button type="button" class="build-brush-btn build-brush-terrain" data-tile-type="TerrainLower" title="Lower rolling terrain smoothly (-0.25 Z)">Hill −</button>
+                    <button type="button" class="build-brush-btn build-brush-terrain" data-tile-type="TerrainFlatten" title="Flatten terrain pad to Brush Z">Flatten</button>
+                    <button type="button" class="build-brush-btn build-brush-terrain" data-tile-type="TerrainReset" title="Restore natural rolling hills heightmap">Reset Hill</button>
                 </div>
             </div>
         </div>
+
+        <!-- In-World Inspect Card (Player-friendly summary + Full Admin 3D Stack / Z / Erase tools) -->
+        <aside id="hud-inspect-card" class="hud-overlay hud-inspect-card hidden" aria-label="World Inspector">
+            <div class="inspect-header">
+                <div class="inspect-title-wrap">
+                    <strong id="inspect-title">Inspect</strong>
+                    <span id="inspect-badge" class="badge badge-muted">World</span>
+                </div>
+                <button type="button" id="btn-close-inspect" class="btn-secondary btn-compact" title="Close Inspector (Esc)">×</button>
+            </div>
+            <div id="inspect-body" class="inspect-body"></div>
+        </aside>
 
         <div id="hud-bottom-bar" class="hud-overlay hud-bottom-bar">
             <div class="core-switcher-row">
@@ -300,7 +333,7 @@
                     <span id="hud-fps-label" class="hud-fps">-- fps</span>
                 </div>
                 <div class="hud-hint">
-                    <strong>WASD / Stick</strong> Move &bull; <strong>Space</strong> Cycle &bull; <strong>F</strong> Focus &bull; <strong>V</strong> Sight &bull; <strong>1–8</strong> Skills &bull; <strong>Q</strong> Swap Core
+                    <strong>WASD / Stick</strong> Move &bull; <strong>Tap / Click</strong> Inspect &bull; <strong>Space</strong> Cycle &bull; <strong>F</strong> Focus &bull; <strong>V</strong> Sight &bull; <strong>1–8</strong> Skills &bull; <strong>Q</strong> Swap Core
                 </div>
             </div>
         </div>

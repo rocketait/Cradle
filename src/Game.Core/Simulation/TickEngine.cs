@@ -72,7 +72,15 @@ public sealed class TickEngine
         _tickRatePerSecond = tickRatePerSecond;
         StartedAt = DateTime.UtcNow;
         _stageRules = stageRules ?? new StageRuleSetRegistry();
-        _auraField = auraField ?? new VitalAuraField();
+        if (auraField is not null)
+        {
+            _auraField = auraField;
+        }
+        else
+        {
+            _auraField = new VitalAuraField();
+            _auraField.LoadSources(VitalAuraField.BuildStarterValleySources());
+        }
         if (worldMap is not null)
         {
             _worldMap = worldMap;
@@ -106,6 +114,104 @@ public sealed class TickEngine
             return _worldMap.SetTile(zoneId, tileX, tileY, z, tileType);
         }
     }
+
+    /// <summary>
+    /// Replaces the live in-memory admin-sculpted terrain vertex overrides (loaded from SQL on server startup).
+    /// </summary>
+    public void LoadTerrainVertices(IEnumerable<TerrainVertex> vertices)
+    {
+        lock (_simLock)
+        {
+            _worldMap.LoadTerrainVertices(vertices);
+        }
+    }
+
+    /// <summary>
+    /// Replaces all live Vital Aura sources with the authoritative set loaded from SQL (<c>dbo.AuraSources</c>).
+    /// </summary>
+    public void LoadAuraSources(IEnumerable<WorldAuraSource> sources)
+    {
+        lock (_simLock)
+        {
+            _auraField.LoadSources(sources);
+        }
+    }
+
+    public IReadOnlyList<WorldAuraSource> GetAuraSources(string? zoneId = null)
+    {
+        lock (_simLock)
+        {
+            return _auraField.GetSources(zoneId);
+        }
+    }
+
+    public WorldAuraSource UpsertAuraSource(WorldAuraSource source)
+    {
+        lock (_simLock)
+        {
+            return _auraField.UpsertSource(source);
+        }
+    }
+
+    public bool RemoveAuraSource(Guid sourceId)
+    {
+        lock (_simLock)
+        {
+            return _auraField.RemoveSource(sourceId);
+        }
+    }
+
+    /// <summary>
+    /// Admin terrain sculpting operation (Raise, Lower, Flatten, or Reset) around integer vertex (centerX, centerY).
+    /// Smoothly lifts/drops any outdoor player standing on the sculpted patch so nobody clips inside the hill.
+    /// </summary>
+    public (IReadOnlyList<TerrainVertex> Upserted, IReadOnlyList<(int X, int Y)> Removed) SculptTerrain(
+        string zoneId,
+        int centerX,
+        int centerY,
+        string mode,
+        float targetZ)
+    {
+        lock (_simLock)
+        {
+            var result = _worldMap.SculptTerrain(zoneId, centerX, centerY, mode, targetZ);
+
+            foreach (var player in _players.Values)
+            {
+                var ch = player.Character;
+                if (!string.Equals(ch.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (MathF.Abs(ch.X - centerX) <= 2.2f && MathF.Abs(ch.Y - centerY) <= 2.2f)
+                {
+                    if (!_worldMap.TryFindSupportZ(ch.ZoneId, ch.X, ch.Y, ch.Z, out var adjustedZ))
+                    {
+                        adjustedZ = _worldMap.GetTerrainHeight(ch.ZoneId, ch.X, ch.Y);
+                    }
+                    ch.Z = MathF.Round(adjustedZ, 3);
+                    player.IsDirtyForPersistence = true;
+                }
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Samples the continuous terrain elevation Z at (x, y) in the specified zone.
+    /// </summary>
+    public float SampleTerrainHeight(string zoneId, float x, float y)
+    {
+        lock (_simLock)
+        {
+            return _worldMap.GetTerrainHeight(zoneId, x, y);
+        }
+    }
+
+    private float GetAuraRelativeZ(PlayerCharacter ch) =>
+        ch.Z - _worldMap.GetTerrainHeight(ch.ZoneId, ch.X, ch.Y);
 
     public int TickRatePerSecond => Volatile.Read(ref _tickRatePerSecond);
 
@@ -158,6 +264,7 @@ public sealed class TickEngine
             }
 
             StepActiveEffects(dt);
+            _auraField.StepRegeneration(dt);
         }
 
         return tick;
@@ -229,6 +336,12 @@ public sealed class TickEngine
             if (duplicateConn is not null)
             {
                 RemoveInternal(duplicateConn, out _, out _);
+            }
+
+            // If a legacy/outdoor character spawns buried inside a rolling hill, settle them cleanly on the hill surface.
+            if (!_worldMap.TryFindSupportZ(copy.ZoneId, copy.X, copy.Y, copy.Z, out _))
+            {
+                copy.Z = MathF.Round(_worldMap.GetTerrainHeight(copy.ZoneId, copy.X, copy.Y), 3);
             }
 
             _players[connectionId] = new SimulatedPlayer(session, copy, chunk);
@@ -663,7 +776,7 @@ public sealed class TickEngine
             {
                 if (!HasCompatibleRulerAuraLocked(player, requiredAspect))
                 {
-                    var amb = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y, ch.Z);
+                    var amb = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y, GetAuraRelativeZ(ch));
                     var foundLabel = amb.Amount > VitalAuraField.MinUsableAmount && amb.Density >= VitalAuraField.MinVisibleDensity
                         ? (string.IsNullOrWhiteSpace(amb.SecondaryAspect) ? amb.Aspect : $"{amb.Aspect}/{amb.SecondaryAspect}")
                         : "no aura";
@@ -741,7 +854,7 @@ public sealed class TickEngine
                     Range: range,
                     DurationSeconds: StrikerEffectDurationSeconds));
 
-                _auraField.ReleaseAura(ch.ZoneId, ch.X + dirX * 3.0f, ch.Y + dirY * 3.0f, castAspect, madraCost * 0.45f, castAuraDensity, ch.Z);
+                _auraField.ReleaseAura(ch.ZoneId, ch.X + dirX * 3.0f, ch.Y + dirY * 3.0f, castAspect, madraCost * 0.45f, castAuraDensity, GetAuraRelativeZ(ch));
                 message = $"Cast Striker: {technique.Name} ({castAspect}, Mastery {technique.BindingMastery:F0}%).";
             }
             else if (string.Equals(technique.TechniqueType, TechniqueTypes.Enforcer, StringComparison.OrdinalIgnoreCase))
@@ -790,13 +903,13 @@ public sealed class TickEngine
                     Radius: radius,
                     DurationSeconds: duration));
 
-                _auraField.ReleaseAura(ch.ZoneId, spawnX, spawnY, castAspect, madraCost * 0.30f, castAuraDensity, ch.Z);
+                _auraField.ReleaseAura(ch.ZoneId, spawnX, spawnY, castAspect, madraCost * 0.30f, castAuraDensity, GetAuraRelativeZ(ch));
                 message = $"Forged {technique.Name} ({castAspect} {technique.ForgerShape}).";
             }
             else
             {
             // Ruler: Consume matching ambient Vital Aura and ignite an expanding Ruler Domain!
-            var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, RulerAuraConsumeAmount, ch.Z);
+            var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, RulerAuraConsumeAmount, GetAuraRelativeZ(ch));
             var rulerAspect = requiredAspect;
             var zoneRadius = MathF.Round(5.5f + Math.Clamp(drawn.Density, 0.4f, 2.5f) * 1.2f * power, 2);
 
@@ -1233,7 +1346,8 @@ public sealed class TickEngine
             {
                 var share = mixTotal > 0f ? weight / mixTotal : 1f;
                 var releaseAmt = StrikerAuraReleaseAmount * share;
-                _auraField.ReleaseAura(ch.ZoneId, ch.X, ch.Y, aspect, releaseAmt * 0.40f, castAuraDensity, ch.Z);
+                var auraRelZ = GetAuraRelativeZ(ch);
+                _auraField.ReleaseAura(ch.ZoneId, ch.X, ch.Y, aspect, releaseAmt * 0.40f, castAuraDensity, auraRelZ);
                 _auraField.ReleaseAura(
                     ch.ZoneId,
                     ch.X + dirX * 3.5f,
@@ -1241,7 +1355,7 @@ public sealed class TickEngine
                     aspect,
                     releaseAmt * 0.60f,
                     castAuraDensity,
-                    ch.Z);
+                    auraRelZ);
             }
 
             ch.SyncMirrorsFromActiveCore();
@@ -1662,7 +1776,7 @@ public sealed class TickEngine
 
         var (loopCompleted, turbulenceStrain) = player.Circulator.Step(dt);
 
-        var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y, ch.Z);
+        var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y, GetAuraRelativeZ(ch));
         player.LastAmbientAspect = ambient.Aspect;
         player.LastAmbientSecondaryAspect = ambient.SecondaryAspect;
         player.LastAmbientDensity = ambient.Density;
@@ -1876,7 +1990,7 @@ public sealed class TickEngine
                     ? OpposedAuraDrawPerSecond * dt
                     : BaseCycleAuraDrawPerSecond * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier * effectiveDt);
 
-                var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, requestedAura, ch.Z);
+                var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, requestedAura, GetAuraRelativeZ(ch));
                 consumedAura = drawn.ConsumedAmount;
                 player.LastAmbientAmount = drawn.RemainingAmount;
                 if (drawn.RemainingAmount <= VitalAuraField.MinUsableAmount)
@@ -2277,7 +2391,7 @@ public sealed class TickEngine
     {
         var ch = player.Character;
         var core = ch.EnsureActiveCore();
-        var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y, ch.Z);
+        var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y, GetAuraRelativeZ(ch));
         if (ambient.Amount <= VitalAuraField.MinUsableAmount || ambient.Density < VitalAuraField.MinVisibleDensity)
         {
             return false;
@@ -2344,7 +2458,7 @@ public sealed class TickEngine
 
         if (string.Equals(analysis.TechniqueType, TechniqueTypes.Ruler, StringComparison.OrdinalIgnoreCase))
         {
-            var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y, ch.Z);
+            var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y, GetAuraRelativeZ(ch));
             if (!string.Equals(ambient.Aspect, aspect, StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(ambient.SecondaryAspect, aspect, StringComparison.OrdinalIgnoreCase))
             {
@@ -2584,7 +2698,7 @@ public sealed class TickEngine
             ActiveEnforcer: activeEnforcerSnap);
 
         IReadOnlyList<VitalAuraCell>? auraCells = ruleSet.CanPerceiveVitalAura
-            ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius, ch.Z)
+            ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius, GetAuraRelativeZ(ch))
             : null;
 
         List<StrikerEffectSnapshot>? visibleEffects = null;
@@ -2621,6 +2735,7 @@ public sealed class TickEngine
         }
 
         var visibleTiles = _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
+        var visibleTerrain = _worldMap.GetTerrainVerticesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
 
         var raw = new WorldStateSnapshot(
             ServerTick: tick,
@@ -2634,7 +2749,8 @@ public sealed class TickEngine
             ActiveEffects: visibleEffects,
             ForgedConstructs: visibleConstructs,
             RulerZones: visibleRulerZones,
-            WorldTiles: visibleTiles);
+            WorldTiles: visibleTiles,
+            TerrainVertices: visibleTerrain.Count > 0 ? visibleTerrain : null);
 
         return ruleSet.FilterSnapshot(raw);
     }

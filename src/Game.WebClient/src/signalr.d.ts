@@ -24,7 +24,7 @@ declare namespace signalR {
 
     class HubConnectionBuilder {
         withUrl(url: string): HubConnectionBuilder;
-        withAutomaticReconnect(): HubConnectionBuilder;
+        withAutomaticReconnect(retryDelays?: number[]): HubConnectionBuilder;
         configureLogging(logLevel: LogLevel): HubConnectionBuilder;
         build(): HubConnection;
     }

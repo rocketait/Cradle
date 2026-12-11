@@ -184,8 +184,18 @@
                 </div>
 
                 <div class="aura-field-group">
+                    <label class="field-label" for="aura-name-input">Source Name</label>
+                    <input id="aura-name-input" type="text" maxlength="80" placeholder="e.g. Campfire Hearth" />
+                </div>
+
+                <div class="aura-field-group">
                     <label class="field-label" for="aura-density-input">Density (0.2&ndash;5.0)</label>
                     <input id="aura-density-input" type="number" min="0.2" max="5.0" step="0.1" value="1.5" required />
+                </div>
+
+                <div class="aura-field-group">
+                    <label class="field-label" for="aura-regen-input">Regen / sec</label>
+                    <input id="aura-regen-input" type="number" min="0" max="250" step="0.2" value="0.8" required />
                 </div>
 
                 <input id="aura-zone-input" type="hidden" value="StartingValley_Center" />
@@ -197,10 +207,16 @@
                         <button type="button" class="btn-secondary" data-aura-density="2.5">2.5x Iron</button>
                         <button type="button" class="btn-secondary" data-aura-density="3.5">3.5x Jade</button>
                     </div>
-                    <button type="submit" class="btn-primary">Spawn Aura Field</button>
+                    <button type="submit" class="btn-primary">Save &amp; Spawn Aura Source</button>
                 </div>
             </form>
             <p id="admin-aura-message" class="feedback"></p>
+
+            <div class="panel-header-row" style="margin-top: 1rem;">
+                <h3>SQL Aura Sources (<span id="aura-source-count-label">0</span>)</h3>
+                <button type="button" id="refresh-aura-sources-btn" class="btn-secondary">Refresh Sources</button>
+            </div>
+            <ul id="admin-aura-sources-list" class="item-list"></ul>
         </section>
 
         <!-- Active World Sessions Panel -->

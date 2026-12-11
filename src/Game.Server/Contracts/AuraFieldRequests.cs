@@ -15,7 +15,11 @@ public sealed record SpawnAuraFieldRequest(
     float Density = 1.5f,
     string? SecondaryAspect = null,
     float SecondaryRatio = 0.40f,
-    float Z = 0f);
+    float Z = 0f,
+    string? Name = null,
+    string? SourceKind = null,
+    float RegenPerSecond = 0f,
+    bool PersistToSql = true);
 
 /// <summary>
 /// Standard response for SignalR core management operations (selecting core, changing cycling technique, splitting core).

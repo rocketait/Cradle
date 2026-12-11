@@ -42,6 +42,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddSingleton<IAccountRepository, AccountRepository>();
         services.AddSingleton<IPlayerRepository, PlayerRepository>();
         services.AddSingleton<IWorldTileRepository, WorldTileRepository>();
+        services.AddSingleton<IAuraSourceRepository, AuraSourceRepository>();
         services.AddSingleton<IServerConfigRepository, ServerConfigRepository>();
 
         services.AddHostedService<WriteBehindFlushWorker>();

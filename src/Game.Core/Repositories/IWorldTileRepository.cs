@@ -22,4 +22,15 @@ public interface IWorldTileRepository
         string zoneId,
         IReadOnlyList<WorldTile> starterTiles,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<TerrainVertex>> GetAllTerrainVerticesAsync(CancellationToken cancellationToken = default);
+
+    Task UpsertTerrainVerticesAsync(
+        IReadOnlyList<TerrainVertex> vertices,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteTerrainVerticesAsync(
+        string zoneId,
+        IReadOnlyList<(int X, int Y)> coords,
+        CancellationToken cancellationToken = default);
 }

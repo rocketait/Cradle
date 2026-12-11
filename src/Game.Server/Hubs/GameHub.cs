@@ -98,6 +98,12 @@ public sealed class GameHub : Hub
     }
 
     /// <summary>
+    /// Lightweight echo endpoint used by clients to measure live round-trip ping/jitter
+    /// and detect silent connection drops faster than WebSocket keepalive timeouts.
+    /// </summary>
+    public long Ping(long clientSentMs) => clientSentMs;
+
+    /// <summary>
     /// Receives directional movement input from keyboard (WASD/Arrows) or mobile touch joystick.
     /// Sanitized and clamped on the server inside <see cref="TickEngine"/>.
     /// </summary>
@@ -377,6 +383,52 @@ public sealed class GameHub : Hub
             ? $"Erased tile at ({tileX}, {tileY}, Z={snappedZ:0.##})."
             : $"Placed {normalizedType} at ({tileX}, {tileY}, Z={snappedZ:0.##}).";
         return new CoreOperationResult(true, actionText);
+    }
+
+    /// <summary>
+    /// Admin-only live terrain sculpting brush (Raise, Lower, Flatten, or Reset) around integer vertex (vertexX, vertexY).
+    /// Persists custom sculpted hills and flattened pads immediately to SQL (<c>TerrainVertices</c>).
+    /// </summary>
+    public async Task<CoreOperationResult> SculptTerrain(int vertexX, int vertexY, string mode, float targetZ)
+    {
+        if (!_tickEngine.TryGetCharacterState(Context.ConnectionId, out var ch) || ch is null)
+        {
+            return new CoreOperationResult(false, "No active character session.");
+        }
+
+        var account = await _accountRepository.GetByIdAsync(ch.AccountId).ConfigureAwait(false);
+        if (account is null || !account.IsAdmin)
+        {
+            return new CoreOperationResult(false, "Admin permissions required to sculpt terrain.");
+        }
+
+        if (!TerrainSculptModes.IsValid(mode))
+        {
+            return new CoreOperationResult(false, $"Unknown terrain brush mode '{mode}'.");
+        }
+
+        var normalizedMode = TerrainSculptModes.Normalize(mode);
+        var (upserted, removed) = _tickEngine.SculptTerrain(ch.ZoneId, vertexX, vertexY, normalizedMode, targetZ);
+
+        if (upserted.Count > 0)
+        {
+            await _worldTileRepository.UpsertTerrainVerticesAsync(upserted).ConfigureAwait(false);
+        }
+
+        if (removed.Count > 0)
+        {
+            await _worldTileRepository.DeleteTerrainVerticesAsync(ch.ZoneId, removed).ConfigureAwait(false);
+        }
+
+        var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+        if (snap is not null)
+        {
+            await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+        }
+
+        return new CoreOperationResult(
+            true,
+            $"Terrain {normalizedMode} applied at ({vertexX}, {vertexY}).");
     }
 
     /// <summary>

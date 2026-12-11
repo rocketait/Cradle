@@ -6,11 +6,13 @@ import {
     PlayerTechniqueSummarySnapshot,
     RulerZoneSnapshot,
     StrikerEffectSnapshot,
+    TerrainVertexSnapshot,
     VitalAuraCell,
     WorldEntityView,
     WorldStateSnapshot,
     WorldTileSnapshot
 } from "./models.js";
+import { getTerrainVertexZ, sampleTerrainHeight } from "./terrainHeightmap.js";
 
 /**
  * Spatial grid constants matching Game.Core.Spatial.ChunkCoord (16x16 units per chunk).
@@ -104,7 +106,34 @@ export interface WorldHudElements {
     buildDoneButton: HTMLButtonElement;
     buildZLabel: HTMLElement;
     buildBrushPalette: HTMLElement;
+    inspectCard: HTMLElement;
+    inspectTitle: HTMLElement;
+    inspectBadge: HTMLElement;
+    inspectBody: HTMLElement;
+    inspectCloseButton: HTMLButtonElement;
 }
+
+interface InspectedTarget {
+    kind: "entity" | "construct" | "ruler" | "tile";
+    entityId?: string;
+    constructId?: string;
+    rulerZoneId?: string;
+    tileX: number;
+    tileY: number;
+    focusZ: number;
+}
+
+const FRIENDLY_TILE_NAMES: Record<string, string> = {
+    StoneFloor: "Stone Floor",
+    WoodFloor: "Wood Floor",
+    StoneWall: "Stone Wall",
+    WoodWall: "Wood Wall",
+    Railing: "Wooden Railing",
+    StairsNorth: "Staircase (North ↑)",
+    StairsSouth: "Staircase (South ↓)",
+    StairsEast: "Staircase (East →)",
+    StairsWest: "Staircase (West ←)"
+};
 
 export type InputChangeCallback = (moveX: number, moveY: number) => void;
 export type CoreActionCallback = (action: "None" | "Cycle" | "Focus") => void;
@@ -113,6 +142,7 @@ export type CastTechniqueCallback = (techniqueId: string) => Promise<CoreOperati
 export type SelectCoreCallback = (coreId: string) => void;
 export type TargetRatioCallback = (targetMix: Record<string, number> | null) => Promise<CoreOperationResult>;
 export type SetWorldTileCallback = (tileX: number, tileY: number, z: number, tileType: string) => Promise<CoreOperationResult>;
+export type SculptTerrainCallback = (vertexX: number, vertexY: number, mode: string, targetZ: number) => Promise<CoreOperationResult>;
 
 /**
  * Authoritative multiplayer HTML5 2D Canvas renderer with client-side interpolation,
@@ -130,8 +160,10 @@ export class WorldCanvasRenderer {
     private readonly onSelectCore: SelectCoreCallback;
     private readonly onSetTargetRatio: TargetRatioCallback;
     private readonly onSetWorldTile: SetWorldTileCallback;
+    private readonly onSculptTerrain: SculptTerrainCallback;
 
     private localCharacterId: string | null = null;
+    private currentZoneId = "StartingValley_Center";
     private readonly entities = new Map<string, WorldEntityView>();
     private selfCore: PlayerCoreSnapshot | null = null;
     private auraCells: VitalAuraCell[] | null = null;
@@ -139,6 +171,7 @@ export class WorldCanvasRenderer {
     private forgedConstructs: ForgedConstructSnapshot[] = [];
     private rulerZones: RulerZoneSnapshot[] = [];
     private worldTiles: WorldTileSnapshot[] = [];
+    private readonly terrainOverrides = new Map<string, number>();
     private lastRenderedStage = "";
     private lastCoreIdsKey = "";
     private lastTechBarKey = "";
@@ -160,6 +193,10 @@ export class WorldCanvasRenderer {
     private lastPaintedKey = "";
     private hoverTileX: number | null = null;
     private hoverTileY: number | null = null;
+
+    // In-world Inspect selection (works for all players; shows full 3D stack & actions for admins)
+    private inspectedTarget: InspectedTarget | null = null;
+    private lastInspectRenderKey = "";
 
     private readonly pressedKeys = new Set<string>();
     private touchPointerId: number | null = null;
@@ -194,7 +231,8 @@ export class WorldCanvasRenderer {
         onCastTechnique: CastTechniqueCallback,
         onSelectCore: SelectCoreCallback,
         onSetTargetRatio: TargetRatioCallback,
-        onSetWorldTile: SetWorldTileCallback
+        onSetWorldTile: SetWorldTileCallback,
+        onSculptTerrain: SculptTerrainCallback
     ) {
         this.canvas = canvas;
         const context = canvas.getContext("2d");
@@ -210,6 +248,7 @@ export class WorldCanvasRenderer {
         this.onSelectCore = onSelectCore;
         this.onSetTargetRatio = onSetTargetRatio;
         this.onSetWorldTile = onSetWorldTile;
+        this.onSculptTerrain = onSculptTerrain;
     }
 
     public setAdminPermissions(isAdmin: boolean): void {
@@ -225,7 +264,9 @@ export class WorldCanvasRenderer {
 
         this.isMounted = true;
         this.localCharacterId = character.id;
+        this.currentZoneId = character.zoneId || "StartingValley_Center";
         this.entities.clear();
+        this.terrainOverrides.clear();
         this.auraCells = null;
         this.lastRenderedStage = "";
 
@@ -364,10 +405,13 @@ export class WorldCanvasRenderer {
         this.hud.buildZMatchButton.addEventListener("click", this.handleBuildZMatch);
         this.hud.buildDoneButton.addEventListener("click", this.handleBuildDone);
         this.hud.buildBrushPalette.addEventListener("click", this.handleBrushPaletteClick);
+        this.hud.inspectCloseButton.addEventListener("click", this.handleCloseInspect);
         this.canvas.addEventListener("pointerdown", this.handleCanvasPointerDown);
         this.canvas.addEventListener("pointermove", this.handleCanvasPointerMove);
+        this.canvas.addEventListener("contextmenu", this.handleCanvasContextMenu);
         window.addEventListener("pointerup", this.handleCanvasPointerUp);
         window.addEventListener("pointercancel", this.handleCanvasPointerUp);
+        this.clearInspectSelection();
 
         if (typeof ResizeObserver !== "undefined") {
             this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -435,10 +479,13 @@ export class WorldCanvasRenderer {
         this.hud.buildZMatchButton.removeEventListener("click", this.handleBuildZMatch);
         this.hud.buildDoneButton.removeEventListener("click", this.handleBuildDone);
         this.hud.buildBrushPalette.removeEventListener("click", this.handleBrushPaletteClick);
+        this.hud.inspectCloseButton.removeEventListener("click", this.handleCloseInspect);
         this.canvas.removeEventListener("pointerdown", this.handleCanvasPointerDown);
         this.canvas.removeEventListener("pointermove", this.handleCanvasPointerMove);
+        this.canvas.removeEventListener("contextmenu", this.handleCanvasContextMenu);
         window.removeEventListener("pointerup", this.handleCanvasPointerUp);
         window.removeEventListener("pointercancel", this.handleCanvasPointerUp);
+        this.clearInspectSelection();
         this.setBuildMode(false);
 
         if (this.resizeObserver) {
@@ -454,6 +501,7 @@ export class WorldCanvasRenderer {
         this.auraCells = null;
         this.activeEffects = [];
         this.worldTiles = [];
+        this.terrainOverrides.clear();
         this.localCharacterId = null;
         this.isMounted = false;
     }
@@ -480,12 +528,14 @@ export class WorldCanvasRenderer {
 
         this.latestServerTick = snapshot.serverTick;
         this.localCharacterId = snapshot.selfCharacterId;
+        this.currentZoneId = snapshot.zoneId || this.currentZoneId;
         this.selfCore = snapshot.selfCore;
         this.auraCells = snapshot.auraCells;
         this.activeEffects = snapshot.activeEffects ?? [];
         this.forgedConstructs = snapshot.forgedConstructs ?? [];
         this.rulerZones = snapshot.rulerZones ?? [];
         this.worldTiles = snapshot.worldTiles ?? [];
+        this.syncTerrainOverrides(snapshot.terrainVertices);
 
         const seenIds = new Set<string>();
 
@@ -555,6 +605,9 @@ export class WorldCanvasRenderer {
         }
 
         this.updateDynamicHud();
+        if (this.inspectedTarget) {
+            this.renderInspectCard(false);
+        }
     }
 
     private readonly handleResize = (): void => {
@@ -575,6 +628,12 @@ export class WorldCanvasRenderer {
         }
         const target = event.target as HTMLElement | null;
         if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
+            return;
+        }
+
+        if (event.key === "Escape" && this.inspectedTarget) {
+            event.preventDefault();
+            this.clearInspectSelection();
             return;
         }
 
@@ -871,6 +930,54 @@ export class WorldCanvasRenderer {
         });
     };
 
+    private syncTerrainOverrides(vertices: TerrainVertexSnapshot[] | null | undefined): void {
+        this.terrainOverrides.clear();
+        if (!vertices) {
+            return;
+        }
+        for (const v of vertices) {
+            this.terrainOverrides.set(`${v.vertexX},${v.vertexY}`, v.z);
+        }
+    }
+
+    private getTerrainHeight(worldX: number, worldY: number): number {
+        return sampleTerrainHeight(this.currentZoneId, worldX, worldY, this.terrainOverrides);
+    }
+
+    private getTerrainVertexHeight(vx: number, vy: number): number {
+        return getTerrainVertexZ(this.currentZoneId, vx, vy, this.terrainOverrides);
+    }
+
+    private isTerrainSculptBrush(brushType: string): boolean {
+        return (
+            brushType === "TerrainRaise" ||
+            brushType === "TerrainLower" ||
+            brushType === "TerrainFlatten" ||
+            brushType === "TerrainReset"
+        );
+    }
+
+    private screenToTerrainVertex(clientX: number, clientY: number): { vertexX: number; vertexY: number } {
+        const rect = this.canvas.getBoundingClientRect();
+        const sx = clientX - rect.left;
+        const sy = clientY - rect.top;
+        const worldX = this.cameraX + (sx - this.viewportWidth * 0.5) / PIXELS_PER_UNIT;
+
+        // 2-pass height refinement so clicking a sloped hill selects the exact terrain vertex under the cursor.
+        let estZ = this.cameraZ;
+        let worldY = this.cameraY + (sy - this.viewportHeight * 0.5) / PIXELS_PER_UNIT;
+        for (let i = 0; i < 2; i++) {
+            const adjustedSy = sy + (estZ - this.cameraZ) * ELEVATION_PX;
+            worldY = this.cameraY + (adjustedSy - this.viewportHeight * 0.5) / PIXELS_PER_UNIT;
+            estZ = this.getTerrainHeight(worldX, worldY);
+        }
+
+        return {
+            vertexX: Math.round(worldX),
+            vertexY: Math.round(worldY)
+        };
+    }
+
     private screenToWorldTile(clientX: number, clientY: number, targetZ: number): { tileX: number; tileY: number } {
         const rect = this.canvas.getBoundingClientRect();
         const sx = clientX - rect.left;
@@ -885,6 +992,31 @@ export class WorldCanvasRenderer {
     }
 
     private paintTileAtPointer(clientX: number, clientY: number): void {
+        if (this.isTerrainSculptBrush(this.buildBrushType)) {
+            const { vertexX, vertexY } = this.screenToTerrainVertex(clientX, clientY);
+            this.hoverTileX = vertexX;
+            this.hoverTileY = vertexY;
+            const key = `terrain:${vertexX},${vertexY},${this.buildBrushType}`;
+            if (key === this.lastPaintedKey) {
+                return;
+            }
+            this.lastPaintedKey = key;
+            const mode =
+                this.buildBrushType === "TerrainRaise"
+                    ? "Raise"
+                    : this.buildBrushType === "TerrainLower"
+                        ? "Lower"
+                        : this.buildBrushType === "TerrainFlatten"
+                            ? "Flatten"
+                            : "Reset";
+            void this.onSculptTerrain(vertexX, vertexY, mode, this.buildBrushZ).then((res) => {
+                if (!res.success && res.message) {
+                    this.showCastToast(res.message, true);
+                }
+            });
+            return;
+        }
+
         const { tileX, tileY } = this.screenToWorldTile(clientX, clientY, this.buildBrushZ);
         this.hoverTileX = tileX;
         this.hoverTileY = tileY;
@@ -900,13 +1032,44 @@ export class WorldCanvasRenderer {
         });
     }
 
+    private readonly handleCanvasContextMenu = (event: MouseEvent): void => {
+        event.preventDefault();
+    };
+
+    private readonly handleCloseInspect = (): void => {
+        this.clearInspectSelection();
+    };
+
+    private clearInspectSelection(): void {
+        this.inspectedTarget = null;
+        this.lastInspectRenderKey = "";
+        this.hud.inspectCard.classList.add("hidden");
+        this.hud.inspectBody.innerHTML = "";
+    }
+
     private readonly handleCanvasPointerDown = (event: PointerEvent): void => {
-        if (!this.isBuildMode || this.inputPaused) {
+        if (this.inputPaused) {
             return;
         }
+
+        // Right-click (desktop) ALWAYS inspects; left-click/tap inspects whenever outside Build Mode
+        // OR when the Admin "Inspect" brush is selected!
+        if (event.button === 2) {
+            event.preventDefault();
+            this.inspectAtClientPoint(event.clientX, event.clientY);
+            return;
+        }
+
         if (event.button !== 0 && event.pointerType === "mouse") {
             return;
         }
+
+        if (!this.isBuildMode || this.buildBrushType === "Inspect") {
+            event.preventDefault();
+            this.inspectAtClientPoint(event.clientX, event.clientY);
+            return;
+        }
+
         event.preventDefault();
         this.buildPointerId = event.pointerId;
         this.lastPaintedKey = "";
@@ -917,14 +1080,520 @@ export class WorldCanvasRenderer {
         if (!this.isBuildMode || this.inputPaused) {
             return;
         }
-        const { tileX, tileY } = this.screenToWorldTile(event.clientX, event.clientY, this.buildBrushZ);
-        this.hoverTileX = tileX;
-        this.hoverTileY = tileY;
+        if (this.buildBrushType === "Inspect") {
+            this.hoverTileX = null;
+            this.hoverTileY = null;
+            return;
+        }
+        if (this.isTerrainSculptBrush(this.buildBrushType)) {
+            const { vertexX, vertexY } = this.screenToTerrainVertex(event.clientX, event.clientY);
+            this.hoverTileX = vertexX;
+            this.hoverTileY = vertexY;
+        } else {
+            const { tileX, tileY } = this.screenToWorldTile(event.clientX, event.clientY, this.buildBrushZ);
+            this.hoverTileX = tileX;
+            this.hoverTileY = tileY;
+        }
         if (this.buildPointerId === event.pointerId) {
             event.preventDefault();
             this.paintTileAtPointer(event.clientX, event.clientY);
         }
     };
+
+    private inspectAtClientPoint(clientX: number, clientY: number): void {
+        const rect = this.canvas.getBoundingClientRect();
+        const sx = clientX - rect.left;
+        const sy = clientY - rect.top;
+        const w = this.viewportWidth;
+        const h = this.viewportHeight;
+        const localPlayer = this.getLocalPlayer();
+        const selfZ = localPlayer?.renderZ ?? 0;
+        const selfTerrainZ = localPlayer ? this.getTerrainHeight(localPlayer.renderX, localPlayer.renderY) : 0;
+        const isUnderground = selfZ < selfTerrainZ - 0.15;
+
+        // 1. Check visible Player / Entity hits first (future NPCs & items slot in right here!)
+        let bestEntity: WorldEntityView | null = null;
+        let bestEntityDist = 26;
+        for (const entity of this.entities.values()) {
+            const eTerrainZ = this.getTerrainHeight(entity.renderX, entity.renderY);
+            if (!isUnderground && entity.renderZ < eTerrainZ - 0.15 && !entity.isLocal) {
+                continue;
+            }
+            const ex = this.worldToScreenX(entity.renderX, w);
+            const ey = this.worldToScreenY(entity.renderY, h, entity.renderZ);
+            const d = Math.hypot(sx - ex, sy - ey);
+            if (d <= bestEntityDist) {
+                bestEntityDist = d;
+                bestEntity = entity;
+            }
+        }
+
+        if (bestEntity) {
+            this.inspectedTarget = {
+                kind: "entity",
+                entityId: bestEntity.id,
+                tileX: Math.floor(bestEntity.renderX),
+                tileY: Math.floor(bestEntity.renderY),
+                focusZ: bestEntity.renderZ
+            };
+            this.renderInspectCard(true);
+            return;
+        }
+
+        // 2. Check active Forged Constructs
+        for (const c of this.forgedConstructs) {
+            const cx = this.worldToScreenX(c.x, w);
+            const cy = this.worldToScreenY(c.y, h, c.z ?? 0);
+            if (Math.hypot(sx - cx, sy - cy) <= Math.max(22, c.radius * PIXELS_PER_UNIT * 0.55)) {
+                this.inspectedTarget = {
+                    kind: "construct",
+                    constructId: c.constructId,
+                    tileX: Math.floor(c.x),
+                    tileY: Math.floor(c.y),
+                    focusZ: c.z ?? 0
+                };
+                this.renderInspectCard(true);
+                return;
+            }
+        }
+
+        // 3. Check 3D World Tiles front-to-back (highest visible Z -> lowest Z) so tapping a 2nd-story floor
+        //    or wall selects that exact elevated column cleanly!
+        const s = PIXELS_PER_UNIT;
+        const visibleTiles = this.worldTiles
+            .filter((t) => {
+                const tileGroundZ = this.getTerrainHeight(t.tileX + 0.5, t.tileY + 0.5);
+                const isSubterranean = t.z < tileGroundZ - 0.15;
+                if (!isUnderground && isSubterranean && !(this.isStairType(t.tileType) && t.z + 1.0 >= tileGroundZ - 0.05)) {
+                    return false;
+                }
+                const isElevatedAboveGround = t.z > tileGroundZ + 0.25;
+                const isAbove = t.z - selfZ > 0.30 || (isUnderground && t.z >= selfTerrainZ - 0.01);
+                if (isAbove && this.upperLayerVisibility <= 0.02 && (isUnderground || isElevatedAboveGround)) {
+                    return false;
+                }
+                return true;
+            })
+            .sort((a, b) => b.z - a.z || b.tileY - a.tileY);
+
+        for (const tile of visibleTiles) {
+            const tx = this.worldToScreenX(tile.tileX, w);
+            const ty = this.worldToScreenY(tile.tileY, h, tile.z);
+            const topPad = (tile.tileType === "StoneWall" || tile.tileType === "WoodWall") ? WALL_HEIGHT_PX : 0;
+            if (sx >= tx && sx <= tx + s && sy >= ty - topPad && sy <= ty + s) {
+                this.inspectedTarget = {
+                    kind: "tile",
+                    tileX: tile.tileX,
+                    tileY: tile.tileY,
+                    focusZ: tile.z
+                };
+                this.renderInspectCard(true);
+                return;
+            }
+        }
+
+        // 4. Check active Ruler Domains
+        for (const rz of this.rulerZones) {
+            const rx = this.worldToScreenX(rz.centerX, w);
+            const ry = this.worldToScreenY(rz.centerY, h, rz.centerZ ?? 0);
+            if (Math.hypot(sx - rx, sy - ry) <= Math.max(26, rz.radius * PIXELS_PER_UNIT * 0.45)) {
+                this.inspectedTarget = {
+                    kind: "ruler",
+                    rulerZoneId: rz.zoneEffectId,
+                    tileX: Math.floor(rz.centerX),
+                    tileY: Math.floor(rz.centerY),
+                    focusZ: rz.centerZ ?? 0
+                };
+                this.renderInspectCard(true);
+                return;
+            }
+        }
+
+        // 5. Fallback: Inspect the open rolling terrain cell under the tap/cursor!
+        const worldX = this.cameraX + (sx - w * 0.5) / PIXELS_PER_UNIT;
+        let estZ = this.cameraZ;
+        let worldY = this.cameraY + (sy - h * 0.5) / PIXELS_PER_UNIT;
+        for (let i = 0; i < 2; i++) {
+            const adjustedSy = sy + (estZ - this.cameraZ) * ELEVATION_PX;
+            worldY = this.cameraY + (adjustedSy - h * 0.5) / PIXELS_PER_UNIT;
+            estZ = this.getTerrainHeight(worldX, worldY);
+        }
+        const tileX = Math.floor(worldX);
+        const tileY = Math.floor(worldY);
+        const groundZ = this.getTerrainHeight(tileX + 0.5, tileY + 0.5);
+        this.inspectedTarget = {
+            kind: "tile",
+            tileX,
+            tileY,
+            focusZ: groundZ
+        };
+        this.renderInspectCard(true);
+    }
+
+    private findAuraCellAt(worldX: number, worldY: number, worldZ: number): VitalAuraCell | null {
+        if (!this.auraCells || this.auraCells.length === 0) {
+            return null;
+        }
+        let best: VitalAuraCell | null = null;
+        let bestScore = Number.POSITIVE_INFINITY;
+        for (const cell of this.auraCells) {
+            const half = cell.cellSize * 0.5 + 0.1;
+            if (Math.abs(worldX - cell.centerX) <= half && Math.abs(worldY - cell.centerY) <= half) {
+                const dz = Math.abs((cell.centerZ ?? 0) - worldZ);
+                if (dz < bestScore && dz <= 1.2) {
+                    bestScore = dz;
+                    best = cell;
+                }
+            }
+        }
+        return best;
+    }
+
+    private renderInspectCard(force: boolean): void {
+        const target = this.inspectedTarget;
+        if (!target) {
+            this.hud.inspectCard.classList.add("hidden");
+            return;
+        }
+
+        const localPlayer = this.getLocalPlayer();
+        const selfZ = localPlayer?.renderZ ?? 0;
+
+        if (target.kind === "entity" && target.entityId) {
+            const entity = this.entities.get(target.entityId);
+            if (!entity) {
+                this.clearInspectSelection();
+                return;
+            }
+            target.tileX = Math.floor(entity.renderX);
+            target.tileY = Math.floor(entity.renderY);
+            target.focusZ = entity.renderZ;
+
+            const dist = localPlayer
+                ? Math.hypot(entity.renderX - localPlayer.renderX, entity.renderY - localPlayer.renderY)
+                : 0;
+            const key = `ent:${entity.id}:${entity.stage}:${entity.activeAction}:${entity.isBurned}:${entity.activeEnforcerTarget ?? ""}:${entity.targetX.toFixed(1)},${entity.targetY.toFixed(1)},${entity.targetZ.toFixed(1)}:${this.isAdminUser}`;
+            if (!force && key === this.lastInspectRenderKey) {
+                return;
+            }
+            this.lastInspectRenderKey = key;
+
+            this.hud.inspectCard.classList.remove("hidden");
+            this.hud.inspectTitle.textContent = entity.isLocal ? `${entity.name} (You)` : entity.name;
+            this.hud.inspectBadge.textContent = entity.stage;
+            this.hud.inspectBadge.className = "badge badge-ok";
+
+            const activity = entity.isBurned
+                ? "Channels Burned"
+                : entity.activeAction === "Cycle"
+                    ? "Cycling Vital Aura"
+                    : entity.activeAction === "Focus"
+                        ? "Focusing Core"
+                        : "Exploring";
+
+            const rows: [string, string][] = [
+                ["Type", "Sacred Artist (Player)"],
+                ["Activity", activity]
+            ];
+            if (entity.activeEnforcerTarget) {
+                rows.push(["Enforcer", `${entity.activeEnforcerAspect ?? ""} ${entity.activeEnforcerTarget}`.trim()]);
+            }
+            if (!entity.isLocal) {
+                rows.push(["Distance", `${dist.toFixed(1)} units`]);
+            }
+            if (this.isAdminUser) {
+                rows.push(["Position", `(${entity.targetX.toFixed(2)}, ${entity.targetY.toFixed(2)}, Z:${entity.targetZ.toFixed(2)})`]);
+                rows.push(["Chunk", `(${entity.chunkX}, ${entity.chunkY})`]);
+                rows.push(["Character ID", entity.id.slice(0, 8)]);
+            }
+
+            this.hud.inspectBody.innerHTML = "";
+            this.hud.inspectBody.appendChild(this.buildKvGrid(rows));
+            return;
+        }
+
+        if (target.kind === "construct" && target.constructId) {
+            const c = this.forgedConstructs.find((x) => x.constructId === target.constructId);
+            if (!c) {
+                this.clearInspectSelection();
+                return;
+            }
+            const key = `con:${c.constructId}:${Math.round(c.remainingRatio * 20)}:${this.isAdminUser}`;
+            if (!force && key === this.lastInspectRenderKey) {
+                return;
+            }
+            this.lastInspectRenderKey = key;
+
+            this.hud.inspectCard.classList.remove("hidden");
+            this.hud.inspectTitle.textContent = c.name;
+            this.hud.inspectBadge.textContent = `${c.aspect} Forger`;
+            this.hud.inspectBadge.className = "badge badge-admin";
+
+            const rows: [string, string][] = [
+                ["Shape", c.shape],
+                ["Stability", `${Math.round(c.remainingRatio * 100)}%`]
+            ];
+            if (this.isAdminUser) {
+                rows.push(["Position", `(${c.x.toFixed(2)}, ${c.y.toFixed(2)}, Z:${(c.z ?? 0).toFixed(2)})`]);
+            }
+            this.hud.inspectBody.innerHTML = "";
+            this.hud.inspectBody.appendChild(this.buildKvGrid(rows));
+            return;
+        }
+
+        if (target.kind === "ruler" && target.rulerZoneId) {
+            const rz = this.rulerZones.find((x) => x.zoneEffectId === target.rulerZoneId);
+            if (!rz) {
+                this.clearInspectSelection();
+                return;
+            }
+            const key = `rul:${rz.zoneEffectId}:${Math.round(rz.progress * 20)}:${this.isAdminUser}`;
+            if (!force && key === this.lastInspectRenderKey) {
+                return;
+            }
+            this.lastInspectRenderKey = key;
+
+            this.hud.inspectCard.classList.remove("hidden");
+            this.hud.inspectTitle.textContent = rz.name;
+            this.hud.inspectBadge.textContent = `${rz.aspect} Ruler`;
+            this.hud.inspectBadge.className = "badge badge-admin";
+
+            const rows: [string, string][] = [
+                ["Domain Radius", `${rz.radius.toFixed(1)} units`],
+                ["Progress", `${Math.round(rz.progress * 100)}%`]
+            ];
+            if (this.isAdminUser) {
+                rows.push(["Center", `(${rz.centerX.toFixed(1)}, ${rz.centerY.toFixed(1)}, Z:${(rz.centerZ ?? 0).toFixed(2)})`]);
+            }
+            this.hud.inspectBody.innerHTML = "";
+            this.hud.inspectBody.appendChild(this.buildKvGrid(rows));
+            return;
+        }
+
+        // Tile & Terrain inspection
+        const { tileX, tileY } = target;
+        const stack = this.worldTiles
+            .filter((t) => t.tileX === tileX && t.tileY === tileY)
+            .sort((a, b) => b.z - a.z);
+
+        const groundZ = this.getTerrainHeight(tileX + 0.5, tileY + 0.5);
+        const z00 = this.getTerrainVertexHeight(tileX, tileY);
+        const z10 = this.getTerrainVertexHeight(tileX + 1, tileY);
+        const z01 = this.getTerrainVertexHeight(tileX, tileY + 1);
+        const z11 = this.getTerrainVertexHeight(tileX + 1, tileY + 1);
+        const dzdx = ((z10 - z00) + (z11 - z01)) * 0.5;
+        const dzdy = ((z01 - z00) + (z11 - z10)) * 0.5;
+        const slope = Math.hypot(dzdx, dzdy);
+        const isSculpted =
+            this.terrainOverrides.has(`${tileX},${tileY}`) ||
+            this.terrainOverrides.has(`${tileX + 1},${tileY}`) ||
+            this.terrainOverrides.has(`${tileX},${tileY + 1}`) ||
+            this.terrainOverrides.has(`${tileX + 1},${tileY + 1}`);
+
+        const primaryTile = stack.find((t) => Math.abs(t.z - target.focusZ) < 0.05) ?? stack[0] ?? null;
+        const effectiveZ = primaryTile ? primaryTile.z : groundZ;
+        target.focusZ = effectiveZ;
+
+        const canSeeAura = this.copperSightEnabled || this.isAdminUser;
+        const auraCell = canSeeAura ? this.findAuraCellAt(tileX + 0.5, tileY + 0.5, effectiveZ) : null;
+
+        const key =
+            `tile:${tileX},${tileY}:${this.isAdminUser}:${this.copperSightEnabled}:${Math.round(selfZ * 4)}:` +
+            `${groundZ.toFixed(2)}:${isSculpted}:` +
+            stack.map((t) => `${t.tileType}@${t.z.toFixed(2)}`).join(",") +
+            `:${auraCell ? `${auraCell.aspect}@${auraCell.density}@${Math.round(auraCell.amount)}` : "none"}`;
+        if (!force && key === this.lastInspectRenderKey) {
+            return;
+        }
+        this.lastInspectRenderKey = key;
+
+        this.hud.inspectCard.classList.remove("hidden");
+
+        const friendlyTitle = primaryTile
+            ? (FRIENDLY_TILE_NAMES[primaryTile.tileType] ?? primaryTile.tileType)
+            : slope > 0.82
+                ? "Steep Rocky Cliff"
+                : Math.abs(groundZ) > 0.35
+                    ? (groundZ > 0 ? "Rolling Hill" : "Valley Basin")
+                    : "Sacred Valley Ground";
+
+        this.hud.inspectTitle.textContent = friendlyTitle;
+        this.hud.inspectBadge.textContent = this.isAdminUser
+            ? `(${tileX}, ${tileY})`
+            : (primaryTile ? "Structure" : "Terrain");
+        this.hud.inspectBadge.className = this.isAdminUser ? "badge badge-admin" : "badge badge-muted";
+
+        this.hud.inspectBody.innerHTML = "";
+
+        if (!this.isAdminUser) {
+            const relZ = effectiveZ - selfZ;
+            const relLabel = Math.abs(relZ) <= 0.25
+                ? "Same elevation"
+                : relZ > 0
+                    ? `Higher (+${relZ.toFixed(1)})`
+                    : `Lower (${relZ.toFixed(1)})`;
+
+            const rows: [string, string][] = [
+                ["Elevation", relLabel],
+                ["Terrain", slope > 0.82 ? "Impassable Cliff" : "Walkable"]
+            ];
+            if (auraCell && this.copperSightEnabled) {
+                const aspectLabel = auraCell.secondaryAspect
+                    ? `${auraCell.aspect} + ${auraCell.secondaryAspect}`
+                    : auraCell.aspect;
+                rows.push(["Vital Aura", `${aspectLabel} (${auraCell.density.toFixed(1)}x • Amt ${Math.round(auraCell.amount)})`]);
+            }
+            this.hud.inspectBody.appendChild(this.buildKvGrid(rows));
+            return;
+        }
+
+        // Full Admin Diagnostic View
+        const chunkX = Math.floor(tileX / CHUNK_SIZE_UNITS);
+        const chunkY = Math.floor(tileY / CHUNK_SIZE_UNITS);
+        const adminRows: [string, string][] = [
+            ["Tile / Chunk", `(${tileX}, ${tileY}) • Chunk (${chunkX}, ${chunkY})`],
+            ["Ground Z", `${groundZ >= 0 ? "+" : ""}${groundZ.toFixed(2)} ${isSculpted ? "(Sculpted)" : "(Natural)"}`],
+            ["Slope", `${slope.toFixed(2)} (${slope > 0.82 ? "Cliff / Blocked" : "Walkable"})`],
+            ["Corners Z", `NW ${z00.toFixed(2)} · NE ${z10.toFixed(2)} · SW ${z01.toFixed(2)} · SE ${z11.toFixed(2)}`]
+        ];
+        if (auraCell) {
+            const aspectLabel = auraCell.secondaryAspect
+                ? `${auraCell.aspect}+${auraCell.secondaryAspect}`
+                : auraCell.aspect;
+            adminRows.push(["Vital Aura", `${aspectLabel} ${auraCell.density.toFixed(1)}x (Amt ${Math.round(auraCell.amount)}, Z:${(auraCell.centerZ ?? 0).toFixed(1)})`]);
+        }
+        this.hud.inspectBody.appendChild(this.buildKvGrid(adminRows));
+
+        const stackHeading = document.createElement("div");
+        stackHeading.className = "inspect-section-title";
+        stackHeading.textContent = `3D Tile Stack (${stack.length})`;
+        this.hud.inspectBody.appendChild(stackHeading);
+
+        const list = document.createElement("div");
+        list.className = "inspect-stack-list";
+
+        if (stack.length === 0) {
+            const empty = document.createElement("p");
+            empty.className = "inspect-summary";
+            empty.textContent = "No placed tiles in this column (open terrain).";
+            list.appendChild(empty);
+        } else {
+            for (const tile of stack) {
+                const row = document.createElement("div");
+                row.className = "inspect-stack-row";
+
+                const meta = document.createElement("div");
+                meta.className = "inspect-stack-meta";
+                const title = document.createElement("strong");
+                const zSign = tile.z > 0 ? "+" : "";
+                title.textContent = `${tile.tileType} @ Z ${zSign}${tile.z.toFixed(2)}`;
+                const relGround = tile.z - groundZ;
+                const sub = document.createElement("small");
+                sub.textContent = Math.abs(relGround) <= 0.15
+                    ? "Flush on ground"
+                    : relGround > 0
+                        ? `Elevated +${relGround.toFixed(2)} above terrain`
+                        : `Underground ${relGround.toFixed(2)} below terrain`;
+                meta.appendChild(title);
+                meta.appendChild(sub);
+
+                const actions = document.createElement("div");
+                actions.className = "inspect-stack-actions";
+
+                const useZBtn = document.createElement("button");
+                useZBtn.type = "button";
+                useZBtn.className = "btn-secondary btn-compact";
+                useZBtn.textContent = "Use Z";
+                useZBtn.title = `Set Build Brush Z to ${zSign}${tile.z.toFixed(2)}`;
+                useZBtn.addEventListener("click", () => {
+                    this.buildBrushZ = Math.round(tile.z * 4) / 4;
+                    this.updateBuildZLabel();
+                    this.showCastToast(`Brush Z set to ${zSign}${this.buildBrushZ.toFixed(2)}`, false);
+                });
+
+                const eraseBtn = document.createElement("button");
+                eraseBtn.type = "button";
+                eraseBtn.className = "btn-danger btn-compact";
+                eraseBtn.textContent = "Erase";
+                eraseBtn.title = `Delete ${tile.tileType} at (${tile.tileX}, ${tile.tileY}, Z=${tile.z.toFixed(2)})`;
+                eraseBtn.addEventListener("click", () => {
+                    void this.onSetWorldTile(tile.tileX, tile.tileY, tile.z, "Empty").then((res) => {
+                        this.showCastToast(res.message, !res.success);
+                        this.renderInspectCard(true);
+                    });
+                });
+
+                actions.appendChild(useZBtn);
+                actions.appendChild(eraseBtn);
+                row.appendChild(meta);
+                row.appendChild(actions);
+                list.appendChild(row);
+            }
+        }
+        this.hud.inspectBody.appendChild(list);
+
+        const adminBar = document.createElement("div");
+        adminBar.className = "inspect-admin-bar";
+        const useGroundBtn = document.createElement("button");
+        useGroundBtn.type = "button";
+        useGroundBtn.className = "btn-secondary btn-compact";
+        const snappedGroundZ = Math.round(groundZ * 4) / 4;
+        useGroundBtn.textContent = `Use Ground Z (${snappedGroundZ >= 0 ? "+" : ""}${snappedGroundZ.toFixed(2)})`;
+        useGroundBtn.addEventListener("click", () => {
+            this.buildBrushZ = snappedGroundZ;
+            this.updateBuildZLabel();
+            this.showCastToast(`Brush Z snapped to ground (${snappedGroundZ.toFixed(2)})`, false);
+        });
+        adminBar.appendChild(useGroundBtn);
+        this.hud.inspectBody.appendChild(adminBar);
+    }
+
+    private buildKvGrid(rows: [string, string][]): HTMLElement {
+        const grid = document.createElement("div");
+        grid.className = "inspect-kv-grid";
+        for (const [k, v] of rows) {
+            const label = document.createElement("span");
+            label.textContent = k;
+            const value = document.createElement("strong");
+            value.textContent = v;
+            grid.appendChild(label);
+            grid.appendChild(value);
+        }
+        return grid;
+    }
+
+    private drawInspectHighlight(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+        const target = this.inspectedTarget;
+        if (!target) {
+            return;
+        }
+
+        const pulse = 0.72 + Math.sin(this.animTime * 5) * 0.28;
+        ctx.save();
+        ctx.strokeStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
+        ctx.lineWidth = 2.5;
+
+        if (target.kind === "entity" && target.entityId) {
+            const entity = this.entities.get(target.entityId);
+            if (entity) {
+                const ex = this.worldToScreenX(entity.renderX, width);
+                const ey = this.worldToScreenY(entity.renderY, height, entity.renderZ);
+                ctx.beginPath();
+                ctx.arc(ex, ey, 22, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            ctx.restore();
+            return;
+        }
+
+        const sx = this.worldToScreenX(target.tileX, width);
+        const sy = this.worldToScreenY(target.tileY, height, target.focusZ);
+        const s = PIXELS_PER_UNIT;
+        ctx.fillStyle = "rgba(250, 204, 21, 0.14)";
+        ctx.fillRect(sx, sy, s, s);
+        ctx.strokeRect(sx + 1, sy + 1, s - 2, s - 2);
+        ctx.restore();
+    }
 
     private readonly handleCanvasPointerUp = (event: PointerEvent): void => {
         if (this.buildPointerId === event.pointerId) {
@@ -1122,7 +1791,8 @@ export class WorldCanvasRenderer {
     }
 
     private hasOverheadCover(player: WorldEntityView): boolean {
-        if (player.renderZ < -0.10) {
+        const localTerrainZ = this.getTerrainHeight(player.renderX, player.renderY);
+        if (player.renderZ < localTerrainZ - 0.15) {
             return true;
         }
 
@@ -1138,6 +1808,11 @@ export class WorldCanvasRenderer {
 
         for (const tile of this.worldTiles) {
             if (tile.z <= minCoverZ) {
+                continue;
+            }
+            const tileGroundZ = this.getTerrainHeight(tile.tileX + 0.5, tile.tileY + 0.5);
+            // Ground-level paving/walls sitting ON a hill are not overhead roofs!
+            if (tile.z <= tileGroundZ + 0.25) {
                 continue;
             }
             const dx = tile.tileX - ptx;
@@ -1200,16 +1875,37 @@ export class WorldCanvasRenderer {
         const h = this.viewportHeight;
         const localPlayer = this.getLocalPlayer();
         const selfZ = localPlayer?.renderZ ?? 0;
+        const selfTerrainZ = localPlayer ? this.getTerrainHeight(localPlayer.renderX, localPlayer.renderY) : 0;
         const selfLayerZ = Math.round(selfZ * 4) / 4;
-        const isUnderground = selfZ < -0.10;
+        const isUnderground = selfZ < selfTerrainZ - 0.15;
 
         ctx.fillStyle = isUnderground ? "#07090e" : "#0b1117";
         ctx.fillRect(0, 0, w, h);
 
+        // 0. Draw the continuous 2.5D rolling-hills terrain mesh FIRST when outdoors/above ground,
+        //    so players in valley dips (Z < 0) and on hilltops (Z > 0) always stand cleanly on top of it,
+        //    while subterranean cellars remain occluded behind solid earth!
+        if (!isUnderground) {
+            const groundShade = selfZ - selfTerrainZ > 0.35
+                ? Math.min(0.32, (selfZ - selfTerrainZ) * 0.16)
+                : 0;
+            this.drawRollingTerrainMesh(ctx, w, h, groundShade);
+            this.drawOriginMarker(ctx, w, h);
+        }
+
         // 1. Collect all discrete Z elevation bands (always including ground Z = 0).
         const layerSet = new Set<number>([0]);
+        const buildingColumnSet = new Set<string>();
         for (const tile of this.worldTiles) {
-            layerSet.add(Math.round(tile.z * 4) / 4);
+            const tz = Math.round(tile.z * 4) / 4;
+            layerSet.add(tz);
+            buildingColumnSet.add(`${tile.tileX},${tile.tileY}`);
+            if (this.isStairType(tile.tileType)) {
+                const tileGroundZ = this.getTerrainHeight(tile.tileX + 0.5, tile.tileY + 0.5);
+                if (tz < tileGroundZ - 0.15 && tz + 1.0 >= tileGroundZ - 0.05) {
+                    layerSet.add(Math.round(tileGroundZ * 4) / 4);
+                }
+            }
         }
         for (const entity of this.entities.values()) {
             layerSet.add(Math.round(entity.renderZ * 4) / 4);
@@ -1231,64 +1927,39 @@ export class WorldCanvasRenderer {
         const sortedLayers = Array.from(layerSet).sort((a, b) => a - b);
 
         // 2. Render elevation layers back-to-front (lowest Z -> highest Z) with solid ground occlusion,
-        //    depth shading for lower exposed levels, and upper-level translucency.
+        //    depth shading for lower exposed levels, and upper-story roof cutaway.
         for (const layerZ of sortedLayers) {
-            // Solid ground (Z = 0) is opaque by default: when standing at or above ground level,
-            // hide subterranean rooms (Z < 0) so you never see through solid earth into a basement,
-            // while NEVER skipping the player's own elevation layer!
-            if (!isUnderground && layerZ < -0.05 && Math.abs(layerZ - selfLayerZ) > 0.01) {
-                continue;
-            }
-
             const dz = layerZ - selfZ;
-            const isAbove = dz > 0.30 || (isUnderground && layerZ >= -0.01);
+            const isAbove = dz > 0.30 || (isUnderground && layerZ >= selfTerrainZ - 0.01);
             const isBelow = dz < -0.30;
 
-            // When you step underneath a ceiling/upper floor (or underground), cleanly cut away
-            // higher levels so upper walls, railings, and rooms above your head never X-ray over you!
-            // (In Admin Build Mode, keep a faint preview of the selected Brush Z if building above.)
             const isEditingThisUpperLayer =
                 this.isBuildMode && Math.abs(Math.round(this.buildBrushZ * 4) / 4 - layerZ) <= 0.01;
-            if (isAbove && this.upperLayerVisibility <= 0.02 && !isEditingThisUpperLayer) {
-                continue;
-            }
-
-            const layerAlpha = isAbove
+            const upperStoryAlpha = isAbove
                 ? Math.max(this.upperLayerVisibility, isEditingThisUpperLayer ? 0.32 : 0)
                 : 1.0;
             const shadeAlpha = isBelow ? Math.min(0.55, Math.abs(dz) * 0.30) : 0;
 
-            ctx.save();
-            ctx.globalAlpha = layerAlpha;
-
-            // Ground plane (Z = 0): opaque valley earth backdrop when above ground, plus grid and origin
-            if (Math.abs(layerZ) < 0.01) {
-                if (!isUnderground) {
-                    ctx.fillStyle = "#0b1117";
-                    ctx.fillRect(0, 0, w, h);
-                }
-                this.drawGridAndChunks(ctx, w, h);
-                this.drawOriginMarker(ctx, w, h);
-                if (shadeAlpha > 0) {
-                    ctx.fillStyle = `rgba(5, 10, 18, ${(shadeAlpha * 0.65).toFixed(2)})`;
-                    ctx.fillRect(0, 0, w, h);
-                }
-            }
-
-            // Collect tiles belonging to this elevation band (plus stairwell openings into Z = 0 when on surface!)
+            // Collect tiles belonging to this elevation band (plus stairwell openings into surface when outdoors!)
             const floorTiles: WorldTileSnapshot[] = [];
             const stairTiles: WorldTileSnapshot[] = [];
             const verticalTiles: WorldTileSnapshot[] = [];
             const deckOccupied = new Set<string>();
             const wallOccupied = new Set<string>();
 
+            const hideCutawayUpperStories = isAbove && this.upperLayerVisibility <= 0.02 && !isEditingThisUpperLayer;
             for (const tile of this.worldTiles) {
                 const tz = Math.round(tile.z * 4) / 4;
+                const tileGroundZ = this.getTerrainHeight(tile.tileX + 0.5, tile.tileY + 0.5);
+                const isSubterraneanTile = tz < tileGroundZ - 0.15;
+                const isElevatedAboveGround = tz > tileGroundZ + 0.25;
+                const surfaceLayerZ = Math.round(tileGroundZ * 4) / 4;
+
                 const isSurfaceStairOpening =
                     !isUnderground &&
-                    Math.abs(layerZ) < 0.01 &&
-                    tz < -0.05 &&
-                    tz + 1.0 >= -0.05 &&
+                    Math.abs(layerZ - surfaceLayerZ) <= 0.01 &&
+                    isSubterraneanTile &&
+                    tz + 1.0 >= tileGroundZ - 0.05 &&
                     this.isStairType(tile.tileType);
 
                 if (isSurfaceStairOpening) {
@@ -1296,7 +1967,18 @@ export class WorldCanvasRenderer {
                     continue;
                 }
 
+                // Hide underground cellar tiles whenever viewer is above the local terrain surface.
+                if (!isUnderground && isSubterraneanTile && Math.abs(tz - selfLayerZ) > 0.01) {
+                    continue;
+                }
+
                 if (Math.abs(tz - layerZ) > 0.01) {
+                    continue;
+                }
+
+                // Only cut away tiles that are true upper stories elevated above the ground (or surface when underground).
+                // Ground-level structures built on top of a Z=+2 hill stay 100% solid and visible!
+                if (hideCutawayUpperStories && (isUnderground || isElevatedAboveGround)) {
                     continue;
                 }
 
@@ -1305,7 +1987,6 @@ export class WorldCanvasRenderer {
                     wallOccupied.add(`${tile.tileX},${tile.tileY}`);
                     deckOccupied.add(`${tile.tileX},${tile.tileY}`);
                 } else if (tile.tileType === "Railing") {
-                    // Railing sits on a flush wood deck drawn in the flat floor pass, with slim rails in the vertical pass
                     floorTiles.push(tile);
                     verticalTiles.push(tile);
                     deckOccupied.add(`${tile.tileX},${tile.tileY}`);
@@ -1318,34 +1999,47 @@ export class WorldCanvasRenderer {
                 }
             }
 
+            ctx.save();
+
             // Sort tiles deterministically North-to-South, West-to-East so seams never flicker or overlap unevenly.
             floorTiles.sort((a, b) => a.tileY - b.tileY || a.tileX - b.tileX);
             stairTiles.sort((a, b) => a.tileY - b.tileY || a.tileX - b.tileX);
 
-            // Pass A0: Elevated platform drop-shadows drawn UNDER the entire layer (never onto neighboring floor tiles!)
-            if (layerZ > 0.05 && floorTiles.length > 0) {
-                const shadowDrop = Math.min(ELEVATION_PX, layerZ * ELEVATION_PX) * 0.55 + 4;
+            // Pass A0: Elevated platform drop-shadows ONLY for floors genuinely hovering above the local terrain!
+            // A StoneFloor resting flush on a flat Z=+2 hill has heightAboveGround ~0 and casts NO floating shadow.
+            if (floorTiles.length > 0) {
                 ctx.save();
                 ctx.fillStyle = "rgba(2, 6, 14, 0.34)";
                 for (const tile of floorTiles) {
+                    const tileGroundZ = this.getTerrainHeight(tile.tileX + 0.5, tile.tileY + 0.5);
+                    const heightAboveGround = tile.z - tileGroundZ;
+                    if (heightAboveGround <= 0.15) {
+                        continue;
+                    }
                     const sx = this.worldToScreenX(tile.tileX, w);
                     const sy = this.worldToScreenY(tile.tileY, h, tile.z);
                     if (sx + PIXELS_PER_UNIT < -16 || sx > w + 16 || sy + PIXELS_PER_UNIT < -40 || sy > h + 40) {
                         continue;
                     }
+                    const shadowDrop = Math.min(ELEVATION_PX, heightAboveGround * ELEVATION_PX) * 0.55 + 4;
+                    ctx.globalAlpha = isAbove ? upperStoryAlpha : 1.0;
                     ctx.fillRect(sx + 5, sy + shadowDrop, PIXELS_PER_UNIT, PIXELS_PER_UNIT);
                 }
                 ctx.restore();
             }
 
-            // Pass A1: Flat, flush floor surfaces (slab edge thickness ONLY on exposed south edges!)
+            // Pass A1: Flat, flush floor surfaces (slab edge thickness ONLY when exposed edge is raised above terrain!)
             const hasWallInRange = (x: number, y: number, dx: number, dy: number): boolean =>
                 wallOccupied.has(`${x + dx},${y + dy}`) ||
                 wallOccupied.has(`${x + dx * 2},${y + dy * 2}`) ||
                 wallOccupied.has(`${x + dx * 3},${y + dy * 3}`);
 
             for (const tile of floorTiles) {
+                const tileGroundZ = this.getTerrainHeight(tile.tileX + 0.5, tile.tileY + 0.5);
+                const southGroundZ = this.getTerrainHeight(tile.tileX + 0.5, tile.tileY + 1.05);
+                const isUpperStoryTile = isAbove && (isUnderground || tile.z > tileGroundZ + 0.25);
                 const hasSouthNeighbor = deckOccupied.has(`${tile.tileX},${tile.tileY + 1}`);
+                const showSlabEdge = !hasSouthNeighbor && (tile.z - southGroundZ > 0.15);
                 const isHorizontalDoor =
                     !wallOccupied.has(`${tile.tileX},${tile.tileY - 1}`) &&
                     !wallOccupied.has(`${tile.tileX},${tile.tileY + 1}`) &&
@@ -1359,30 +2053,43 @@ export class WorldCanvasRenderer {
                 const isDoorwayThreshold =
                     (tile.tileType === "StoneFloor" || tile.tileType === "WoodFloor") &&
                     (isHorizontalDoor || isVerticalDoor);
+                ctx.globalAlpha = isUpperStoryTile ? upperStoryAlpha : 1.0;
                 this.drawFlatFloorTile(
                     ctx,
                     w,
                     h,
                     tile,
                     shadeAlpha,
-                    isAbove,
+                    isUpperStoryTile,
                     localPlayer,
-                    !hasSouthNeighbor,
+                    showSlabEdge,
                     isDoorwayThreshold);
             }
 
             // Pass A2: Directional stair ramps (drawn cleanly over floor seams)
             for (const tile of stairTiles) {
-                this.drawStairTile(ctx, w, h, tile, shadeAlpha, isAbove, localPlayer, !isUnderground);
+                const tileGroundZ = this.getTerrainHeight(tile.tileX + 0.5, tile.tileY + 0.5);
+                const isUpperStoryTile = isAbove && (isUnderground || tile.z > tileGroundZ + 0.25);
+                ctx.globalAlpha = isUpperStoryTile ? upperStoryAlpha : 1.0;
+                this.drawStairTile(ctx, w, h, tile, shadeAlpha, isUpperStoryTile, localPlayer, !isUnderground, tileGroundZ);
             }
 
             // Pass A3: 3D Vital Aura clouds at this elevation (only when Copper Sight is toggled ON!)
+            ctx.globalAlpha = isAbove ? upperStoryAlpha : 1.0;
             if (this.copperSightEnabled && this.auraCells && this.auraCells.length > 0) {
-                const layerAuras = this.auraCells.filter(
-                    (cell) => Math.abs(Math.round((cell.centerZ ?? 0) * 4) / 4 - layerZ) <= 0.01
-                );
+                const layerAuras = this.auraCells.filter((cell) => {
+                    const cz = Math.round((cell.centerZ ?? 0) * 4) / 4;
+                    if (Math.abs(cz - layerZ) > 0.01) {
+                        return false;
+                    }
+                    const groundAtCell = this.getTerrainHeight(cell.centerX, cell.centerY);
+                    if (!isUnderground && cz < groundAtCell - 0.55) {
+                        return false;
+                    }
+                    return true;
+                });
                 if (layerAuras.length > 0) {
-                    this.drawVitalAura(ctx, w, h, layerAuras, isAbove, localPlayer);
+                    this.drawVitalAura(ctx, w, h, layerAuras, isAbove, localPlayer, buildingColumnSet);
                 }
             }
 
@@ -1391,35 +2098,65 @@ export class WorldCanvasRenderer {
                 this.drawRulerZones(ctx, w, h, layerRulers);
             }
 
-            // Pass B: Y-sorted 2.5D vertical walls, railings, forged constructs, and player entities
+            // Pass B: Y-sorted 2.5D vertical walls, railings, forged constructs, and player entities.
+            // Ground-level structures & outdoor entities on rolling hills render at full visibility.
             type SortableDraw = { sortY: number; sortX: number; draw: () => void };
             const drawables: SortableDraw[] = [];
 
             for (const tile of verticalTiles) {
+                const tileGroundZ = this.getTerrainHeight(tile.tileX + 0.5, tile.tileY + 0.5);
+                const isUpperStoryTile = isAbove && (isUnderground || tile.z > tileGroundZ + 0.25);
                 const hasSouthWall = wallOccupied.has(`${tile.tileX},${tile.tileY + 1}`);
                 drawables.push({
                     sortY: tile.tileY + 0.95,
                     sortX: tile.tileX,
-                    draw: () => this.drawVerticalTile(ctx, w, h, tile, shadeAlpha, isAbove, localPlayer, !hasSouthWall)
+                    draw: () => {
+                        ctx.save();
+                        ctx.globalAlpha = isUpperStoryTile ? upperStoryAlpha : 1.0;
+                        this.drawVerticalTile(ctx, w, h, tile, shadeAlpha, isUpperStoryTile, localPlayer, !hasSouthWall);
+                        ctx.restore();
+                    }
                 });
             }
 
             for (const c of this.forgedConstructs) {
                 if (Math.abs(Math.round((c.z ?? 0) * 4) / 4 - layerZ) <= 0.01) {
+                    const cTerrainZ = this.getTerrainHeight(c.x, c.y);
+                    const cSubterranean = (c.z ?? 0) < cTerrainZ - 0.15;
+                    if (!isUnderground && cSubterranean) {
+                        continue;
+                    }
+                    const isOutdoorHill = Math.abs((c.z ?? 0) - cTerrainZ) <= 0.35;
                     drawables.push({
                         sortY: c.y,
                         sortX: c.x,
-                        draw: () => this.drawForgedConstructs(ctx, w, h, [c])
+                        draw: () => {
+                            ctx.save();
+                            ctx.globalAlpha = (isOutdoorHill || !isAbove) ? 1.0 : upperStoryAlpha;
+                            this.drawForgedConstructs(ctx, w, h, [c]);
+                            ctx.restore();
+                        }
                     });
                 }
             }
 
             for (const entity of this.entities.values()) {
                 if (Math.abs(Math.round(entity.renderZ * 4) / 4 - layerZ) <= 0.01) {
+                    const eTerrainZ = this.getTerrainHeight(entity.renderX, entity.renderY);
+                    const eSubterranean = entity.renderZ < eTerrainZ - 0.15;
+                    if (!isUnderground && eSubterranean && !entity.isLocal) {
+                        continue;
+                    }
+                    const isOutdoorHill = Math.abs(entity.renderZ - eTerrainZ) <= 0.35;
                     drawables.push({
                         sortY: entity.renderY + 0.02,
                         sortX: entity.renderX,
-                        draw: () => this.drawEntity(ctx, w, h, entity, selfZ)
+                        draw: () => {
+                            ctx.save();
+                            ctx.globalAlpha = (isOutdoorHill || entity.isLocal || !isAbove) ? 1.0 : upperStoryAlpha;
+                            this.drawEntity(ctx, w, h, entity, selfZ, isOutdoorHill);
+                            ctx.restore();
+                        }
                     });
                 }
             }
@@ -1432,14 +2169,22 @@ export class WorldCanvasRenderer {
             // Pass C: Striker effects at this Z
             const layerEffects = this.activeEffects.filter((fx) => Math.abs(Math.round((fx.originZ ?? 0) * 4) / 4 - layerZ) <= 0.01);
             if (layerEffects.length > 0) {
+                ctx.save();
+                ctx.globalAlpha = 1;
                 this.drawStrikerEffects(ctx, w, h, layerEffects);
+                ctx.restore();
             }
 
             ctx.restore();
         }
 
-        // 3. Admin Build Mode live tile highlight preview at brush Z
-        if (this.isBuildMode && this.hoverTileX !== null && this.hoverTileY !== null) {
+        // 3. Inspected target selection outline (players & admins)
+        if (this.inspectedTarget) {
+            this.drawInspectHighlight(ctx, w, h);
+        }
+
+        // 4. Admin Build Mode live tile highlight preview at brush Z
+        if (this.isBuildMode && this.buildBrushType !== "Inspect" && this.hoverTileX !== null && this.hoverTileY !== null) {
             this.drawBuildPreview(ctx, w, h, this.hoverTileX, this.hoverTileY, this.buildBrushZ);
         }
 
@@ -1532,8 +2277,8 @@ export class WorldCanvasRenderer {
             ctx.strokeRect(sx + 2.5, sy + 2.5, s - 4, s - 4);
         }
 
-        // Only draw slab front thickness on the OUTER exposed south edge of an elevated platform!
-        if (tile.z > 0.05 && showExposedSouthEdge) {
+        // Only draw slab front thickness on an exposed south edge that is actually raised above the terrain below!
+        if (showExposedSouthEdge) {
             ctx.fillStyle = isWood ? "#332114" : "#18202c";
             ctx.fillRect(sx, sy + s, s + 1, 7);
             ctx.strokeStyle = "rgba(10, 14, 22, 0.55)";
@@ -1546,7 +2291,7 @@ export class WorldCanvasRenderer {
 
         if (shadeAlpha > 0) {
             ctx.fillStyle = `rgba(5, 10, 18, ${shadeAlpha.toFixed(2)})`;
-            ctx.fillRect(sx, sy, s + 1, s + (tile.z > 0.05 && showExposedSouthEdge ? 7 : 1));
+            ctx.fillRect(sx, sy, s + 1, s + (showExposedSouthEdge ? 7 : 1));
         }
 
         ctx.restore();
@@ -1560,7 +2305,8 @@ export class WorldCanvasRenderer {
         shadeAlpha: number,
         isAbove: boolean,
         localPlayer: WorldEntityView | null,
-        clipToGroundOpening: boolean
+        clipToGroundOpening: boolean,
+        tileGroundZ = 0
     ): void {
         const sx = Math.floor(this.worldToScreenX(tile.tileX, width));
         const sy = Math.floor(this.worldToScreenY(tile.tileY, height, tile.z));
@@ -1575,11 +2321,11 @@ export class WorldCanvasRenderer {
             ctx.globalAlpha *= this.computeUpperTileFadeMultiplier(tile, localPlayer);
         }
 
-        // When viewing stairs descending below the solid Z = 0 ground plane from above,
-        // clip strictly at the south lip of the Z = 0 opening (pitY + s) so the ground/block
+        // When viewing stairs descending below the local solid terrain surface from above,
+        // clip strictly at the south lip of the opening (pitY + s) so the ground/block
         // to the south realistically obscures the lower sunken steps!
-        if (clipToGroundOpening && tile.z < -0.05) {
-            const pitY = Math.floor(this.worldToScreenY(tile.tileY, height, 0));
+        if (clipToGroundOpening && tile.z < tileGroundZ - 0.05) {
+            const pitY = Math.floor(this.worldToScreenY(tile.tileY, height, tileGroundZ));
             const clipTop = Math.min(pitY, sy - ELEVATION_PX);
             const clipBottom = pitY + s + 1;
 
@@ -1593,7 +2339,7 @@ export class WorldCanvasRenderer {
 
             // Subtle exposed earth/stone wall along the north inner face of the ground cutout
             ctx.fillStyle = "#161d28";
-            ctx.fillRect(sx, pitY, s + 1, Math.min(s, Math.round(Math.abs(tile.z) * ELEVATION_PX)));
+            ctx.fillRect(sx, pitY, s + 1, Math.min(s, Math.round(Math.abs(tileGroundZ - tile.z) * ELEVATION_PX)));
 
             this.drawStairRampTile(ctx, sx, sy, s, tile.tileType);
 
@@ -1767,6 +2513,59 @@ export class WorldCanvasRenderer {
         tileY: number,
         brushZ: number
     ): void {
+        if (this.isTerrainSculptBrush(this.buildBrushType)) {
+            const centerZ = this.getTerrainVertexHeight(tileX, tileY);
+            const cx = this.worldToScreenX(tileX, width);
+            const cy = this.worldToScreenY(tileY, height, centerZ);
+            const isLowerOrReset = this.buildBrushType === "TerrainLower" || this.buildBrushType === "TerrainReset";
+            const stroke = isLowerOrReset ? "rgba(251, 146, 60, 0.95)" : "rgba(74, 222, 128, 0.95)";
+            const fill = isLowerOrReset ? "rgba(251, 146, 60, 0.22)" : "rgba(74, 222, 128, 0.22)";
+
+            const nZ = this.getTerrainVertexHeight(tileX, tileY - 1);
+            const sZ = this.getTerrainVertexHeight(tileX, tileY + 1);
+            const wZ = this.getTerrainVertexHeight(tileX - 1, tileY);
+            const eZ = this.getTerrainVertexHeight(tileX + 1, tileY);
+
+            const nPt = [this.worldToScreenX(tileX, width), this.worldToScreenY(tileY - 1, height, nZ)];
+            const sPt = [this.worldToScreenX(tileX, width), this.worldToScreenY(tileY + 1, height, sZ)];
+            const wPt = [this.worldToScreenX(tileX - 1, width), this.worldToScreenY(tileY, height, wZ)];
+            const ePt = [this.worldToScreenX(tileX + 1, width), this.worldToScreenY(tileY, height, eZ)];
+
+            ctx.save();
+            ctx.fillStyle = fill;
+            ctx.strokeStyle = stroke;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(nPt[0], nPt[1]);
+            ctx.lineTo(ePt[0], ePt[1]);
+            ctx.lineTo(sPt[0], sPt[1]);
+            ctx.lineTo(wPt[0], wPt[1]);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = stroke;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            const tag =
+                this.buildBrushType === "TerrainRaise"
+                    ? `Hill + (${tileX},${tileY}) Z:${centerZ.toFixed(2)}`
+                    : this.buildBrushType === "TerrainLower"
+                        ? `Hill − (${tileX},${tileY}) Z:${centerZ.toFixed(2)}`
+                        : this.buildBrushType === "TerrainFlatten"
+                            ? `Flatten → Z:${brushZ.toFixed(2)}`
+                            : `Reset Hill (${tileX},${tileY})`;
+            ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+            ctx.textAlign = "center";
+            ctx.textBaseline = "bottom";
+            ctx.fillStyle = isLowerOrReset ? "#fed7aa" : "#bbf7d0";
+            ctx.fillText(tag, cx, cy - 10);
+            ctx.restore();
+            return;
+        }
+
         const sx = this.worldToScreenX(tileX, width);
         const sy = this.worldToScreenY(tileY, height, brushZ);
         const s = PIXELS_PER_UNIT;
@@ -1795,7 +2594,8 @@ export class WorldCanvasRenderer {
         height: number,
         cells: VitalAuraCell[],
         isAbove = false,
-        localPlayer: WorldEntityView | null = null
+        localPlayer: WorldEntityView | null = null,
+        buildingColumns?: ReadonlySet<string>
     ): void {
         const pulse = 0.92 + Math.sin(this.animTime * 2.2) * 0.08;
         const baseLayerAlpha = ctx.globalAlpha;
@@ -1803,8 +2603,11 @@ export class WorldCanvasRenderer {
 
         for (const cell of cells) {
             const cellZ = cell.centerZ ?? 0;
+            const terrainAtCell = this.getTerrainHeight(cell.centerX, cell.centerY);
+            const inBuilding = buildingColumns?.has(`${Math.floor(cell.centerX)},${Math.floor(cell.centerY)}`) ?? false;
+            const renderZ = !inBuilding && Math.abs(cellZ - terrainAtCell) <= 0.65 ? terrainAtCell : cellZ;
             const sx = this.worldToScreenX(cell.centerX, width);
-            const sy = this.worldToScreenY(cell.centerY, height, cellZ);
+            const sy = this.worldToScreenY(cell.centerY, height, renderZ);
             const amountFactor = Math.min(1, Math.sqrt(Math.max(0, cell.amount) / 600));
             const densityFactor = Math.min(1, cell.density / 2.2);
             const radiusPx = cell.cellSize * PIXELS_PER_UNIT * (0.42 + 0.44 * amountFactor) * pulse;
@@ -1814,14 +2617,16 @@ export class WorldCanvasRenderer {
             }
 
             let cellFade = 1;
-            if (isAbove && localPlayer) {
+            if (isAbove && inBuilding && localPlayer) {
                 const distSelf = Math.hypot(cell.centerX - localPlayer.renderX, cell.centerY - localPlayer.renderY);
                 const focusX = localPlayer.renderX + localPlayer.facingX * 1.35;
                 const focusY = localPlayer.renderY + localPlayer.facingY * 1.35;
                 const d = Math.min(distSelf, Math.hypot(cell.centerX - focusX, cell.centerY - focusY));
                 cellFade = d <= 1.35 ? 0.14 : d < 3.4 ? 0.14 + ((d - 1.35) / 2.05) * 0.86 : 1;
             }
-            ctx.globalAlpha = baseLayerAlpha * cellFade;
+            ctx.globalAlpha = (!inBuilding && Math.abs(cellZ - terrainAtCell) <= 0.65)
+                ? 1
+                : baseLayerAlpha * cellFade;
 
             const rgb = ASPECT_COLORS[cell.aspect] ?? ASPECT_COLORS.Pure;
             const alpha = Math.min(0.56, (0.14 + densityFactor * 0.38) * (0.35 + 0.65 * amountFactor));
@@ -1859,60 +2664,204 @@ export class WorldCanvasRenderer {
         ctx.restore();
     }
 
-    private drawGridAndChunks(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-        const halfUnitsX = width / (2 * PIXELS_PER_UNIT) + 1;
-        const halfUnitsY = height / (2 * PIXELS_PER_UNIT) + 1;
+    /**
+     * Renders the continuous 2.5D rolling-hills terrain mesh back-to-front (North -> South) with
+     * directional NW sunlight shading, steep cliff rock-face cues, subtle 0.5-unit topographic
+     * contour lines, terrain-following grid lines, and chunk labels.
+     */
+    private drawRollingTerrainMesh(
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        globalShadeAlpha: number
+    ): void {
+        const halfUnitsX = width / (2 * PIXELS_PER_UNIT) + 2;
+        const halfUnitsY = height / (2 * PIXELS_PER_UNIT) + 4;
 
         const minX = Math.floor(this.cameraX - halfUnitsX);
         const maxX = Math.ceil(this.cameraX + halfUnitsX);
         const minY = Math.floor(this.cameraY - halfUnitsY);
         const maxY = Math.ceil(this.cameraY + halfUnitsY);
 
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = "rgba(139, 155, 176, 0.08)";
-        ctx.beginPath();
-        for (let x = minX; x <= maxX; x++) {
-            const sx = Math.round(this.worldToScreenX(x, width)) + 0.5;
-            ctx.moveTo(sx, 0);
-            ctx.lineTo(sx, height);
+        const cols = maxX - minX + 2;
+        const rows = maxY - minY + 2;
+        const zGrid = new Float32Array(cols * rows);
+        const syGrid = new Float32Array(cols * rows);
+        const sxCol = new Float32Array(cols);
+
+        for (let ix = 0; ix < cols; ix++) {
+            sxCol[ix] = this.worldToScreenX(minX + ix, width);
         }
-        for (let y = minY; y <= maxY; y++) {
-            const sy = Math.round(this.worldToScreenY(y, height)) + 0.5;
-            ctx.moveTo(0, sy);
-            ctx.lineTo(width, sy);
+        for (let iy = 0; iy < rows; iy++) {
+            const wy = minY + iy;
+            const rowOffset = iy * cols;
+            for (let ix = 0; ix < cols; ix++) {
+                const wx = minX + ix;
+                const vz = this.getTerrainVertexHeight(wx, wy);
+                zGrid[rowOffset + ix] = vz;
+                syGrid[rowOffset + ix] = this.worldToScreenY(wy, height, vz);
+            }
+        }
+
+        ctx.save();
+        // Draw each 1x1 ground quad North-to-South so nearer ridges cleanly overlap valleys behind them.
+        for (let iy = 0; iy < rows - 1; iy++) {
+            const r0 = iy * cols;
+            const r1 = (iy + 1) * cols;
+
+            for (let ix = 0; ix < cols - 1; ix++) {
+                const z00 = zGrid[r0 + ix];
+                const z10 = zGrid[r0 + ix + 1];
+                const z01 = zGrid[r1 + ix];
+                const z11 = zGrid[r1 + ix + 1];
+
+                const x0 = sxCol[ix];
+                const x1 = sxCol[ix + 1];
+                const y00 = syGrid[r0 + ix];
+                const y10 = syGrid[r0 + ix + 1];
+                const y01 = syGrid[r1 + ix];
+                const y11 = syGrid[r1 + ix + 1];
+
+                const minSy = Math.min(y00, y10, y01, y11);
+                const maxSy = Math.max(y00, y10, y01, y11);
+                if (maxSy < -4 || minSy > height + 4 || x1 < -4 || x0 > width + 4) {
+                    continue;
+                }
+
+                const avgZ = (z00 + z10 + z01 + z11) * 0.25;
+                const dzdx = ((z10 - z00) + (z11 - z01)) * 0.5;
+                const dzdy = ((z01 - z00) + (z11 - z10)) * 0.5;
+                const slope = Math.hypot(dzdx, dzdy);
+
+                // Directional lighting from upper-left NW sky: sunlit slopes brighten, opposite slopes deepen.
+                const light = Math.max(-1, Math.min(1, (-dzdx * 0.72 - dzdy * 0.68) * 1.45));
+                const elevLift = Math.max(-0.6, Math.min(1.6, avgZ));
+
+                let r: number;
+                let g: number;
+                let b: number;
+                if (slope > 0.82) {
+                    // Steep impassable cliff crag (rocky slate cue)
+                    const rock = 56 + light * 22 + elevLift * 6;
+                    r = Math.round(Math.max(24, Math.min(125, rock * 0.96)));
+                    g = Math.round(Math.max(28, Math.min(130, rock * 1.02)));
+                    b = Math.round(Math.max(36, Math.min(145, rock * 1.12)));
+                } else {
+                    // Sacred Valley twilight meadow -> sunlit highland sage ridges -> mossy valley basins
+                    r = Math.round(Math.max(8, Math.min(92, 16 + elevLift * 9 + light * 22 + (avgZ > 1.3 ? (avgZ - 1.3) * 14 : 0))));
+                    g = Math.round(Math.max(14, Math.min(118, 28 + elevLift * 14 + light * 30)));
+                    b = Math.round(Math.max(18, Math.min(104, 34 + elevLift * 7 + light * 16 + (avgZ < -0.2 ? 6 : 0))));
+                }
+
+                ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+                ctx.beginPath();
+                ctx.moveTo(x0, y00);
+                ctx.lineTo(x1 + 0.6, y10);
+                ctx.lineTo(x1 + 0.6, y11 + 0.6);
+                ctx.lineTo(x0, y01 + 0.6);
+                ctx.closePath();
+                ctx.fill();
+
+                // Subtle topographic contour lines every 0.5 Z so hill shape reads clearly at a glance!
+                const minZ = Math.min(z00, z10, z01, z11);
+                const maxZ = Math.max(z00, z10, z01, z11);
+                if (maxZ - minZ > 0.02) {
+                    const firstLevel = Math.ceil(minZ * 2) * 0.5;
+                    for (let lvl = firstLevel; lvl <= maxZ; lvl += 0.5) {
+                        if (Math.abs(lvl) < 0.01) {
+                            continue;
+                        }
+                        const pts: [number, number][] = [];
+                        const addEdge = (za: number, zb: number, xa: number, ya: number, xb: number, yb: number) => {
+                            if ((za <= lvl && zb > lvl) || (zb <= lvl && za > lvl)) {
+                                const t = (lvl - za) / (zb - za);
+                                pts.push([xa + (xb - xa) * t, ya + (yb - ya) * t]);
+                            }
+                        };
+                        addEdge(z00, z10, x0, y00, x1, y10);
+                        addEdge(z10, z11, x1, y10, x1, y11);
+                        addEdge(z11, z01, x1, y11, x0, y01);
+                        addEdge(z01, z00, x0, y01, x0, y00);
+                        if (pts.length >= 2) {
+                            const isMajor = Math.abs(lvl - Math.round(lvl)) < 0.01;
+                            ctx.strokeStyle = isMajor
+                                ? "rgba(186, 230, 253, 0.18)"
+                                : "rgba(148, 163, 184, 0.09)";
+                            ctx.lineWidth = isMajor ? 1.2 : 0.85;
+                            ctx.beginPath();
+                            ctx.moveTo(pts[0][0], pts[0][1]);
+                            ctx.lineTo(pts[1][0], pts[1][1]);
+                            ctx.stroke();
+                        }
+                    }
+                }
+            }
+        }
+
+        // Terrain-following subtle 1-unit grid mesh
+        ctx.strokeStyle = "rgba(148, 175, 195, 0.075)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let iy = 0; iy < rows; iy++) {
+            const rowOffset = iy * cols;
+            ctx.moveTo(sxCol[0], syGrid[rowOffset]);
+            for (let ix = 1; ix < cols; ix++) {
+                ctx.lineTo(sxCol[ix], syGrid[rowOffset + ix]);
+            }
+        }
+        for (let ix = 0; ix < cols; ix++) {
+            ctx.moveTo(sxCol[ix], syGrid[ix]);
+            for (let iy = 1; iy < rows; iy++) {
+                ctx.lineTo(sxCol[ix], syGrid[iy * cols + ix]);
+            }
         }
         ctx.stroke();
 
+        // Chunk boundaries & labels draped onto the rolling hills
         const localPlayer = this.getLocalPlayer();
         const playerChunkX = localPlayer ? localPlayer.chunkX : 0;
         const playerChunkY = localPlayer ? localPlayer.chunkY : 0;
-
         const minChunkX = Math.floor(minX / CHUNK_SIZE_UNITS);
         const maxChunkX = Math.floor(maxX / CHUNK_SIZE_UNITS);
         const minChunkY = Math.floor(minY / CHUNK_SIZE_UNITS);
         const maxChunkY = Math.floor(maxY / CHUNK_SIZE_UNITS);
 
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        for (let cx = minChunkX; cx <= maxChunkX + 1; cx++) {
+            const wx = cx * CHUNK_SIZE_UNITS;
+            const ix = wx - minX;
+            if (ix < 0 || ix >= cols) continue;
+            ctx.moveTo(sxCol[ix], syGrid[ix]);
+            for (let iy = 1; iy < rows; iy++) {
+                ctx.lineTo(sxCol[ix], syGrid[iy * cols + ix]);
+            }
+        }
+        for (let cy = minChunkY; cy <= maxChunkY + 1; cy++) {
+            const wy = cy * CHUNK_SIZE_UNITS;
+            const iy = wy - minY;
+            if (iy < 0 || iy >= rows) continue;
+            const rowOffset = iy * cols;
+            ctx.moveTo(sxCol[0], syGrid[rowOffset]);
+            for (let ix = 1; ix < cols; ix++) {
+                ctx.lineTo(sxCol[ix], syGrid[rowOffset + ix]);
+            }
+        }
+        ctx.stroke();
+
         for (let cy = minChunkY; cy <= maxChunkY; cy++) {
             for (let cx = minChunkX; cx <= maxChunkX; cx++) {
-                const left = this.worldToScreenX(cx * CHUNK_SIZE_UNITS, width);
-                const top = this.worldToScreenY(cy * CHUNK_SIZE_UNITS, height);
-                const sizePx = CHUNK_SIZE_UNITS * PIXELS_PER_UNIT;
-
+                const wx = cx * CHUNK_SIZE_UNITS;
+                const wy = cy * CHUNK_SIZE_UNITS;
+                const cornerZ = this.getTerrainVertexHeight(wx, wy);
+                const left = this.worldToScreenX(wx, width);
+                const top = this.worldToScreenY(wy, height, cornerZ);
                 const isCurrentChunk = cx === playerChunkX && cy === playerChunkY;
-                const isNeighborChunk =
-                    Math.abs(cx - playerChunkX) <= 1 && Math.abs(cy - playerChunkY) <= 1;
-
-                if (isCurrentChunk) {
-                    ctx.fillStyle = "rgba(56, 189, 248, 0.045)";
-                    ctx.fillRect(left, top, sizePx, sizePx);
-                } else if (isNeighborChunk) {
-                    ctx.fillStyle = "rgba(34, 197, 94, 0.018)";
-                    ctx.fillRect(left, top, sizePx, sizePx);
-                }
 
                 ctx.fillStyle = isCurrentChunk
-                    ? "rgba(56, 189, 248, 0.45)"
-                    : "rgba(139, 155, 176, 0.25)";
+                    ? "rgba(56, 189, 248, 0.50)"
+                    : "rgba(148, 163, 184, 0.28)";
                 ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
                 ctx.textAlign = "left";
                 ctx.textBaseline = "top";
@@ -1920,25 +2869,18 @@ export class WorldCanvasRenderer {
             }
         }
 
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
-        ctx.beginPath();
-        for (let cx = minChunkX; cx <= maxChunkX + 1; cx++) {
-            const sx = this.worldToScreenX(cx * CHUNK_SIZE_UNITS, width);
-            ctx.moveTo(sx, 0);
-            ctx.lineTo(sx, height);
+        if (globalShadeAlpha > 0) {
+            ctx.fillStyle = `rgba(5, 10, 18, ${globalShadeAlpha.toFixed(2)})`;
+            ctx.fillRect(0, 0, width, height);
         }
-        for (let cy = minChunkY; cy <= maxChunkY + 1; cy++) {
-            const sy = this.worldToScreenY(cy * CHUNK_SIZE_UNITS, height);
-            ctx.moveTo(0, sy);
-            ctx.lineTo(width, sy);
-        }
-        ctx.stroke();
+
+        ctx.restore();
     }
 
     private drawOriginMarker(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+        const originZ = this.getTerrainHeight(0, 0);
         const ox = this.worldToScreenX(0, width);
-        const oy = this.worldToScreenY(0, height);
+        const oy = this.worldToScreenY(0, height, originZ);
 
         ctx.save();
         ctx.strokeStyle = "rgba(245, 158, 11, 0.45)";
@@ -1968,17 +2910,18 @@ export class WorldCanvasRenderer {
         width: number,
         height: number,
         entity: WorldEntityView,
-        selfZ = 0
+        selfZ = 0,
+        isOutdoorHill = false
     ): void {
         const sx = this.worldToScreenX(entity.renderX, width);
         const sy = this.worldToScreenY(entity.renderY, height, entity.renderZ);
         const dz = entity.renderZ - selfZ;
-        const radius = dz < -0.35 ? 13 : 15;
+        const radius = !isOutdoorHill && dz < -0.35 ? 13 : 15;
 
         ctx.save();
-        if (!entity.isLocal && dz > 0.35) {
+        if (!entity.isLocal && !isOutdoorHill && dz > 0.35) {
             ctx.globalAlpha = Math.max(0.32, 0.62 - dz * 0.14);
-        } else if (!entity.isLocal && dz < -0.35) {
+        } else if (!entity.isLocal && !isOutdoorHill && dz < -0.35) {
             ctx.globalAlpha = Math.max(0.55, 0.85 - Math.abs(dz) * 0.12);
         }
 

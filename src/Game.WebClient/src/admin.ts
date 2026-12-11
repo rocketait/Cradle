@@ -1,8 +1,10 @@
 import {
     adminCreateAccount,
     adminDeleteAccount,
+    adminDeleteAuraSource,
     adminDeleteCharacter,
     adminGetAccounts,
+    adminGetAuraSources,
     adminGetCharacters,
     adminGetSessions,
     adminGetSettings,
@@ -13,7 +15,7 @@ import {
     getAccountById,
     loginAccount
 } from "./api.js";
-import { AccountDto, ActiveSessionDto, PlayerCharacterDto, ServerStatusSnapshot } from "./models.js";
+import { AccountDto, ActiveSessionDto, PlayerCharacterDto, ServerStatusSnapshot, WorldAuraSourceDto } from "./models.js";
 
 const SESSION_ACCOUNT_KEY = "cradleRpg.accountId";
 
@@ -21,6 +23,7 @@ interface AdminState {
     adminAccount: AccountDto | null;
     accounts: AccountDto[];
     sessions: ActiveSessionDto[];
+    auraSources: WorldAuraSourceDto[];
     inspectedAccountId: string | null;
     inspectedCharacters: PlayerCharacterDto[];
     searchQuery: string;
@@ -31,6 +34,7 @@ const state: AdminState = {
     adminAccount: null,
     accounts: [],
     sessions: [],
+    auraSources: [],
     inspectedAccountId: null,
     inspectedCharacters: [],
     searchQuery: "",
@@ -87,9 +91,14 @@ const auraYInput = byId<HTMLInputElement>("aura-y-input");
 const auraZInput = byId<HTMLInputElement>("aura-z-input");
 const auraRadiusInput = byId<HTMLInputElement>("aura-radius-input");
 const auraAmountInput = byId<HTMLInputElement>("aura-amount-input");
+const auraNameInput = byId<HTMLInputElement>("aura-name-input");
 const auraDensityInput = byId<HTMLInputElement>("aura-density-input");
+const auraRegenInput = byId<HTMLInputElement>("aura-regen-input");
 const auraZoneInput = byId<HTMLInputElement>("aura-zone-input");
 const adminAuraMessage = byId<HTMLParagraphElement>("admin-aura-message");
+const auraSourceCountLabel = byId<HTMLSpanElement>("aura-source-count-label");
+const refreshAuraSourcesBtn = byId<HTMLButtonElement>("refresh-aura-sources-btn");
+const adminAuraSourcesList = byId<HTMLUListElement>("admin-aura-sources-list");
 
 // Accounts elements
 const accountCountLabel = byId<HTMLSpanElement>("account-count-label");
@@ -173,9 +182,72 @@ async function enterAdminDashboard(account: AccountDto): Promise<void> {
 }
 
 async function refreshAll(): Promise<void> {
-    await Promise.all([refreshSettings(), refreshSessions(), refreshAccounts()]);
+    await Promise.all([refreshSettings(), refreshSessions(), refreshAccounts(), refreshAuraSources()]);
     if (state.inspectedAccountId) {
         await inspectAccount(state.inspectedAccountId);
+    }
+}
+
+async function refreshAuraSources(): Promise<void> {
+    if (!state.adminAccount) {
+        return;
+    }
+
+    try {
+        state.auraSources = await adminGetAuraSources(state.adminAccount.id);
+        renderAuraSources();
+    } catch (error) {
+        setFeedback(adminAuraMessage, (error as Error).message, true);
+    }
+}
+
+function renderAuraSources(): void {
+    auraSourceCountLabel.textContent = state.auraSources.length.toString();
+    adminAuraSourcesList.innerHTML = "";
+
+    if (state.auraSources.length === 0) {
+        adminAuraSourcesList.innerHTML =
+            `<li class="empty-item">No SQL Vital Aura sources exist yet. Spawn one above or place aura-emitting props in the world.</li>`;
+        return;
+    }
+
+    for (const src of state.auraSources) {
+        const aspectLabel = src.secondaryAspect ? `${src.aspect} + ${src.secondaryAspect}` : src.aspect;
+        const li = document.createElement("li");
+        li.className = "list-item";
+        li.innerHTML = `
+            <div class="item-main">
+                <div class="row-title">
+                    <strong>${escapeHtml(src.name)}</strong>
+                    <span class="badge badge-admin">${escapeHtml(aspectLabel)}</span>
+                    <span class="badge badge-muted">${escapeHtml(src.sourceKind)}</span>
+                </div>
+                <span class="meta">
+                    ${escapeHtml(src.zoneId)} (${src.x.toFixed(1)}, ${src.y.toFixed(1)}, Z:${src.z.toFixed(1)}) &bull;
+                    r=${src.radius.toFixed(1)} &bull; Density ${src.peakDensity.toFixed(2)}x &bull;
+                    Amt ${Math.round(src.peakAmount)} &bull; Regen ${src.regenPerSecond.toFixed(1)}/s
+                </span>
+            </div>
+            <div class="item-actions">
+                <button type="button" class="btn-danger-outline" data-action="delete-aura">Delete</button>
+            </div>
+        `;
+
+        li.querySelector<HTMLButtonElement>('[data-action="delete-aura"]')?.addEventListener("click", async () => {
+            if (!state.adminAccount) return;
+            if (!window.confirm(`Delete SQL Aura Source "${src.name}" (${aspectLabel})?`)) {
+                return;
+            }
+            try {
+                await adminDeleteAuraSource(state.adminAccount.id, src.id);
+                setFeedback(adminAuraMessage, `Deleted SQL Aura Source "${src.name}".`);
+                await refreshAuraSources();
+            } catch (error) {
+                setFeedback(adminAuraMessage, (error as Error).message, true);
+            }
+        });
+
+        adminAuraSourcesList.appendChild(li);
     }
 }
 
@@ -708,6 +780,7 @@ adminAuraSpawnForm.addEventListener("submit", async (event) => {
         return;
     }
 
+    const name = auraNameInput.value.trim();
     const aspect = auraAspectSelect.value;
     const secondaryAspect = auraSecondaryAspectSelect.value || null;
     const x = Number.parseFloat(auraXInput.value);
@@ -716,16 +789,19 @@ adminAuraSpawnForm.addEventListener("submit", async (event) => {
     const radius = Number.parseFloat(auraRadiusInput.value);
     const amountPerCell = Number.parseFloat(auraAmountInput.value);
     const density = Number.parseFloat(auraDensityInput.value);
+    const regenPerSecond = Number.parseFloat(auraRegenInput.value);
     const zoneId = auraZoneInput.value.trim() || "StartingValley_Center";
 
-    if ([x, y, z, radius, amountPerCell, density].some((v) => Number.isNaN(v))) {
-        setFeedback(adminAuraMessage, "Please enter valid numeric values for position, radius, amount, and density.", true);
+    if ([x, y, z, radius, amountPerCell, density, regenPerSecond].some((v) => Number.isNaN(v))) {
+        setFeedback(adminAuraMessage, "Please enter valid numeric values for position, radius, amount, density, and regen.", true);
         return;
     }
 
     try {
         const res = await adminSpawnAuraField(state.adminAccount.id, {
             zoneId,
+            name: name || undefined,
+            sourceKind: "AdminField",
             aspect,
             secondaryAspect,
             x,
@@ -733,16 +809,24 @@ adminAuraSpawnForm.addEventListener("submit", async (event) => {
             z,
             radius,
             amountPerCell,
-            density
+            density,
+            regenPerSecond,
+            persistToSql: true
         });
+        auraNameInput.value = "";
         const aspectLabel = res.secondaryAspect ? `${res.aspect} + ${res.secondaryAspect}` : res.aspect;
         setFeedback(
             adminAuraMessage,
-            `Spawned ${aspectLabel} Aura field (${res.cellsInfused} cells, Density ${res.density}x, Amt ${res.amountPerCell}/cell) at (${res.x}, ${res.y}, Z:${res.z ?? 0}) in ${res.zoneId}.`
+            `Saved & spawned ${aspectLabel} Aura Source "${res.name ?? aspectLabel}" (${res.cellsInfused} cells, Density ${res.density}x, Amt ${res.amountPerCell}/cell) at (${res.x}, ${res.y}, Z:${res.z ?? 0}) in ${res.zoneId}.`
         );
+        await refreshAuraSources();
     } catch (error) {
         setFeedback(adminAuraMessage, (error as Error).message, true);
     }
+});
+
+refreshAuraSourcesBtn.addEventListener("click", () => {
+    void refreshAuraSources();
 });
 
 document.querySelectorAll<HTMLButtonElement>("[data-aura-density]").forEach((btn) => {

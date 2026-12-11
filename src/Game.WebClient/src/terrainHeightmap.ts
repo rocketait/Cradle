@@ -1,0 +1,75 @@
+/**
+ * Deterministic rolling-hills heightfield matching Game.Core.Spatial.TerrainHeightmap exactly.
+ * Combines smooth multi-octave hills around the flat Sacred Valley clearing with admin-sculpted
+ * TerrainVertex overrides stored in SQL, interpolated bilinearly across every 1x1 ground quad.
+ */
+
+function getZonePhase(zoneId: string | null | undefined): number {
+    const trimmed = (zoneId ?? "").trim();
+    if (!trimmed || trimmed.toLowerCase() === "startingvalley_center") {
+        return 0;
+    }
+
+    let hash = 17;
+    for (let i = 0; i < trimmed.length; i++) {
+        hash = ((hash * 31) + trimmed.toLowerCase().charCodeAt(i)) | 0;
+    }
+    return (Math.abs(hash) % 628) / 100;
+}
+
+export function evaluateBaseTerrainZ(zoneId: string, x: number, y: number): number {
+    const clearingCenterX = 3.5;
+    const clearingCenterY = -3.5;
+    const flatRadius = 10.5;
+    const blendSpan = 7.0;
+
+    const dist = Math.hypot(x - clearingCenterX, y - clearingCenterY);
+    if (dist <= flatRadius) {
+        return 0;
+    }
+
+    const t = Math.min(1, Math.max(0, (dist - flatRadius) / blendSpan));
+    const blend = t * t * (3 - 2 * t);
+    const zoneOffset = getZonePhase(zoneId);
+
+    const h1 = Math.sin(x * 0.095 + 0.45 + zoneOffset) * Math.cos(y * 0.085 - 0.35 + zoneOffset * 0.5) * 1.45;
+    const h2 = Math.sin((x + y) * 0.052 - 0.65 - zoneOffset * 0.7) * 0.90;
+    const h3 = Math.cos(x * 0.145 - y * 0.115 + 1.15 + zoneOffset * 0.3) * 0.38;
+
+    const raw = h1 + h2 + h3 + 0.30;
+    return Math.round(raw * blend * 1000) / 1000;
+}
+
+export function getTerrainVertexZ(
+    zoneId: string,
+    vx: number,
+    vy: number,
+    overrides: ReadonlyMap<string, number>
+): number {
+    const override = overrides.get(`${vx},${vy}`);
+    if (override !== undefined) {
+        return override;
+    }
+    return evaluateBaseTerrainZ(zoneId, vx, vy);
+}
+
+export function sampleTerrainHeight(
+    zoneId: string,
+    worldX: number,
+    worldY: number,
+    overrides: ReadonlyMap<string, number>
+): number {
+    const x0 = Math.floor(worldX);
+    const y0 = Math.floor(worldY);
+    const fx = Math.min(1, Math.max(0, worldX - x0));
+    const fy = Math.min(1, Math.max(0, worldY - y0));
+
+    const z00 = getTerrainVertexZ(zoneId, x0, y0, overrides);
+    const z10 = getTerrainVertexZ(zoneId, x0 + 1, y0, overrides);
+    const z01 = getTerrainVertexZ(zoneId, x0, y0 + 1, overrides);
+    const z11 = getTerrainVertexZ(zoneId, x0 + 1, y0 + 1, overrides);
+
+    const zTop = z00 + (z10 - z00) * fx;
+    const zBot = z01 + (z11 - z01) * fx;
+    return zTop + (zBot - zTop) * fy;
+}

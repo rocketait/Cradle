@@ -201,4 +201,109 @@ public sealed class WorldMapTests
         Assert.Equal(beforeGround.Aspect, afterGround.Aspect);
         Assert.Equal(beforeGround.Amount, afterGround.Amount, 1);
     }
+
+    [Fact]
+    public void RollingHills_FollowsSmoothHeightmap_AllowsAdminSculpting_AndBlocksSteepCliffs()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+
+        // 1. Central Sacred Valley clearing stays flat at Z = 0.0 for the Pavilion & Origin.
+        Assert.Equal(0f, engine.SampleTerrainHeight("StartingValley_Center", 0f, 0f), 3);
+        Assert.Equal(0f, engine.SampleTerrainHeight("StartingValley_Center", 6f, -5f), 3);
+
+        // 2. Walking diagonally out into the rolling hills smoothly changes continuous Z elevation!
+        var hiker = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "HillWalker",
+            ZoneId = "StartingValley_Center",
+            X = 14f,
+            Y = 8f,
+            Z = engine.SampleTerrainHeight("StartingValley_Center", 14f, 8f)
+        };
+        engine.EnterWorld("conn-hiker", hiker);
+        engine.SetPlayerInput("conn-hiker", new MovementInput(1f, 1f));
+
+        float minZ = hiker.Z;
+        float maxZ = hiker.Z;
+        for (var i = 0; i < 60; i++)
+        {
+            engine.StepOnce();
+            engine.TryGetCharacterState("conn-hiker", out var st);
+            minZ = MathF.Min(minZ, st!.Z);
+            maxZ = MathF.Max(maxZ, st.Z);
+        }
+        Assert.True(maxZ - minZ > 0.15f, $"Expected rolling hills to smoothly vary Z while walking (min={minZ:F2}, max={maxZ:F2}).");
+
+        // 3. Admin Terrain Sculpting: Raise, Flatten, and Reset propagate cleanly into WorldStateSnapshot!
+        var (raised, _) = engine.SculptTerrain("StartingValley_Center", 0, 2, TerrainSculptModes.Raise, 0f);
+        Assert.NotEmpty(raised);
+        Assert.Equal(0.25f, engine.SampleTerrainHeight("StartingValley_Center", 0f, 2f), 2);
+
+        var (flattened, _) = engine.SculptTerrain("StartingValley_Center", 0, 2, TerrainSculptModes.Flatten, 1.0f);
+        Assert.Equal(9, flattened.Count);
+        Assert.Equal(1.0f, engine.SampleTerrainHeight("StartingValley_Center", 0f, 2f), 2);
+
+        var (_, removed) = engine.SculptTerrain("StartingValley_Center", 0, 2, TerrainSculptModes.Reset, 0f);
+        Assert.Equal(9, removed.Count);
+        Assert.Equal(0f, engine.SampleTerrainHeight("StartingValley_Center", 0f, 2f), 2);
+
+        // 4. Steep sculpted cliff (>= 1.5 Z jump across 1 tile) naturally blocks walking straight up!
+        var map = new WorldMap();
+        map.SetTerrainVertex("StartingValley_Center", 4, 0, 2.0f);
+        map.SetTerrainVertex("StartingValley_Center", 4, 1, 2.0f);
+        float px = 2.5f, py = 0.5f, pz = 0f;
+        for (var i = 0; i < 30; i++)
+        {
+            (px, py, pz) = map.ResolveMovement("StartingValley_Center", px, py, pz, px + 0.1f, py);
+        }
+        Assert.True(px < 3.15f, $"Expected steep sculpted cliff to block movement (px={px:F2}, pz={pz:F2}).");
+    }
+
+    [Fact]
+    public void VitalAuraField_HasZeroHardcodedWorldAura_AndRespondsDynamicallyToSqlOrPropSources()
+    {
+        var field = new Game.Core.Spatial.VitalAuraField();
+
+        // Brand-new field with no SQL sources loaded contains ZERO hardcoded world aura anywhere!
+        var emptySample = field.SampleAt("StartingValley_Center", 11f, 6f, 0f);
+        Assert.Equal(0f, emptySample.Amount);
+
+        // Placing a dynamic aura source (e.g., a burning fireplace or rack of swords) immediately radiates aura!
+        var fireplace = new WorldAuraSource
+        {
+            Id = Guid.NewGuid(),
+            ZoneId = "StartingValley_Center",
+            Name = "Inn Fireplace",
+            SourceKind = "Prop",
+            X = 10f,
+            Y = 10f,
+            Z = 0f,
+            Aspect = AuraAspects.Fire,
+            PeakDensity = 1.4f,
+            PeakAmount = 500f,
+            Radius = 5f,
+            RegenPerSecond = 25f
+        };
+        field.UpsertSource(fireplace);
+
+        var active = field.SampleAt("StartingValley_Center", 10f, 10f, 0f);
+        Assert.Equal(AuraAspects.Fire, active.Aspect);
+        Assert.True(active.Amount >= 400f);
+
+        // Cycling depletes the aura, and active sources with RegenPerSecond > 0 gradually replenish it!
+        field.ConsumeAt("StartingValley_Center", 10f, 10f, 100f, 0f);
+        var depleted = field.SampleAt("StartingValley_Center", 10f, 10f, 0f);
+        Assert.True(depleted.Amount < active.Amount);
+
+        field.StepRegeneration(2f);
+        var regened = field.SampleAt("StartingValley_Center", 10f, 10f, 0f);
+        Assert.True(regened.Amount > depleted.Amount);
+
+        // Removing the source (e.g. extinguishing the fire or picking up the swords) immediately clears its aura!
+        Assert.True(field.RemoveSource(fireplace.Id));
+        var afterRemove = field.SampleAt("StartingValley_Center", 10f, 10f, 0f);
+        Assert.Equal(0f, afterRemove.Amount);
+    }
 }

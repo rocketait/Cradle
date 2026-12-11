@@ -2,6 +2,7 @@ using Game.Core.Exceptions;
 using Game.Core.Models;
 using Game.Core.Repositories;
 using Game.Core.Simulation;
+using Game.Core.Spatial;
 using Game.Persistence;
 using Game.Server.Configuration;
 using Game.Server.Contracts;
@@ -84,10 +85,31 @@ await using (var scope = app.Services.CreateAsyncScope())
         WorldMap.BuildStarterValleyTiles(gameSettings.StartingZoneId));
     var allWorldTiles = await worldTileRepository.GetAllAsync();
     tickEngine.LoadWorldTiles(allWorldTiles);
+    var allTerrainVertices = await worldTileRepository.GetAllTerrainVerticesAsync();
+    tickEngine.LoadTerrainVertices(allTerrainVertices);
+
+    // Hydrate Vital Aura sources exclusively from SQL (dbo.AuraSources).
+    // Seed initial starter valley sources ONCE on a brand-new DB; after that, SQL edits/deletions are 100% authoritative.
+    var auraSourceRepository = scope.ServiceProvider.GetRequiredService<IAuraSourceRepository>();
+    var seededAuraFlag = await configRepository.GetValueAsync("StarterAuraSourcesSeeded");
+    var seededAuras = false;
+    if (!string.Equals(seededAuraFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        seededAuras = await auraSourceRepository.SeedZoneIfEmptyAsync(
+            gameSettings.StartingZoneId,
+            VitalAuraField.BuildStarterValleySources(gameSettings.StartingZoneId));
+        await configRepository.SetValueAsync("StarterAuraSourcesSeeded", "true");
+    }
+    var allAuraSources = await auraSourceRepository.GetAllAsync();
+    tickEngine.LoadAuraSources(allAuraSources);
+
     app.Logger.LogInformation(
-        "Loaded {TileCount} persistent 3D world tiles into TickEngine (seeded defaults: {Seeded}).",
+        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, and {AuraSourceCount} SQL aura sources into TickEngine (seeded tiles: {SeededTiles}, seeded auras: {SeededAuras}).",
         allWorldTiles.Count,
-        seededTiles);
+        allTerrainVertices.Count,
+        allAuraSources.Count,
+        seededTiles,
+        seededAuras);
 }
 
 // Graceful shutdown hook to checkpoint active positions and flush dirty character state before host exit.
@@ -508,10 +530,36 @@ adminGroup.MapPut("/characters/{characterId:guid}/cultivation", async (
     return Results.Ok(character);
 });
 
-adminGroup.MapPost("/aura/spawn", (
-    SpawnAuraFieldRequest request,
+adminGroup.MapGet("/aura/sources", async (
+    IAuraSourceRepository auraSources,
+    CancellationToken ct) =>
+{
+    var list = await auraSources.GetAllAsync(ct);
+    return Results.Ok(list);
+});
+
+adminGroup.MapDelete("/aura/sources/{sourceId:guid}", async (
+    Guid sourceId,
+    IAuraSourceRepository auraSources,
     TickEngine tickEngine,
-    GameSettings settings) =>
+    CancellationToken ct) =>
+{
+    var deletedSql = await auraSources.DeleteAsync(sourceId, ct);
+    var removedLive = tickEngine.RemoveAuraSource(sourceId);
+    if (!deletedSql && !removedLive)
+    {
+        return Results.NotFound(new { error = "Aura source not found." });
+    }
+
+    return Results.Ok(new { deleted = true, sourceId });
+});
+
+adminGroup.MapPost("/aura/spawn", async (
+    SpawnAuraFieldRequest request,
+    IAuraSourceRepository auraSources,
+    TickEngine tickEngine,
+    GameSettings settings,
+    CancellationToken ct) =>
 {
     if (string.IsNullOrWhiteSpace(request.Aspect) || !AuraAspects.IsValidWorldAura(request.Aspect))
     {
@@ -553,6 +601,41 @@ adminGroup.MapPost("/aura/spawn", (
         ? settings.StartingZoneId
         : request.ZoneId.Trim();
 
+    Guid? savedSourceId = null;
+    string? savedName = null;
+
+    if (request.PersistToSql)
+    {
+        var normalizedAspect = AuraAspects.Normalize(request.Aspect);
+        var defaultName = string.IsNullOrWhiteSpace(request.Name)
+            ? $"{normalizedAspect} Source ({request.X:0.#}, {request.Y:0.#}, Z:{request.Z:0.#})"
+            : request.Name.Trim();
+
+        var source = new WorldAuraSource
+        {
+            Id = Guid.NewGuid(),
+            ZoneId = zoneId,
+            Name = defaultName.Length > 80 ? defaultName[..80] : defaultName,
+            SourceKind = string.IsNullOrWhiteSpace(request.SourceKind) ? "AdminField" : request.SourceKind.Trim(),
+            X = request.X,
+            Y = request.Y,
+            Z = request.Z,
+            Aspect = normalizedAspect,
+            SecondaryAspect = string.IsNullOrWhiteSpace(request.SecondaryAspect) ? null : AuraAspects.Normalize(request.SecondaryAspect),
+            SecondaryRatio = string.IsNullOrWhiteSpace(request.SecondaryAspect) ? 0f : Math.Clamp(request.SecondaryRatio, 0.15f, 0.50f),
+            PeakDensity = request.Density,
+            PeakAmount = request.AmountPerCell,
+            Radius = request.Radius,
+            RegenPerSecond = Math.Clamp(request.RegenPerSecond, 0f, 250f),
+            IsActive = true
+        };
+
+        var persisted = await auraSources.UpsertAsync(source, ct);
+        tickEngine.UpsertAuraSource(persisted);
+        savedSourceId = persisted.Id;
+        savedName = persisted.Name;
+    }
+
     var result = tickEngine.SpawnAdminAuraField(
         zoneId,
         request.X,
@@ -565,7 +648,7 @@ adminGroup.MapPost("/aura/spawn", (
         request.SecondaryRatio,
         request.Z);
 
-    return Results.Ok(result);
+    return Results.Ok(result with { SourceId = savedSourceId, Name = savedName });
 });
 
 app.MapHub<GameHub>("/gamehub");

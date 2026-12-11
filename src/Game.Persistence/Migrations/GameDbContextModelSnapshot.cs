@@ -345,6 +345,104 @@ namespace Game.Persistence.Migrations
                     b.ToTable("ServerConfigs", (string)null);
                 });
 
+            modelBuilder.Entity("Game.Core.Models.TerrainVertex", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("VertexX")
+                        .HasColumnType("int");
+
+                    b.Property<int>("VertexY")
+                        .HasColumnType("int");
+
+                    b.Property<float>("Z")
+                        .HasColumnType("real");
+
+                    b.Property<string>("ZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ZoneId", "VertexX", "VertexY")
+                        .IsUnique();
+
+                    b.ToTable("TerrainVertices", (string)null);
+                });
+
+            modelBuilder.Entity("Game.Core.Models.WorldAuraSource", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Aspect")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<float>("PeakAmount")
+                        .HasColumnType("real");
+
+                    b.Property<float>("PeakDensity")
+                        .HasColumnType("real");
+
+                    b.Property<float>("Radius")
+                        .HasColumnType("real");
+
+                    b.Property<float>("RegenPerSecond")
+                        .HasColumnType("real");
+
+                    b.Property<string>("SecondaryAspect")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<float>("SecondaryRatio")
+                        .HasColumnType("real");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<float>("X")
+                        .HasColumnType("real");
+
+                    b.Property<float>("Y")
+                        .HasColumnType("real");
+
+                    b.Property<float>("Z")
+                        .HasColumnType("real");
+
+                    b.Property<string>("ZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ZoneId", "IsActive");
+
+                    b.ToTable("AuraSources", (string)null);
+                });
+
             modelBuilder.Entity("Game.Core.Models.WorldTile", b =>
                 {
                     b.Property<Guid>("Id")

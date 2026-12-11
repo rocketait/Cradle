@@ -3,7 +3,8 @@ import {
     ActiveSessionDto,
     AuraFieldSpawnResult,
     PlayerCharacterDto,
-    ServerSettingsDto
+    ServerSettingsDto,
+    WorldAuraSourceDto
 } from "./models.js";
 
 async function parseError(response: Response): Promise<string> {
@@ -207,10 +208,33 @@ export async function adminUpdateCultivation(
     return parseJsonOrThrow<PlayerCharacterDto>(response);
 }
 
+export async function adminGetAuraSources(adminAccountId: string): Promise<WorldAuraSourceDto[]> {
+    const response = await fetch("/api/admin/aura/sources", {
+        headers: adminHeaders(adminAccountId)
+    });
+    return parseJsonOrThrow<WorldAuraSourceDto[]>(response);
+}
+
+export async function adminDeleteAuraSource(
+    adminAccountId: string,
+    sourceId: string
+): Promise<void> {
+    const response = await fetch(
+        `/api/admin/aura/sources/${encodeURIComponent(sourceId)}`,
+        {
+            method: "DELETE",
+            headers: adminHeaders(adminAccountId)
+        }
+    );
+    await ensureOk(response);
+}
+
 export async function adminSpawnAuraField(
     adminAccountId: string,
     payload: {
         zoneId?: string;
+        name?: string;
+        sourceKind?: string;
         aspect: string;
         secondaryAspect?: string | null;
         x: number;
@@ -219,6 +243,8 @@ export async function adminSpawnAuraField(
         radius: number;
         amountPerCell: number;
         density: number;
+        regenPerSecond?: number;
+        persistToSql?: boolean;
     }
 ): Promise<AuraFieldSpawnResult> {
     const response = await fetch("/api/admin/aura/spawn", {

@@ -144,4 +144,82 @@ public sealed class WorldTileRepository : IWorldTileRepository
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
+
+    public async Task<IReadOnlyList<TerrainVertex>> GetAllTerrainVerticesAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await db.TerrainVertices
+            .AsNoTracking()
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task UpsertTerrainVerticesAsync(
+        IReadOnlyList<TerrainVertex> vertices,
+        CancellationToken cancellationToken = default)
+    {
+        if (vertices.Count == 0)
+        {
+            return;
+        }
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var v in vertices)
+        {
+            var snappedZ = WorldTileTypes.SnapZ(v.Z);
+            var existing = await db.TerrainVertices
+                .FirstOrDefaultAsync(
+                    t => t.ZoneId == v.ZoneId && t.VertexX == v.VertexX && t.VertexY == v.VertexY,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            if (existing is not null)
+            {
+                existing.Z = snappedZ;
+                existing.UpdatedAt = DateTime.UtcNow;
+            }
+            else
+            {
+                db.TerrainVertices.Add(new TerrainVertex
+                {
+                    Id = v.Id == Guid.Empty ? Guid.NewGuid() : v.Id,
+                    ZoneId = v.ZoneId,
+                    VertexX = v.VertexX,
+                    VertexY = v.VertexY,
+                    Z = snappedZ,
+                    UpdatedAt = DateTime.UtcNow
+                });
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task DeleteTerrainVerticesAsync(
+        string zoneId,
+        IReadOnlyList<(int X, int Y)> coords,
+        CancellationToken cancellationToken = default)
+    {
+        if (coords.Count == 0)
+        {
+            return;
+        }
+
+        var normalized = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var (vx, vy) in coords)
+        {
+            var existing = await db.TerrainVertices
+                .Where(t => t.ZoneId == normalized && t.VertexX == vx && t.VertexY == vy)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (existing.Count > 0)
+            {
+                db.TerrainVertices.RemoveRange(existing);
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
 }
