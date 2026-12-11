@@ -16,6 +16,7 @@ export interface PlayerCharacterDto {
     zoneId: string;
     x: number;
     y: number;
+    z?: number;
     coreAspect: string;
     attunementAspect: string | null;
     attunementProgress: number;
@@ -64,6 +65,7 @@ export interface AuraFieldSpawnResult {
     density: number;
     cellsInfused: number;
     secondaryAspect?: string | null;
+    z?: number;
 }
 
 export interface CoreOperationResult {
@@ -104,6 +106,7 @@ export interface StrikerEffectSnapshot {
     style: string;
     originX: number;
     originY: number;
+    originZ?: number;
     dirX: number;
     dirY: number;
     range: number;
@@ -125,6 +128,7 @@ export interface VitalAuraCell {
     amount: number;
     secondaryAspect?: string | null;
     secondaryRatio?: number;
+    centerZ?: number;
 }
 
 export interface CyclingFlowSnapshot {
@@ -263,6 +267,7 @@ export interface ForgedConstructSnapshot {
     shape: string;
     x: number;
     y: number;
+    z?: number;
     dirX: number;
     dirY: number;
     radius: number;
@@ -276,6 +281,7 @@ export interface RulerZoneSnapshot {
     aspect: string;
     centerX: number;
     centerY: number;
+    centerZ?: number;
     radius: number;
     progress: number;
 }
@@ -325,6 +331,13 @@ export interface PlayerCoreSnapshot {
     activeEnforcer?: ActiveEnforcerBuffSnapshot | null;
 }
 
+export interface WorldTileSnapshot {
+    tileX: number;
+    tileY: number;
+    z: number;
+    tileType: string;
+}
+
 export interface WorldEntitySnapshot {
     characterId: string;
     name: string;
@@ -332,6 +345,7 @@ export interface WorldEntitySnapshot {
     zoneId: string;
     x: number;
     y: number;
+    z: number;
     facingX: number;
     facingY: number;
     chunkX: number;
@@ -354,6 +368,7 @@ export interface WorldStateSnapshot {
     activeEffects: StrikerEffectSnapshot[] | null;
     forgedConstructs?: ForgedConstructSnapshot[] | null;
     rulerZones?: RulerZoneSnapshot[] | null;
+    worldTiles?: WorldTileSnapshot[] | null;
 }
 
 export interface WorldEntityView {
@@ -363,8 +378,10 @@ export interface WorldEntityView {
     zoneId: string;
     renderX: number;
     renderY: number;
+    renderZ: number;
     targetX: number;
     targetY: number;
+    targetZ: number;
     facingX: number;
     facingY: number;
     chunkX: number;

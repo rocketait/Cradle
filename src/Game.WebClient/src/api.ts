@@ -215,6 +215,7 @@ export async function adminSpawnAuraField(
         secondaryAspect?: string | null;
         x: number;
         y: number;
+        z?: number;
         radius: number;
         amountPerCell: number;
         density: number;

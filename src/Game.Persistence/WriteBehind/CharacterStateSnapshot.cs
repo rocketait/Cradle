@@ -12,6 +12,7 @@ public sealed record CharacterStateSnapshot(
     string ZoneId,
     float X,
     float Y,
+    float Z,
     string CoreAspect,
     string? AttunementAspect,
     float AttunementProgress,

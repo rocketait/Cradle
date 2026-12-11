@@ -122,6 +122,7 @@ public sealed class CharacterWriteBehindBuffer
                 ZoneId: cachedCopy.ZoneId,
                 X: cachedCopy.X,
                 Y: cachedCopy.Y,
+                Z: cachedCopy.Z,
                 CoreAspect: cachedCopy.CoreAspect,
                 AttunementAspect: cachedCopy.AttunementAspect,
                 AttunementProgress: cachedCopy.AttunementProgress,
@@ -261,6 +262,7 @@ public sealed class CharacterWriteBehindBuffer
                 entity.ZoneId = snapshot.ZoneId;
                 entity.X = snapshot.X;
                 entity.Y = snapshot.Y;
+                entity.Z = snapshot.Z;
                 entity.CoreAspect = snapshot.CoreAspect;
                 entity.AttunementAspect = snapshot.AttunementAspect;
                 entity.AttunementProgress = snapshot.AttunementProgress;

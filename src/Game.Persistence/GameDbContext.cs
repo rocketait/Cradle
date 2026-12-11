@@ -21,6 +21,8 @@ public sealed class GameDbContext : DbContext
 
     public DbSet<PlayerTechnique> PlayerTechniques => Set<PlayerTechnique>();
 
+    public DbSet<WorldTile> WorldTiles => Set<WorldTile>();
+
     public DbSet<ServerConfig> ServerConfigs => Set<ServerConfig>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -156,6 +158,23 @@ public sealed class GameDbContext : DbContext
                 .HasMaxLength(4000);
 
             entity.HasIndex(t => new { t.CharacterId, t.CoreId, t.SlotIndex });
+        });
+
+        modelBuilder.Entity<WorldTile>(entity =>
+        {
+            entity.ToTable("WorldTiles");
+            entity.HasKey(t => t.Id);
+
+            entity.Property(t => t.ZoneId)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.Property(t => t.TileType)
+                .IsRequired()
+                .HasMaxLength(32);
+
+            entity.HasIndex(t => new { t.ZoneId, t.TileX, t.TileY, t.Z })
+                .IsUnique();
         });
 
         modelBuilder.Entity<ServerConfig>(entity =>

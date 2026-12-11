@@ -117,6 +117,7 @@ export interface CharacterWindowElements {
     titleName: HTMLElement;
     titleStage: HTMLElement;
     titleAspect: HTMLElement;
+    splitCoreButton: HTMLButtonElement;
     canvas: HTMLCanvasElement;
     detectedPatternLabel: HTMLElement;
     flowQualityLabel: HTMLElement;
@@ -160,6 +161,7 @@ export type ToggleDirectionSender = () => void;
 export type BreathPulseSender = () => void;
 export type StopManualCyclingSender = () => void;
 export type SelectCoreSender = (coreId: string) => void;
+export type SplitCoreSender = () => void;
 export type SelectCyclingTechniqueSender = (techniqueId: string, targetPurifyAspect: string | null) => void;
 export type SetPaperDollModeSender = (techniqueMode: boolean) => void;
 export type SetTechniquePathSender = (points: PathPoint[], customName: string | null) => Promise<TechniquePathAnalysis | null>;
@@ -195,6 +197,7 @@ export class CharacterPaperDollWindow {
     private readonly onBreathPulse: BreathPulseSender;
     private readonly onStopManual: StopManualCyclingSender;
     private readonly onSelectCore: SelectCoreSender;
+    private readonly onSplitCore: SplitCoreSender;
     private readonly onSelectCyclingTechnique: SelectCyclingTechniqueSender;
     private readonly onSetPaperDollMode: SetPaperDollModeSender;
     private readonly onSetTechniquePath: SetTechniquePathSender;
@@ -249,6 +252,7 @@ export class CharacterPaperDollWindow {
         onBreathPulse: BreathPulseSender,
         onStopManual: StopManualCyclingSender,
         onSelectCore: SelectCoreSender,
+        onSplitCore: SplitCoreSender,
         onSelectCyclingTechnique: SelectCyclingTechniqueSender,
         onSetPaperDollMode: SetPaperDollModeSender,
         onSetTechniquePath: SetTechniquePathSender,
@@ -268,6 +272,7 @@ export class CharacterPaperDollWindow {
         this.onBreathPulse = onBreathPulse;
         this.onStopManual = onStopManual;
         this.onSelectCore = onSelectCore;
+        this.onSplitCore = onSplitCore;
         this.onSelectCyclingTechnique = onSelectCyclingTechnique;
         this.onSetPaperDollMode = onSetPaperDollMode;
         this.onSetTechniquePath = onSetTechniquePath;
@@ -380,6 +385,10 @@ export class CharacterPaperDollWindow {
         this.els.titleAspect.textContent = core.aspectPotency < 99
             ? `${core.activeCoreName}: ${aspectLabel} (${Math.round(core.aspectPotency)}%)`
             : `${core.activeCoreName}: ${aspectLabel}`;
+
+        this.els.splitCoreButton.classList.toggle("hidden", !core.canSplitCore);
+        const keepPct = Math.round(core.coreSplitRetentionRatio * 100);
+        this.els.splitCoreButton.textContent = `Split Core (${keepPct}/${keepPct})`;
 
         this.els.madraMiniLabel.textContent = `${core.madraCurrent.toFixed(0)} / ${core.madraMax.toFixed(1)}`;
         this.els.densityMiniLabel.textContent = `${core.coreDensityStagePercent.toFixed(0)}%`;
@@ -666,6 +675,21 @@ export class CharacterPaperDollWindow {
 
         this.els.btnModeCycling.addEventListener("click", () => this.setMode(false));
         this.els.btnModeTechniques.addEventListener("click", () => this.setMode(true));
+
+        this.els.splitCoreButton.addEventListener("click", () => {
+            const core = this.coreSnapshot;
+            if (!core || !core.canSplitCore) {
+                return;
+            }
+            const keepPct = Math.round(core.coreSplitRetentionRatio * 100);
+            const lostPct = Math.max(0, 100 - keepPct * 2);
+            const confirmed = window.confirm(
+                `Split ${core.activeCoreName}? Both halves will keep ${keepPct}% Max Madra (${lostPct}% lost) and retain full Core Density.`
+            );
+            if (confirmed) {
+                this.onSplitCore();
+            }
+        });
 
         const handleTechniqueChange = () => {
             this.activeGuide = this.els.guideSelect.value;

@@ -19,6 +19,7 @@ public sealed class GameHub : Hub
     private readonly TickEngine _tickEngine;
     private readonly IPlayerRepository _playerRepository;
     private readonly IAccountRepository _accountRepository;
+    private readonly IWorldTileRepository _worldTileRepository;
     private readonly GameLoop _gameLoop;
     private readonly ILogger<GameHub> _logger;
 
@@ -26,12 +27,14 @@ public sealed class GameHub : Hub
         TickEngine tickEngine,
         IPlayerRepository playerRepository,
         IAccountRepository accountRepository,
+        IWorldTileRepository worldTileRepository,
         GameLoop gameLoop,
         ILogger<GameHub> logger)
     {
         _tickEngine = tickEngine;
         _playerRepository = playerRepository;
         _accountRepository = accountRepository;
+        _worldTileRepository = worldTileRepository;
         _gameLoop = gameLoop;
         _logger = logger;
     }
@@ -327,6 +330,53 @@ public sealed class GameHub : Hub
             updated.Cores.Count);
 
         return new CoreOperationResult(true, message, updated);
+    }
+
+    /// <summary>
+    /// Admin-only live in-world map builder: places, updates, or erases (when <c>Empty</c>) a 3D tile
+    /// at (tileX, tileY, z) in the caller's active zone and persists it immediately to SQL.
+    /// </summary>
+    public async Task<CoreOperationResult> SetWorldTile(int tileX, int tileY, float z, string tileType)
+    {
+        if (!_tickEngine.TryGetCharacterState(Context.ConnectionId, out var ch) || ch is null)
+        {
+            return new CoreOperationResult(false, "No active character session.");
+        }
+
+        var account = await _accountRepository.GetByIdAsync(ch.AccountId).ConfigureAwait(false);
+        if (account is null || !account.IsAdmin)
+        {
+            return new CoreOperationResult(false, "Admin permissions required to edit world geometry.");
+        }
+
+        if (!WorldTileTypes.IsValid(tileType))
+        {
+            return new CoreOperationResult(false, $"Unknown tile type '{tileType}'.");
+        }
+
+        var snappedZ = WorldTileTypes.SnapZ(z);
+        var normalizedType = WorldTileTypes.Normalize(tileType);
+        var saved = _tickEngine.SetWorldTile(ch.ZoneId, tileX, tileY, snappedZ, normalizedType);
+
+        if (saved is null)
+        {
+            await _worldTileRepository.DeleteAsync(ch.ZoneId, tileX, tileY, snappedZ).ConfigureAwait(false);
+        }
+        else
+        {
+            await _worldTileRepository.UpsertAsync(saved).ConfigureAwait(false);
+        }
+
+        var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+        if (snap is not null)
+        {
+            await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+        }
+
+        var actionText = saved is null
+            ? $"Erased tile at ({tileX}, {tileY}, Z={snappedZ:0.##})."
+            : $"Placed {normalizedType} at ({tileX}, {tileY}, Z={snappedZ:0.##}).";
+        return new CoreOperationResult(true, actionText);
     }
 
     /// <summary>

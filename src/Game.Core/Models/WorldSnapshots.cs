@@ -3,6 +3,15 @@ using Game.Core.Spatial;
 namespace Game.Core.Models;
 
 /// <summary>
+/// Compact 3D world tile/structure entry included in <see cref="WorldStateSnapshot"/> for the player's chunk neighborhood.
+/// </summary>
+public sealed record WorldTileSnapshot(
+    int TileX,
+    int TileY,
+    float Z,
+    string TileType);
+
+/// <summary>
 /// Authoritative state of a single visible player entity sent to clients on world ticks.
 /// </summary>
 public sealed record WorldEntitySnapshot(
@@ -12,6 +21,7 @@ public sealed record WorldEntitySnapshot(
     string ZoneId,
     float X,
     float Y,
+    float Z,
     float FacingX,
     float FacingY,
     int ChunkX,
@@ -31,6 +41,7 @@ public sealed record StrikerEffectSnapshot(
     string Style,
     float OriginX,
     float OriginY,
+    float OriginZ,
     float DirX,
     float DirY,
     float Range,
@@ -47,6 +58,7 @@ public sealed record ForgedConstructSnapshot(
     string Shape,
     float X,
     float Y,
+    float Z,
     float DirX,
     float DirY,
     float Radius,
@@ -62,6 +74,7 @@ public sealed record RulerZoneSnapshot(
     string Aspect,
     float CenterX,
     float CenterY,
+    float CenterZ,
     float Radius,
     float Progress);
 
@@ -237,4 +250,5 @@ public sealed record WorldStateSnapshot(
     IReadOnlyList<VitalAuraCell>? AuraCells = null,
     IReadOnlyList<StrikerEffectSnapshot>? ActiveEffects = null,
     IReadOnlyList<ForgedConstructSnapshot>? ForgedConstructs = null,
-    IReadOnlyList<RulerZoneSnapshot>? RulerZones = null);
+    IReadOnlyList<RulerZoneSnapshot>? RulerZones = null,
+    IReadOnlyList<WorldTileSnapshot>? WorldTiles = null);

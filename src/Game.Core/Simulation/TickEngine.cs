@@ -58,19 +58,53 @@ public sealed class TickEngine
     private readonly SpatialGrid _spatialGrid = new();
     private readonly VitalAuraField _auraField;
     private readonly StageRuleSetRegistry _stageRules;
+    private readonly WorldMap _worldMap;
     private int _tickRatePerSecond;
     private long _currentTick;
 
     public TickEngine(
         int tickRatePerSecond = 30,
         StageRuleSetRegistry? stageRules = null,
-        VitalAuraField? auraField = null)
+        VitalAuraField? auraField = null,
+        WorldMap? worldMap = null)
     {
         ValidateTickRate(tickRatePerSecond);
         _tickRatePerSecond = tickRatePerSecond;
         StartedAt = DateTime.UtcNow;
         _stageRules = stageRules ?? new StageRuleSetRegistry();
         _auraField = auraField ?? new VitalAuraField();
+        if (worldMap is not null)
+        {
+            _worldMap = worldMap;
+        }
+        else
+        {
+            _worldMap = new WorldMap();
+            _worldMap.LoadTiles(WorldMap.BuildStarterValleyTiles());
+        }
+    }
+
+    /// <summary>
+    /// Replaces the live in-memory 3D world tile map (e.g. when hydrating persisted tiles from SQL on server startup).
+    /// </summary>
+    public void LoadWorldTiles(IEnumerable<WorldTile> tiles)
+    {
+        lock (_simLock)
+        {
+            _worldMap.LoadTiles(tiles);
+        }
+    }
+
+    /// <summary>
+    /// Admin map builder operation: places, updates, or erases (when <c>Empty</c>) a tile at (zoneId, tileX, tileY, z).
+    /// Returns the saved tile (or null if erased).
+    /// </summary>
+    public WorldTile? SetWorldTile(string zoneId, int tileX, int tileY, float z, string tileType)
+    {
+        lock (_simLock)
+        {
+            return _worldMap.SetTile(zoneId, tileX, tileY, z, tileType);
+        }
     }
 
     public int TickRatePerSecond => Volatile.Read(ref _tickRatePerSecond);
@@ -629,7 +663,7 @@ public sealed class TickEngine
             {
                 if (!HasCompatibleRulerAuraLocked(player, requiredAspect))
                 {
-                    var amb = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y);
+                    var amb = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y, ch.Z);
                     var foundLabel = amb.Amount > VitalAuraField.MinUsableAmount && amb.Density >= VitalAuraField.MinVisibleDensity
                         ? (string.IsNullOrWhiteSpace(amb.SecondaryAspect) ? amb.Aspect : $"{amb.Aspect}/{amb.SecondaryAspect}")
                         : "no aura";
@@ -689,7 +723,8 @@ public sealed class TickEngine
             {
                 var trait = AuraAspects.GetTrait(castAspect);
                 var armBoost = armEnforcerActive ? 1f + player.ActiveEnforcer!.StrikePowerBonus : 1f;
-                var range = MathF.Round(trait.StrikerRange * power * armBoost, 2);
+                var rawRange = MathF.Round(trait.StrikerRange * power * armBoost, 2);
+                var range = MathF.Round(_worldMap.ClipRayToWalls(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, rawRange), 2);
 
                 _activeEffects.Add(new ActiveStrikerEffect(
                     EffectId: Guid.NewGuid(),
@@ -700,12 +735,13 @@ public sealed class TickEngine
                     Style: trait.StrikerStyle,
                     OriginX: ch.X,
                     OriginY: ch.Y,
+                    OriginZ: ch.Z,
                     DirX: dirX,
                     DirY: dirY,
                     Range: range,
                     DurationSeconds: StrikerEffectDurationSeconds));
 
-                _auraField.ReleaseAura(ch.ZoneId, ch.X + dirX * 3.0f, ch.Y + dirY * 3.0f, castAspect, madraCost * 0.45f, castAuraDensity);
+                _auraField.ReleaseAura(ch.ZoneId, ch.X + dirX * 3.0f, ch.Y + dirY * 3.0f, castAspect, madraCost * 0.45f, castAuraDensity, ch.Z);
                 message = $"Cast Striker: {technique.Name} ({castAspect}, Mastery {technique.BindingMastery:F0}%).";
             }
             else if (string.Equals(technique.TechniqueType, TechniqueTypes.Enforcer, StringComparison.OrdinalIgnoreCase))
@@ -748,18 +784,19 @@ public sealed class TickEngine
                     Shape: technique.ForgerShape,
                     X: spawnX,
                     Y: spawnY,
+                    Z: ch.Z,
                     DirX: dirX,
                     DirY: dirY,
                     Radius: radius,
                     DurationSeconds: duration));
 
-                _auraField.ReleaseAura(ch.ZoneId, spawnX, spawnY, castAspect, madraCost * 0.30f, castAuraDensity);
+                _auraField.ReleaseAura(ch.ZoneId, spawnX, spawnY, castAspect, madraCost * 0.30f, castAuraDensity, ch.Z);
                 message = $"Forged {technique.Name} ({castAspect} {technique.ForgerShape}).";
             }
             else
             {
             // Ruler: Consume matching ambient Vital Aura and ignite an expanding Ruler Domain!
-            var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, RulerAuraConsumeAmount);
+            var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, RulerAuraConsumeAmount, ch.Z);
             var rulerAspect = requiredAspect;
             var zoneRadius = MathF.Round(5.5f + Math.Clamp(drawn.Density, 0.4f, 2.5f) * 1.2f * power, 2);
 
@@ -772,6 +809,7 @@ public sealed class TickEngine
                     Aspect: rulerAspect,
                     CenterX: ch.X,
                     CenterY: ch.Y,
+                    CenterZ: ch.Z,
                     Radius: zoneRadius,
                     DurationSeconds: 3.2f));
 
@@ -1195,17 +1233,22 @@ public sealed class TickEngine
             {
                 var share = mixTotal > 0f ? weight / mixTotal : 1f;
                 var releaseAmt = StrikerAuraReleaseAmount * share;
-                _auraField.ReleaseAura(ch.ZoneId, ch.X, ch.Y, aspect, releaseAmt * 0.40f, castAuraDensity);
+                _auraField.ReleaseAura(ch.ZoneId, ch.X, ch.Y, aspect, releaseAmt * 0.40f, castAuraDensity, ch.Z);
                 _auraField.ReleaseAura(
                     ch.ZoneId,
                     ch.X + dirX * 3.5f,
                     ch.Y + dirY * 3.5f,
                     aspect,
                     releaseAmt * 0.60f,
-                    castAuraDensity);
+                    castAuraDensity,
+                    ch.Z);
             }
 
             ch.SyncMirrorsFromActiveCore();
+
+            var rawStrikerRange = MathF.Round(trait.StrikerRange * aspectPotency, 2);
+            var clippedStrikerRange = MathF.Round(
+                _worldMap.ClipRayToWalls(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, rawStrikerRange), 2);
 
             var effect = new ActiveStrikerEffect(
                 EffectId: Guid.NewGuid(),
@@ -1216,9 +1259,10 @@ public sealed class TickEngine
                 Style: trait.StrikerStyle,
                 OriginX: ch.X,
                 OriginY: ch.Y,
+                OriginZ: ch.Z,
                 DirX: dirX,
                 DirY: dirY,
-                Range: MathF.Round(trait.StrikerRange * aspectPotency, 2),
+                Range: clippedStrikerRange,
                 DurationSeconds: StrikerEffectDurationSeconds);
 
             _activeEffects.Add(effect);
@@ -1340,7 +1384,8 @@ public sealed class TickEngine
         float amountPerCell,
         float density,
         string? secondaryAspect = null,
-        float secondaryRatio = 0.40f)
+        float secondaryRatio = 0.40f,
+        float z = 0f)
     {
         lock (_simLock)
         {
@@ -1353,18 +1398,19 @@ public sealed class TickEngine
                 amountPerCell,
                 density,
                 secondaryAspect,
-                secondaryRatio);
+                secondaryRatio,
+                z);
         }
     }
 
     /// <summary>
-    /// Reads the live Vital Aura cell state at (x, y) in a thread-safe manner.
+    /// Reads the live Vital Aura cell state at (x, y, z) in a thread-safe manner.
     /// </summary>
-    public AuraSample SampleAuraAt(string zoneId, float x, float y)
+    public AuraSample SampleAuraAt(string zoneId, float x, float y, float z = 0f)
     {
         lock (_simLock)
         {
-            return _auraField.SampleAt(zoneId, x, y);
+            return _auraField.SampleAt(zoneId, x, y, z);
         }
     }
 
@@ -1552,8 +1598,19 @@ public sealed class TickEngine
         }
         var speed = ruleSet.BaseMoveSpeed * speedMultiplier;
 
-        player.Character.X += player.Input.MoveX * speed * dt;
-        player.Character.Y += player.Input.MoveY * speed * dt;
+        var targetX = player.Character.X + player.Input.MoveX * speed * dt;
+        var targetY = player.Character.Y + player.Input.MoveY * speed * dt;
+        var (resolvedX, resolvedY, resolvedZ) = _worldMap.ResolveMovement(
+            player.Character.ZoneId,
+            player.Character.X,
+            player.Character.Y,
+            player.Character.Z,
+            targetX,
+            targetY);
+
+        player.Character.X = resolvedX;
+        player.Character.Y = resolvedY;
+        player.Character.Z = resolvedZ;
         player.Character.LastSeenAt = now;
 
         var inputLen = MathF.Sqrt(
@@ -1605,7 +1662,7 @@ public sealed class TickEngine
 
         var (loopCompleted, turbulenceStrain) = player.Circulator.Step(dt);
 
-        var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y);
+        var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y, ch.Z);
         player.LastAmbientAspect = ambient.Aspect;
         player.LastAmbientSecondaryAspect = ambient.SecondaryAspect;
         player.LastAmbientDensity = ambient.Density;
@@ -1819,7 +1876,7 @@ public sealed class TickEngine
                     ? OpposedAuraDrawPerSecond * dt
                     : BaseCycleAuraDrawPerSecond * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier * effectiveDt);
 
-                var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, requestedAura);
+                var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, requestedAura, ch.Z);
                 consumedAura = drawn.ConsumedAmount;
                 player.LastAmbientAmount = drawn.RemainingAmount;
                 if (drawn.RemainingAmount <= VitalAuraField.MinUsableAmount)
@@ -2220,7 +2277,7 @@ public sealed class TickEngine
     {
         var ch = player.Character;
         var core = ch.EnsureActiveCore();
-        var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y);
+        var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y, ch.Z);
         if (ambient.Amount <= VitalAuraField.MinUsableAmount || ambient.Density < VitalAuraField.MinVisibleDensity)
         {
             return false;
@@ -2287,7 +2344,7 @@ public sealed class TickEngine
 
         if (string.Equals(analysis.TechniqueType, TechniqueTypes.Ruler, StringComparison.OrdinalIgnoreCase))
         {
-            var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y);
+            var ambient = _auraField.SampleAt(ch.ZoneId, ch.X, ch.Y, ch.Z);
             if (!string.Equals(ambient.Aspect, aspect, StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(ambient.SecondaryAspect, aspect, StringComparison.OrdinalIgnoreCase))
             {
@@ -2388,6 +2445,7 @@ public sealed class TickEngine
                 ZoneId: other.Character.ZoneId,
                 X: other.Character.X,
                 Y: other.Character.Y,
+                Z: other.Character.Z,
                 FacingX: other.FacingX,
                 FacingY: other.FacingY,
                 ChunkX: other.CurrentChunk.X,
@@ -2526,7 +2584,7 @@ public sealed class TickEngine
             ActiveEnforcer: activeEnforcerSnap);
 
         IReadOnlyList<VitalAuraCell>? auraCells = ruleSet.CanPerceiveVitalAura
-            ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius)
+            ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius, ch.Z)
             : null;
 
         List<StrikerEffectSnapshot>? visibleEffects = null;
@@ -2562,6 +2620,8 @@ public sealed class TickEngine
             }
         }
 
+        var visibleTiles = _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
+
         var raw = new WorldStateSnapshot(
             ServerTick: tick,
             ZoneId: ch.ZoneId,
@@ -2573,7 +2633,8 @@ public sealed class TickEngine
             AuraCells: auraCells,
             ActiveEffects: visibleEffects,
             ForgedConstructs: visibleConstructs,
-            RulerZones: visibleRulerZones);
+            RulerZones: visibleRulerZones,
+            WorldTiles: visibleTiles);
 
         return ruleSet.FilterSnapshot(raw);
     }
@@ -2642,6 +2703,7 @@ public sealed class TickEngine
             string Style,
             float OriginX,
             float OriginY,
+            float OriginZ,
             float DirX,
             float DirY,
             float Range,
@@ -2655,6 +2717,7 @@ public sealed class TickEngine
             this.Style = Style;
             this.OriginX = OriginX;
             this.OriginY = OriginY;
+            this.OriginZ = OriginZ;
             this.DirX = DirX;
             this.DirY = DirY;
             this.Range = Range;
@@ -2669,6 +2732,7 @@ public sealed class TickEngine
         public string Style { get; }
         public float OriginX { get; }
         public float OriginY { get; }
+        public float OriginZ { get; }
         public float DirX { get; }
         public float DirY { get; }
         public float Range { get; }
@@ -2683,6 +2747,7 @@ public sealed class TickEngine
                 Style: Style,
                 OriginX: OriginX,
                 OriginY: OriginY,
+                OriginZ: OriginZ,
                 DirX: DirX,
                 DirY: DirY,
                 Range: Range,
@@ -2711,6 +2776,7 @@ public sealed class TickEngine
         string Shape,
         float X,
         float Y,
+        float Z,
         float DirX,
         float DirY,
         float Radius,
@@ -2725,6 +2791,7 @@ public sealed class TickEngine
         public string Shape { get; } = Shape;
         public float X { get; } = X;
         public float Y { get; } = Y;
+        public float Z { get; } = Z;
         public float DirX { get; } = DirX;
         public float DirY { get; } = DirY;
         public float Radius { get; } = Radius;
@@ -2740,6 +2807,7 @@ public sealed class TickEngine
                 Shape: Shape,
                 X: X,
                 Y: Y,
+                Z: Z,
                 DirX: DirX,
                 DirY: DirY,
                 Radius: Radius,
@@ -2755,6 +2823,7 @@ public sealed class TickEngine
         string Aspect,
         float CenterX,
         float CenterY,
+        float CenterZ,
         float Radius,
         float DurationSeconds)
     {
@@ -2766,6 +2835,7 @@ public sealed class TickEngine
         public string Aspect { get; } = Aspect;
         public float CenterX { get; } = CenterX;
         public float CenterY { get; } = CenterY;
+        public float CenterZ { get; } = CenterZ;
         public float Radius { get; } = Radius;
         public float DurationSeconds { get; } = DurationSeconds;
         public float AgeSeconds { get; set; }
@@ -2778,6 +2848,7 @@ public sealed class TickEngine
                 Aspect: Aspect,
                 CenterX: CenterX,
                 CenterY: CenterY,
+                CenterZ: CenterZ,
                 Radius: Radius,
                 Progress: Math.Clamp(AgeSeconds / DurationSeconds, 0f, 1f));
     }

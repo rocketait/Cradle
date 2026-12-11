@@ -156,6 +156,9 @@ namespace Game.Persistence.Migrations
                     b.Property<float>("Y")
                         .HasColumnType("real");
 
+                    b.Property<float>("Z")
+                        .HasColumnType("real");
+
                     b.Property<string>("ZoneId")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -340,6 +343,42 @@ namespace Game.Persistence.Migrations
                     b.HasKey("Key");
 
                     b.ToTable("ServerConfigs", (string)null);
+                });
+
+            modelBuilder.Entity("Game.Core.Models.WorldTile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TileType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("TileX")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TileY")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<float>("Z")
+                        .HasColumnType("real");
+
+                    b.Property<string>("ZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ZoneId", "TileX", "TileY", "Z")
+                        .IsUnique();
+
+                    b.ToTable("WorldTiles", (string)null);
                 });
 
             modelBuilder.Entity("Game.Core.Models.PlayerCharacter", b =>

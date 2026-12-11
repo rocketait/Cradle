@@ -217,6 +217,18 @@ async function setCoreTargetRatio(targetMix: Record<string, number> | null): Pro
     }
 }
 
+async function setWorldTile(tileX: number, tileY: number, z: number, tileType: string): Promise<CoreOperationResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", character: null };
+    }
+
+    try {
+        return await hubConnection.invoke<CoreOperationResult>("SetWorldTile", tileX, tileY, z, tileType);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, character: null };
+    }
+}
+
 const worldCanvas = new WorldCanvasRenderer(
     byId<HTMLCanvasElement>("world-canvas"),
     {
@@ -225,11 +237,11 @@ const worldCanvas = new WorldCanvasRenderer(
         toggleHudInfoButton: byId<HTMLButtonElement>("btn-toggle-hud-info"),
         characterName: byId<HTMLElement>("hud-character-name"),
         coreAspectBadge: byId<HTMLElement>("hud-core-aspect-badge"),
-        copperSightBadge: byId<HTMLElement>("hud-copper-sight-badge"),
+        copperSightToggleButton: byId<HTMLButtonElement>("btn-toggle-copper-sight"),
+        elevationBadge: byId<HTMLElement>("hud-elevation-badge"),
         zoneLabel: byId<HTMLElement>("hud-zone-label"),
         stagePips: byId<HTMLElement>("hud-stage-pips"),
         coreSwitcher: byId<HTMLElement>("hud-core-switcher"),
-        splitCoreButton: byId<HTMLButtonElement>("btn-split-core"),
         madraText: byId<HTMLElement>("hud-madra-text"),
         madraFill: byId<HTMLElement>("hud-madra-fill"),
         madraSwingMark: byId<HTMLElement>("hud-madra-swing-mark"),
@@ -267,15 +279,23 @@ const worldCanvas = new WorldCanvasRenderer(
         breakthroughButton: byId<HTMLButtonElement>("btn-breakthrough"),
         techniqueHotbar: byId<HTMLElement>("hud-technique-bar"),
         enforcerBanner: byId<HTMLElement>("hud-enforcer-banner"),
-        castToast: byId<HTMLElement>("hud-cast-toast")
+        castToast: byId<HTMLElement>("hud-cast-toast"),
+        buildToggleButton: byId<HTMLButtonElement>("btn-toggle-build"),
+        buildBar: byId<HTMLElement>("hud-build-bar"),
+        buildZDownButton: byId<HTMLButtonElement>("btn-build-z-down"),
+        buildZUpButton: byId<HTMLButtonElement>("btn-build-z-up"),
+        buildZMatchButton: byId<HTMLButtonElement>("btn-build-z-match"),
+        buildDoneButton: byId<HTMLButtonElement>("btn-build-done"),
+        buildZLabel: byId<HTMLElement>("build-z-label"),
+        buildBrushPalette: byId<HTMLElement>("build-brush-palette")
     },
     sendMovementInput,
     sendCoreAction,
     triggerBreakthrough,
     castTechnique,
     selectCore,
-    splitCore,
-    setCoreTargetRatio
+    setCoreTargetRatio,
+    setWorldTile
 );
 const worldLeaveButton = byId<HTMLButtonElement>("world-leave-btn");
 const openCharacterButton = byId<HTMLButtonElement>("btn-open-character");
@@ -402,6 +422,7 @@ const characterWindow = new CharacterPaperDollWindow(
         titleName: byId<HTMLElement>("char-modal-name"),
         titleStage: byId<HTMLElement>("char-modal-stage"),
         titleAspect: byId<HTMLElement>("char-modal-aspect"),
+        splitCoreButton: byId<HTMLButtonElement>("btn-split-core"),
         canvas: byId<HTMLCanvasElement>("paper-doll-canvas"),
         detectedPatternLabel: byId<HTMLElement>("cyc-detected-pattern"),
         flowQualityLabel: byId<HTMLElement>("cyc-flow-quality"),
@@ -443,6 +464,7 @@ const characterWindow = new CharacterPaperDollWindow(
     sendBreathPulse,
     stopManualCycling,
     selectCore,
+    splitCore,
     setCyclingTechnique,
     setPaperDollMode,
     setTechniquePath,
@@ -501,6 +523,7 @@ function updateAdminLinksVisibility(): void {
     headerAdminLink.classList.toggle("hidden", !isAdmin);
     rosterAdminLink.classList.toggle("hidden", !isAdmin);
     activeAccountAdminBadge.classList.toggle("hidden", !isAdmin);
+    worldCanvas.setAdminPermissions(isAdmin);
 }
 
 function navigateTo(screen: ClientScreen): void {
@@ -515,6 +538,7 @@ function navigateTo(screen: ClientScreen): void {
     characterSelectView.classList.toggle("hidden", screen !== "character-select");
     characterCreateView.classList.toggle("hidden", screen !== "character-create");
     worldView.classList.toggle("hidden", screen !== "world");
+    document.body.classList.toggle("in-world", screen === "world");
 
     if (screen === "character-create") {
         setFeedback(createCharMessage, "");

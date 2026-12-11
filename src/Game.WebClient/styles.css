@@ -621,6 +621,7 @@ input[type="text"]:focus {
     top: 0.75rem;
     left: 0.75rem;
     right: 0.75rem;
+    z-index: 9;
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
@@ -2056,4 +2057,144 @@ button:disabled {
 .cast-toast.error {
     border-color: rgba(239, 68, 68, 0.8);
     color: #fecaca;
+}
+
+/* Admin In-World 3D Map Builder Palette */
+.hud-build-bar {
+    width: 100%;
+    z-index: 9;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.7rem;
+    padding: 0.45rem 0.7rem;
+    border-color: rgba(56, 189, 248, 0.55);
+}
+
+.build-z-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.build-label {
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.build-z-value {
+    min-width: 2.6rem;
+    text-align: center;
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent);
+}
+
+.build-brush-palette {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    flex: 1 1 auto;
+}
+
+.build-brush-btn {
+    padding: 0.28rem 0.55rem;
+    font-size: 0.74rem;
+    font-weight: 600;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: rgba(15, 23, 42, 0.85);
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.build-brush-btn.active {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.28);
+    color: #ffffff;
+}
+
+.build-brush-erase.active {
+    border-color: rgba(239, 68, 68, 0.85);
+    background: rgba(239, 68, 68, 0.28);
+}
+
+.btn-build-active {
+    border-color: var(--accent) !important;
+    background: rgba(56, 189, 248, 0.28) !important;
+    color: #ffffff !important;
+}
+
+.btn-sight-active {
+    border-color: #f59e0b !important;
+    background: rgba(245, 158, 11, 0.28) !important;
+    color: #fef3c7 !important;
+    box-shadow: 0 0 12px rgba(245, 158, 11, 0.35);
+}
+
+@media (max-width: 640px), (max-height: 540px) {
+    /* Reclaim ~90px of vertical canvas space on phones (portrait & landscape) while actively in the world */
+    body.in-world .status-bar {
+        display: none;
+    }
+
+    .hud-top-bar {
+        top: 0.35rem;
+        left: 0.35rem;
+        right: 0.35rem;
+        gap: 0.35rem;
+    }
+
+    /* Compact top HUD on phones: hide stage pips, zone text, and tick badge (all visible in Character / bottom HUD) */
+    .hud-identity {
+        width: auto;
+        flex: 1 1 auto;
+        padding: 0.32rem 0.5rem;
+        gap: 0;
+    }
+
+    .hud-identity .stage-pips,
+    .hud-identity .hud-zone,
+    #hud-core-aspect-badge,
+    #hud-tick-rate-badge {
+        display: none;
+    }
+
+    .hud-title-row {
+        gap: 0.35rem;
+        font-size: 0.82rem;
+    }
+
+    .hud-controls {
+        width: auto;
+        flex: 0 0 auto;
+        padding: 0.28rem 0.4rem;
+        gap: 0.3rem;
+    }
+
+    .hud-controls button {
+        flex: 0 0 auto;
+        padding: 0.32rem 0.5rem;
+        font-size: 0.74rem;
+    }
+
+    /* Focus mode while painting tiles: hide gameplay panels so ~85% of the phone screen is open canvas */
+    body.build-mode-active .hud-identity,
+    body.build-mode-active .hud-controls,
+    body.build-mode-active .hud-bottom-bar,
+    body.build-mode-active .action-pad {
+        display: none;
+    }
+
+    .hud-build-bar {
+        padding: 0.38rem 0.48rem;
+        gap: 0.35rem;
+    }
+
+    .build-brush-palette {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 2px;
+    }
 }

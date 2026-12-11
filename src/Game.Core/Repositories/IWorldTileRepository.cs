@@ -1,0 +1,25 @@
+using Game.Core.Models;
+
+namespace Game.Core.Repositories;
+
+/// <summary>
+/// Data access contract for persistent 3D (X, Y, Z) world tiles (walls, floors, railings, directional stair ramps).
+/// </summary>
+public interface IWorldTileRepository
+{
+    Task<IReadOnlyList<WorldTile>> GetAllAsync(CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<WorldTile>> GetByZoneAsync(string zoneId, CancellationToken cancellationToken = default);
+
+    Task UpsertAsync(WorldTile tile, CancellationToken cancellationToken = default);
+
+    Task DeleteAsync(string zoneId, int tileX, int tileY, float z, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Seeds starter world structures only when no tiles exist yet in SQL for that zone.
+    /// </summary>
+    Task<bool> SeedZoneIfEmptyAsync(
+        string zoneId,
+        IReadOnlyList<WorldTile> starterTiles,
+        CancellationToken cancellationToken = default);
+}

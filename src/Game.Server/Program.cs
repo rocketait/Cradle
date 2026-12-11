@@ -76,6 +76,18 @@ await using (var scope = app.Services.CreateAsyncScope())
     {
         await configRepository.SetValueAsync("TickRatePerSecond", tickEngine.TickRatePerSecond.ToString());
     }
+
+    // Seed starter multi-elevation Sacred Valley structures if WorldTiles is empty, then load all tiles into TickEngine.
+    var worldTileRepository = scope.ServiceProvider.GetRequiredService<IWorldTileRepository>();
+    var seededTiles = await worldTileRepository.SeedZoneIfEmptyAsync(
+        gameSettings.StartingZoneId,
+        WorldMap.BuildStarterValleyTiles(gameSettings.StartingZoneId));
+    var allWorldTiles = await worldTileRepository.GetAllAsync();
+    tickEngine.LoadWorldTiles(allWorldTiles);
+    app.Logger.LogInformation(
+        "Loaded {TileCount} persistent 3D world tiles into TickEngine (seeded defaults: {Seeded}).",
+        allWorldTiles.Count,
+        seededTiles);
 }
 
 // Graceful shutdown hook to checkpoint active positions and flush dirty character state before host exit.
@@ -550,7 +562,8 @@ adminGroup.MapPost("/aura/spawn", (
         request.AmountPerCell,
         request.Density,
         request.SecondaryAspect,
-        request.SecondaryRatio);
+        request.SecondaryRatio,
+        request.Z);
 
     return Results.Ok(result);
 });

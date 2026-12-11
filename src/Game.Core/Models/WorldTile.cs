@@ -1,0 +1,129 @@
+namespace Game.Core.Models;
+
+/// <summary>
+/// Canonical tile/structure kinds placed in 3D world space at (ZoneId, TileX, TileY, Z).
+/// Directional stairs act as smooth continuous ramps rising +1.0 Z across the tile in their facing direction.
+/// </summary>
+public static class WorldTileTypes
+{
+    public const string Empty = "Empty";
+    public const string StoneFloor = "StoneFloor";
+    public const string WoodFloor = "WoodFloor";
+    public const string StoneWall = "StoneWall";
+    public const string WoodWall = "WoodWall";
+    public const string Railing = "Railing";
+    public const string StairsNorth = "StairsNorth"; // Rises +1.0 Z as you move North (decreasing Y)
+    public const string StairsSouth = "StairsSouth"; // Rises +1.0 Z as you move South (increasing Y)
+    public const string StairsEast = "StairsEast";   // Rises +1.0 Z as you move East  (increasing X)
+    public const string StairsWest = "StairsWest";   // Rises +1.0 Z as you move West  (decreasing X)
+
+    public const float WallHeight = 1.0f;
+    public const float RailingHeight = 0.65f;
+    public const float StairRise = 1.0f;
+
+    public static readonly IReadOnlyList<string> All =
+    [
+        Empty,
+        StoneFloor,
+        WoodFloor,
+        StoneWall,
+        WoodWall,
+        Railing,
+        StairsNorth,
+        StairsSouth,
+        StairsEast,
+        StairsWest
+    ];
+
+    public static bool IsValid(string? value) =>
+        !string.IsNullOrWhiteSpace(value) &&
+        All.Any(t => string.Equals(t, value.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public static string Normalize(string? value) =>
+        All.FirstOrDefault(t => string.Equals(t, value?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? Empty;
+
+    public static bool IsWall(string tileType) =>
+        tileType is StoneWall or WoodWall;
+
+    public static bool BlocksMovement(string tileType) =>
+        tileType is StoneWall or WoodWall or Railing;
+
+    public static bool BlocksProjectiles(string tileType) =>
+        tileType is StoneWall or WoodWall;
+
+    public static bool IsFloor(string tileType) =>
+        tileType is StoneFloor or WoodFloor;
+
+    public static bool IsStairs(string tileType) =>
+        tileType is StairsNorth or StairsSouth or StairsEast or StairsWest;
+
+    public static bool IsWalkableSurface(string tileType) =>
+        IsFloor(tileType) || IsStairs(tileType);
+
+    /// <summary>
+    /// Quantizes a float Z elevation to 0.25-unit increments (e.g. 0.0, 0.25, 0.5, 1.0, -1.0)
+    /// so stacked tiles at the same (TileX, TileY) have clean, deterministic SQL keys.
+    /// </summary>
+    public static float SnapZ(float z) =>
+        MathF.Round(Math.Clamp(z, -16f, 32f) * 4f) / 4f;
+
+    /// <summary>
+    /// Integer quarter-unit key for exact dictionary/SQL lookup of Z elevation.
+    /// </summary>
+    public static int ToZKey(float z) =>
+        (int)MathF.Round(SnapZ(z) * 4f);
+
+    /// <summary>
+    /// Evaluates the exact continuous standing height Z on a stair ramp for world coordinate (x, y).
+    /// </summary>
+    public static float EvaluateStairHeight(string stairType, int tileX, int tileY, float baseZ, float worldX, float worldY)
+    {
+        var localX = Math.Clamp(worldX - tileX, 0f, 1f);
+        var localY = Math.Clamp(worldY - tileY, 0f, 1f);
+        var progress = stairType switch
+        {
+            StairsNorth => 1f - localY, // south edge = baseZ, north edge = baseZ + 1
+            StairsSouth => localY,      // north edge = baseZ, south edge = baseZ + 1
+            StairsEast => localX,       // west edge  = baseZ, east edge  = baseZ + 1
+            StairsWest => 1f - localX,  // east edge  = baseZ, west edge  = baseZ + 1
+            _ => 0f
+        };
+
+        return baseZ + progress * StairRise;
+    }
+}
+
+/// <summary>
+/// Persistent 3D world tile/structure placed at (ZoneId, TileX, TileY, Z) and stored in SQL (<c>WorldTiles</c>).
+/// </summary>
+public sealed class WorldTile
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public string ZoneId { get; set; } = "StartingValley_Center";
+
+    public int TileX { get; set; }
+
+    public int TileY { get; set; }
+
+    /// <summary>
+    /// Base elevation Z in world height units (0.0 = ground, 1.0 = one story up, -1.0 = one level underground).
+    /// Snapped to 0.25-unit increments.
+    /// </summary>
+    public float Z { get; set; }
+
+    public string TileType { get; set; } = WorldTileTypes.StoneFloor;
+
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    public WorldTile Clone() => new()
+    {
+        Id = Id,
+        ZoneId = ZoneId,
+        TileX = TileX,
+        TileY = TileY,
+        Z = Z,
+        TileType = TileType,
+        UpdatedAt = UpdatedAt
+    };
+}

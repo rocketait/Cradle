@@ -84,6 +84,7 @@ const auraAspectSelect = byId<HTMLSelectElement>("aura-aspect-select");
 const auraSecondaryAspectSelect = byId<HTMLSelectElement>("aura-secondary-aspect-select");
 const auraXInput = byId<HTMLInputElement>("aura-x-input");
 const auraYInput = byId<HTMLInputElement>("aura-y-input");
+const auraZInput = byId<HTMLInputElement>("aura-z-input");
 const auraRadiusInput = byId<HTMLInputElement>("aura-radius-input");
 const auraAmountInput = byId<HTMLInputElement>("aura-amount-input");
 const auraDensityInput = byId<HTMLInputElement>("aura-density-input");
@@ -711,12 +712,13 @@ adminAuraSpawnForm.addEventListener("submit", async (event) => {
     const secondaryAspect = auraSecondaryAspectSelect.value || null;
     const x = Number.parseFloat(auraXInput.value);
     const y = Number.parseFloat(auraYInput.value);
+    const z = Number.parseFloat(auraZInput.value);
     const radius = Number.parseFloat(auraRadiusInput.value);
     const amountPerCell = Number.parseFloat(auraAmountInput.value);
     const density = Number.parseFloat(auraDensityInput.value);
     const zoneId = auraZoneInput.value.trim() || "StartingValley_Center";
 
-    if ([x, y, radius, amountPerCell, density].some((v) => Number.isNaN(v))) {
+    if ([x, y, z, radius, amountPerCell, density].some((v) => Number.isNaN(v))) {
         setFeedback(adminAuraMessage, "Please enter valid numeric values for position, radius, amount, and density.", true);
         return;
     }
@@ -728,6 +730,7 @@ adminAuraSpawnForm.addEventListener("submit", async (event) => {
             secondaryAspect,
             x,
             y,
+            z,
             radius,
             amountPerCell,
             density
@@ -735,7 +738,7 @@ adminAuraSpawnForm.addEventListener("submit", async (event) => {
         const aspectLabel = res.secondaryAspect ? `${res.aspect} + ${res.secondaryAspect}` : res.aspect;
         setFeedback(
             adminAuraMessage,
-            `Spawned ${aspectLabel} Aura field (${res.cellsInfused} cells, Density ${res.density}x, Amt ${res.amountPerCell}/cell) at (${res.x}, ${res.y}) in ${res.zoneId}.`
+            `Spawned ${aspectLabel} Aura field (${res.cellsInfused} cells, Density ${res.density}x, Amt ${res.amountPerCell}/cell) at (${res.x}, ${res.y}, Z:${res.z ?? 0}) in ${res.zoneId}.`
         );
     } catch (error) {
         setFeedback(adminAuraMessage, (error as Error).message, true);

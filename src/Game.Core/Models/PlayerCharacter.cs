@@ -22,6 +22,11 @@ public sealed class PlayerCharacter
     public float Y { get; set; } = 0f;
 
     /// <summary>
+    /// Continuous vertical elevation Z in world height units (0.0 = ground level, +1.0 = upper story, -1.0 = subterranean).
+    /// </summary>
+    public float Z { get; set; } = 0f;
+
+    /// <summary>
     /// Dominant madra aspect stored in this character's core (Foundation starts as "Pure").
     /// </summary>
     public string CoreAspect { get; set; } = "Pure";
@@ -242,6 +247,7 @@ public sealed class PlayerCharacter
         ZoneId = ZoneId,
         X = X,
         Y = Y,
+        Z = Z,
         CoreAspect = CoreAspect,
         AttunementAspect = AttunementAspect,
         AttunementProgress = AttunementProgress,

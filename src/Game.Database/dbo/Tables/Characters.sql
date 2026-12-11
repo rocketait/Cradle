@@ -7,6 +7,7 @@ CREATE TABLE [dbo].[Characters]
     [ZoneId]        NVARCHAR(64)     NOT NULL,
     [X]             REAL             NOT NULL,
     [Y]             REAL             NOT NULL,
+    [Z]             REAL             NOT NULL CONSTRAINT [DF_Characters_Z] DEFAULT (0),
     [CoreAspect]         NVARCHAR(32)     NOT NULL CONSTRAINT [DF_Characters_CoreAspect] DEFAULT (N'Pure'),
     [AttunementAspect]   NVARCHAR(32)     NULL,
     [AttunementProgress] REAL             NOT NULL CONSTRAINT [DF_Characters_AttunementProgress] DEFAULT (0),

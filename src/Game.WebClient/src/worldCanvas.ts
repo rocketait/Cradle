@@ -8,13 +8,17 @@ import {
     StrikerEffectSnapshot,
     VitalAuraCell,
     WorldEntityView,
-    WorldStateSnapshot
+    WorldStateSnapshot,
+    WorldTileSnapshot
 } from "./models.js";
 
 /**
  * Spatial grid constants matching Game.Core.Spatial.ChunkCoord (16x16 units per chunk).
  */
 const PIXELS_PER_UNIT = 48;
+const ELEVATION_PX = 24;
+const WALL_HEIGHT_PX = 24;
+const RAILING_HEIGHT_PX = 14;
 const CHUNK_SIZE_UNITS = 16;
 const INTERPOLATION_SPEED = 18;
 const SNAP_DISTANCE_SQ = 64;
@@ -49,11 +53,11 @@ export interface WorldHudElements {
     toggleHudInfoButton: HTMLButtonElement;
     characterName: HTMLElement;
     coreAspectBadge: HTMLElement;
-    copperSightBadge: HTMLElement;
+    copperSightToggleButton: HTMLButtonElement;
+    elevationBadge: HTMLElement;
     zoneLabel: HTMLElement;
     stagePips: HTMLElement;
     coreSwitcher: HTMLElement;
-    splitCoreButton: HTMLButtonElement;
     madraText: HTMLElement;
     madraFill: HTMLElement;
     madraSwingMark: HTMLElement;
@@ -92,6 +96,14 @@ export interface WorldHudElements {
     techniqueHotbar: HTMLElement;
     enforcerBanner: HTMLElement;
     castToast: HTMLElement;
+    buildToggleButton: HTMLButtonElement;
+    buildBar: HTMLElement;
+    buildZDownButton: HTMLButtonElement;
+    buildZUpButton: HTMLButtonElement;
+    buildZMatchButton: HTMLButtonElement;
+    buildDoneButton: HTMLButtonElement;
+    buildZLabel: HTMLElement;
+    buildBrushPalette: HTMLElement;
 }
 
 export type InputChangeCallback = (moveX: number, moveY: number) => void;
@@ -99,8 +111,8 @@ export type CoreActionCallback = (action: "None" | "Cycle" | "Focus") => void;
 export type BreakthroughCallback = () => void;
 export type CastTechniqueCallback = (techniqueId: string) => Promise<CoreOperationResult>;
 export type SelectCoreCallback = (coreId: string) => void;
-export type SplitCoreCallback = () => void;
 export type TargetRatioCallback = (targetMix: Record<string, number> | null) => Promise<CoreOperationResult>;
+export type SetWorldTileCallback = (tileX: number, tileY: number, z: number, tileType: string) => Promise<CoreOperationResult>;
 
 /**
  * Authoritative multiplayer HTML5 2D Canvas renderer with client-side interpolation,
@@ -116,8 +128,8 @@ export class WorldCanvasRenderer {
     private readonly onBreakthroughTriggered: BreakthroughCallback;
     private readonly onCastTechnique: CastTechniqueCallback;
     private readonly onSelectCore: SelectCoreCallback;
-    private readonly onSplitCore: SplitCoreCallback;
     private readonly onSetTargetRatio: TargetRatioCallback;
+    private readonly onSetWorldTile: SetWorldTileCallback;
 
     private localCharacterId: string | null = null;
     private readonly entities = new Map<string, WorldEntityView>();
@@ -126,6 +138,7 @@ export class WorldCanvasRenderer {
     private activeEffects: StrikerEffectSnapshot[] = [];
     private forgedConstructs: ForgedConstructSnapshot[] = [];
     private rulerZones: RulerZoneSnapshot[] = [];
+    private worldTiles: WorldTileSnapshot[] = [];
     private lastRenderedStage = "";
     private lastCoreIdsKey = "";
     private lastTechBarKey = "";
@@ -133,8 +146,20 @@ export class WorldCanvasRenderer {
 
     private cameraX = 0;
     private cameraY = 0;
+    private cameraZ = 0;
+    private upperLayerVisibility = 1;
     private viewportWidth = 0;
     private viewportHeight = 0;
+
+    // Admin in-world 3D map builder state
+    private isAdminUser = false;
+    private isBuildMode = false;
+    private buildBrushType = "StoneWall";
+    private buildBrushZ = 0;
+    private buildPointerId: number | null = null;
+    private lastPaintedKey = "";
+    private hoverTileX: number | null = null;
+    private hoverTileY: number | null = null;
 
     private readonly pressedKeys = new Set<string>();
     private touchPointerId: number | null = null;
@@ -158,6 +183,7 @@ export class WorldCanvasRenderer {
     private isMounted = false;
     private inputPaused = false;
     private hudInfoMinimized = false;
+    private copperSightEnabled = false;
 
     constructor(
         canvas: HTMLCanvasElement,
@@ -167,8 +193,8 @@ export class WorldCanvasRenderer {
         onBreakthroughTriggered: BreakthroughCallback,
         onCastTechnique: CastTechniqueCallback,
         onSelectCore: SelectCoreCallback,
-        onSplitCore: SplitCoreCallback,
-        onSetTargetRatio: TargetRatioCallback
+        onSetTargetRatio: TargetRatioCallback,
+        onSetWorldTile: SetWorldTileCallback
     ) {
         this.canvas = canvas;
         const context = canvas.getContext("2d");
@@ -182,8 +208,16 @@ export class WorldCanvasRenderer {
         this.onBreakthroughTriggered = onBreakthroughTriggered;
         this.onCastTechnique = onCastTechnique;
         this.onSelectCore = onSelectCore;
-        this.onSplitCore = onSplitCore;
         this.onSetTargetRatio = onSetTargetRatio;
+        this.onSetWorldTile = onSetWorldTile;
+    }
+
+    public setAdminPermissions(isAdmin: boolean): void {
+        this.isAdminUser = isAdmin;
+        this.hud.buildToggleButton.classList.toggle("hidden", !isAdmin);
+        if (!isAdmin && this.isBuildMode) {
+            this.setBuildMode(false);
+        }
     }
 
     public mount(character: PlayerCharacterDto): void {
@@ -198,6 +232,7 @@ export class WorldCanvasRenderer {
         const chunkX = Math.floor(character.x / CHUNK_SIZE_UNITS);
         const chunkY = Math.floor(character.y / CHUNK_SIZE_UNITS);
 
+        const startZ = character.z ?? 0;
         this.entities.set(character.id, {
             id: character.id,
             name: character.name,
@@ -205,8 +240,10 @@ export class WorldCanvasRenderer {
             zoneId: character.zoneId,
             renderX: character.x,
             renderY: character.y,
+            renderZ: startZ,
             targetX: character.x,
             targetY: character.y,
+            targetZ: startZ,
             facingX: 0,
             facingY: 1,
             chunkX,
@@ -273,9 +310,14 @@ export class WorldCanvasRenderer {
         this.activeEffects = [];
         this.forgedConstructs = [];
         this.rulerZones = [];
+        this.worldTiles = [];
 
         this.cameraX = character.x;
         this.cameraY = character.y;
+        this.cameraZ = character.z ?? 0;
+        this.buildBrushZ = Math.round((character.z ?? 0) * 2) / 2;
+        this.updateBuildZLabel();
+        this.setBuildMode(false);
 
         this.renderStaticHud(character.name, character.zoneId, character.stage);
         this.updateDynamicHud();
@@ -302,17 +344,30 @@ export class WorldCanvasRenderer {
         this.hud.focusButton.addEventListener("pointerleave", this.handleActionRelease);
 
         this.hud.breakthroughButton.addEventListener("click", this.handleBreakthroughClick);
-        this.hud.splitCoreButton.addEventListener("click", this.handleSplitCoreClick);
+        this.hud.copperSightToggleButton.addEventListener("click", this.handleToggleCopperSight);
         this.hud.toggleHudInfoButton.addEventListener("click", this.handleToggleHudInfo);
         this.hud.toggleGoalButton.addEventListener("click", this.handleToggleGoalEditor);
 
         this.hudInfoMinimized = localStorage.getItem("cradle_hud_info_minimized") === "1";
         this.applyHudMinimizedState();
+        this.copperSightEnabled = localStorage.getItem("cradle_copper_sight_enabled") === "1";
+        this.applyCopperSightButtonState();
         this.hud.goalPrimarySelect.addEventListener("change", this.handleGoalPreviewUpdate);
         this.hud.goalSecondarySelect.addEventListener("change", this.handleGoalPreviewUpdate);
         this.hud.goalRatioSlider.addEventListener("input", this.handleGoalPreviewUpdate);
         this.hud.saveGoalButton.addEventListener("click", this.handleSaveGoal);
         this.hud.clearGoalButton.addEventListener("click", this.handleClearGoal);
+
+        this.hud.buildToggleButton.addEventListener("click", this.handleBuildToggle);
+        this.hud.buildZDownButton.addEventListener("click", this.handleBuildZDown);
+        this.hud.buildZUpButton.addEventListener("click", this.handleBuildZUp);
+        this.hud.buildZMatchButton.addEventListener("click", this.handleBuildZMatch);
+        this.hud.buildDoneButton.addEventListener("click", this.handleBuildDone);
+        this.hud.buildBrushPalette.addEventListener("click", this.handleBrushPaletteClick);
+        this.canvas.addEventListener("pointerdown", this.handleCanvasPointerDown);
+        this.canvas.addEventListener("pointermove", this.handleCanvasPointerMove);
+        window.addEventListener("pointerup", this.handleCanvasPointerUp);
+        window.addEventListener("pointercancel", this.handleCanvasPointerUp);
 
         if (typeof ResizeObserver !== "undefined") {
             this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -364,7 +419,7 @@ export class WorldCanvasRenderer {
         this.hud.focusButton.removeEventListener("pointerleave", this.handleActionRelease);
 
         this.hud.breakthroughButton.removeEventListener("click", this.handleBreakthroughClick);
-        this.hud.splitCoreButton.removeEventListener("click", this.handleSplitCoreClick);
+        this.hud.copperSightToggleButton.removeEventListener("click", this.handleToggleCopperSight);
         this.hud.toggleHudInfoButton.removeEventListener("click", this.handleToggleHudInfo);
         this.hud.toggleGoalButton.removeEventListener("click", this.handleToggleGoalEditor);
         this.hud.goalPrimarySelect.removeEventListener("change", this.handleGoalPreviewUpdate);
@@ -373,6 +428,18 @@ export class WorldCanvasRenderer {
         this.hud.saveGoalButton.removeEventListener("click", this.handleSaveGoal);
         this.hud.clearGoalButton.removeEventListener("click", this.handleClearGoal);
         this.hud.goalEditor.classList.add("hidden");
+
+        this.hud.buildToggleButton.removeEventListener("click", this.handleBuildToggle);
+        this.hud.buildZDownButton.removeEventListener("click", this.handleBuildZDown);
+        this.hud.buildZUpButton.removeEventListener("click", this.handleBuildZUp);
+        this.hud.buildZMatchButton.removeEventListener("click", this.handleBuildZMatch);
+        this.hud.buildDoneButton.removeEventListener("click", this.handleBuildDone);
+        this.hud.buildBrushPalette.removeEventListener("click", this.handleBrushPaletteClick);
+        this.canvas.removeEventListener("pointerdown", this.handleCanvasPointerDown);
+        this.canvas.removeEventListener("pointermove", this.handleCanvasPointerMove);
+        window.removeEventListener("pointerup", this.handleCanvasPointerUp);
+        window.removeEventListener("pointercancel", this.handleCanvasPointerUp);
+        this.setBuildMode(false);
 
         if (this.resizeObserver) {
             this.resizeObserver.disconnect();
@@ -386,6 +453,7 @@ export class WorldCanvasRenderer {
         this.selfCore = null;
         this.auraCells = null;
         this.activeEffects = [];
+        this.worldTiles = [];
         this.localCharacterId = null;
         this.isMounted = false;
     }
@@ -417,6 +485,7 @@ export class WorldCanvasRenderer {
         this.activeEffects = snapshot.activeEffects ?? [];
         this.forgedConstructs = snapshot.forgedConstructs ?? [];
         this.rulerZones = snapshot.rulerZones ?? [];
+        this.worldTiles = snapshot.worldTiles ?? [];
 
         const seenIds = new Set<string>();
 
@@ -424,6 +493,7 @@ export class WorldCanvasRenderer {
             seenIds.add(incoming.characterId);
             const isLocal = incoming.characterId === snapshot.selfCharacterId;
             const existing = this.entities.get(incoming.characterId);
+            const incomingZ = incoming.z ?? 0;
 
             if (existing) {
                 const dx = incoming.x - existing.renderX;
@@ -431,6 +501,7 @@ export class WorldCanvasRenderer {
                 if (dx * dx + dy * dy > SNAP_DISTANCE_SQ) {
                     existing.renderX = incoming.x;
                     existing.renderY = incoming.y;
+                    existing.renderZ = incomingZ;
                 }
 
                 existing.name = incoming.name;
@@ -438,6 +509,7 @@ export class WorldCanvasRenderer {
                 existing.zoneId = incoming.zoneId;
                 existing.targetX = incoming.x;
                 existing.targetY = incoming.y;
+                existing.targetZ = incomingZ;
                 existing.facingX = incoming.facingX;
                 existing.facingY = incoming.facingY;
                 existing.chunkX = incoming.chunkX;
@@ -455,8 +527,10 @@ export class WorldCanvasRenderer {
                     zoneId: incoming.zoneId,
                     renderX: incoming.x,
                     renderY: incoming.y,
+                    renderZ: incomingZ,
                     targetX: incoming.x,
                     targetY: incoming.y,
+                    targetZ: incomingZ,
                     facingX: incoming.facingX,
                     facingY: incoming.facingY,
                     chunkX: incoming.chunkX,
@@ -526,6 +600,12 @@ export class WorldCanvasRenderer {
         if (key === "b" && this.selfCore?.canBreakthrough) {
             event.preventDefault();
             this.onBreakthroughTriggered();
+            return;
+        }
+
+        if (key === "v" && !event.repeat && this.auraCells !== null) {
+            event.preventDefault();
+            this.toggleCopperSight();
             return;
         }
 
@@ -614,20 +694,31 @@ export class WorldCanvasRenderer {
         }
     };
 
-    private readonly handleSplitCoreClick = (): void => {
-        const core = this.selfCore;
-        if (!core || !core.canSplitCore) {
+    private readonly handleToggleCopperSight = (): void => {
+        if (this.auraCells === null) {
             return;
         }
-        const keepPct = Math.round(core.coreSplitRetentionRatio * 100);
-        const lostPct = Math.max(0, 100 - keepPct * 2);
-        const confirmed = window.confirm(
-            `Split ${core.activeCoreName}? Both halves will keep ${keepPct}% Max Madra (${lostPct}% lost) and retain full Core Density.`
-        );
-        if (confirmed) {
-            this.onSplitCore();
-        }
+        this.toggleCopperSight();
     };
+
+    private toggleCopperSight(): void {
+        this.copperSightEnabled = !this.copperSightEnabled;
+        localStorage.setItem("cradle_copper_sight_enabled", this.copperSightEnabled ? "1" : "0");
+        this.applyCopperSightButtonState();
+        this.updateDynamicHud();
+        this.showCastToast(
+            this.copperSightEnabled ? "Copper Sight active — Vital Aura revealed" : "Copper Sight closed",
+            false
+        );
+    }
+
+    private applyCopperSightButtonState(): void {
+        const hasSight = this.auraCells !== null;
+        this.hud.copperSightToggleButton.classList.toggle("hidden", !hasSight);
+        this.hud.copperSightToggleButton.classList.toggle("btn-sight-active", this.copperSightEnabled);
+        this.hud.copperSightToggleButton.setAttribute("aria-pressed", this.copperSightEnabled ? "true" : "false");
+        this.hud.copperSightToggleButton.textContent = this.copperSightEnabled ? "Sight ✓" : "Sight (V)";
+    }
 
     private readonly handleToggleHudInfo = (): void => {
         this.hudInfoMinimized = !this.hudInfoMinimized;
@@ -716,6 +807,130 @@ export class WorldCanvasRenderer {
             this.hud.goalErrorText.classList.add("hidden");
             this.hud.goalEditor.classList.add("hidden");
         });
+    };
+
+    private setBuildMode(enabled: boolean): void {
+        this.isBuildMode = enabled && this.isAdminUser;
+        document.body.classList.toggle("build-mode-active", this.isBuildMode);
+        this.hud.buildBar.classList.toggle("hidden", !this.isBuildMode);
+        this.hud.buildToggleButton.classList.toggle("btn-build-active", this.isBuildMode);
+        this.hud.buildToggleButton.textContent = this.isBuildMode ? "Build ✓" : "Build";
+        if (!this.isBuildMode) {
+            this.buildPointerId = null;
+            this.lastPaintedKey = "";
+            this.hoverTileX = null;
+            this.hoverTileY = null;
+        } else {
+            const local = this.getLocalPlayer();
+            if (local) {
+                this.buildBrushZ = Math.round(local.targetZ * 2) / 2;
+                this.updateBuildZLabel();
+            }
+        }
+    }
+
+    private updateBuildZLabel(): void {
+        const sign = this.buildBrushZ > 0 ? "+" : "";
+        this.hud.buildZLabel.textContent = `${sign}${this.buildBrushZ.toFixed(2).replace(/0$/, "")}`;
+    }
+
+    private readonly handleBuildToggle = (): void => {
+        this.setBuildMode(!this.isBuildMode);
+    };
+
+    private readonly handleBuildDone = (): void => {
+        this.setBuildMode(false);
+    };
+
+    private readonly handleBuildZDown = (): void => {
+        this.buildBrushZ = Math.max(-8, Math.round((this.buildBrushZ - 0.5) * 4) / 4);
+        this.updateBuildZLabel();
+    };
+
+    private readonly handleBuildZUp = (): void => {
+        this.buildBrushZ = Math.min(16, Math.round((this.buildBrushZ + 0.5) * 4) / 4);
+        this.updateBuildZLabel();
+    };
+
+    private readonly handleBuildZMatch = (): void => {
+        const local = this.getLocalPlayer();
+        if (local) {
+            this.buildBrushZ = Math.round(local.targetZ * 4) / 4;
+            this.updateBuildZLabel();
+        }
+    };
+
+    private readonly handleBrushPaletteClick = (event: MouseEvent): void => {
+        const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("button[data-tile-type]");
+        if (!btn || !btn.dataset.tileType) {
+            return;
+        }
+        this.buildBrushType = btn.dataset.tileType;
+        this.hud.buildBrushPalette.querySelectorAll<HTMLButtonElement>("button[data-tile-type]").forEach((b) => {
+            b.classList.toggle("active", b === btn);
+        });
+    };
+
+    private screenToWorldTile(clientX: number, clientY: number, targetZ: number): { tileX: number; tileY: number } {
+        const rect = this.canvas.getBoundingClientRect();
+        const sx = clientX - rect.left;
+        const sy = clientY - rect.top;
+        const worldX = this.cameraX + (sx - this.viewportWidth * 0.5) / PIXELS_PER_UNIT;
+        const adjustedSy = sy + (targetZ - this.cameraZ) * ELEVATION_PX;
+        const worldY = this.cameraY + (adjustedSy - this.viewportHeight * 0.5) / PIXELS_PER_UNIT;
+        return {
+            tileX: Math.floor(worldX),
+            tileY: Math.floor(worldY)
+        };
+    }
+
+    private paintTileAtPointer(clientX: number, clientY: number): void {
+        const { tileX, tileY } = this.screenToWorldTile(clientX, clientY, this.buildBrushZ);
+        this.hoverTileX = tileX;
+        this.hoverTileY = tileY;
+        const key = `${tileX},${tileY},${this.buildBrushZ},${this.buildBrushType}`;
+        if (key === this.lastPaintedKey) {
+            return;
+        }
+        this.lastPaintedKey = key;
+        void this.onSetWorldTile(tileX, tileY, this.buildBrushZ, this.buildBrushType).then((res) => {
+            if (!res.success && res.message) {
+                this.showCastToast(res.message, true);
+            }
+        });
+    }
+
+    private readonly handleCanvasPointerDown = (event: PointerEvent): void => {
+        if (!this.isBuildMode || this.inputPaused) {
+            return;
+        }
+        if (event.button !== 0 && event.pointerType === "mouse") {
+            return;
+        }
+        event.preventDefault();
+        this.buildPointerId = event.pointerId;
+        this.lastPaintedKey = "";
+        this.paintTileAtPointer(event.clientX, event.clientY);
+    };
+
+    private readonly handleCanvasPointerMove = (event: PointerEvent): void => {
+        if (!this.isBuildMode || this.inputPaused) {
+            return;
+        }
+        const { tileX, tileY } = this.screenToWorldTile(event.clientX, event.clientY, this.buildBrushZ);
+        this.hoverTileX = tileX;
+        this.hoverTileY = tileY;
+        if (this.buildPointerId === event.pointerId) {
+            event.preventDefault();
+            this.paintTileAtPointer(event.clientX, event.clientY);
+        }
+    };
+
+    private readonly handleCanvasPointerUp = (event: PointerEvent): void => {
+        if (this.buildPointerId === event.pointerId) {
+            this.buildPointerId = null;
+            this.lastPaintedKey = "";
+        }
     };
 
     private emitCombinedCoreAction(): void {
@@ -886,6 +1101,7 @@ export class WorldCanvasRenderer {
         for (const entity of this.entities.values()) {
             entity.renderX += (entity.targetX - entity.renderX) * lerpAlpha;
             entity.renderY += (entity.targetY - entity.renderY) * lerpAlpha;
+            entity.renderZ += (entity.targetZ - entity.renderZ) * lerpAlpha;
         }
 
         const localPlayer = this.getLocalPlayer();
@@ -893,7 +1109,85 @@ export class WorldCanvasRenderer {
             const camAlpha = 1 - Math.exp(-12 * dt);
             this.cameraX += (localPlayer.renderX - this.cameraX) * camAlpha;
             this.cameraY += (localPlayer.renderY - this.cameraY) * camAlpha;
+            this.cameraZ += (localPlayer.renderZ - this.cameraZ) * camAlpha;
+
+            const underCover = this.hasOverheadCover(localPlayer);
+            const targetUpperVis = underCover ? 0 : 1;
+            const fadeAlpha = 1 - Math.exp(-14 * dt);
+            this.upperLayerVisibility += (targetUpperVis - this.upperLayerVisibility) * fadeAlpha;
+            if (Math.abs(this.upperLayerVisibility - targetUpperVis) < 0.01) {
+                this.upperLayerVisibility = targetUpperVis;
+            }
         }
+    }
+
+    private hasOverheadCover(player: WorldEntityView): boolean {
+        if (player.renderZ < -0.10) {
+            return true;
+        }
+
+        const ptx = Math.floor(player.renderX);
+        const pty = Math.floor(player.renderY);
+        // Also check 1.25 tiles ahead in the player's facing direction so approaching a doorway
+        // or overhang opens up the interior smoothly BEFORE crossing the threshold!
+        const lookTx = Math.floor(player.renderX + player.facingX * 1.25);
+        const lookTy = Math.floor(player.renderY + player.facingY * 1.25);
+        const minCoverZ = player.renderZ + 0.35;
+        let directCover = false;
+        let neighborCoverMask = 0;
+
+        for (const tile of this.worldTiles) {
+            if (tile.z <= minCoverZ) {
+                continue;
+            }
+            const dx = tile.tileX - ptx;
+            const dy = tile.tileY - pty;
+            if ((dx === 0 && dy === 0) || (tile.tileX === lookTx && tile.tileY === lookTy)) {
+                directCover = true;
+                break;
+            }
+            if (dx === 1 && dy === 0) neighborCoverMask |= 1;
+            else if (dx === -1 && dy === 0) neighborCoverMask |= 2;
+            else if (dx === 0 && dy === 1) neighborCoverMask |= 4;
+            else if (dx === 0 && dy === -1) neighborCoverMask |= 8;
+        }
+
+        if (directCover) {
+            return true;
+        }
+
+        // Also treat open indoor stairwells surrounded on 2+ sides by an upper floor as indoors.
+        let neighborCount = 0;
+        for (let bit = 1; bit <= 8; bit <<= 1) {
+            if ((neighborCoverMask & bit) !== 0) neighborCount++;
+        }
+        return neighborCount >= 2;
+    }
+
+    /**
+     * Smoothly fades overhanging upper-level tiles near the player and ahead of their facing direction
+     * so doorways, wall edges, and walkable ground right in front of you stay crystal clear.
+     */
+    private computeUpperTileFadeMultiplier(tile: WorldTileSnapshot, localPlayer: WorldEntityView | null): number {
+        if (!localPlayer) {
+            return 1;
+        }
+        const tx = tile.tileX + 0.5;
+        const ty = tile.tileY + 0.5;
+        const distSelf = Math.hypot(tx - localPlayer.renderX, ty - localPlayer.renderY);
+        const focusX = localPlayer.renderX + localPlayer.facingX * 1.35;
+        const focusY = localPlayer.renderY + localPlayer.facingY * 1.35;
+        const distFocus = Math.hypot(tx - focusX, ty - focusY);
+        const d = Math.min(distSelf, distFocus);
+
+        if (d <= 1.35) {
+            return 0.14;
+        }
+        if (d < 3.4) {
+            const t = (d - 1.35) / (3.4 - 1.35);
+            return 0.14 + t * 0.86;
+        }
+        return 1;
     }
 
     private getLocalPlayer(): WorldEntityView | null {
@@ -904,67 +1198,613 @@ export class WorldCanvasRenderer {
         const ctx = this.ctx;
         const w = this.viewportWidth;
         const h = this.viewportHeight;
+        const localPlayer = this.getLocalPlayer();
+        const selfZ = localPlayer?.renderZ ?? 0;
+        const selfLayerZ = Math.round(selfZ * 4) / 4;
+        const isUnderground = selfZ < -0.10;
 
-        ctx.fillStyle = "#0b1117";
+        ctx.fillStyle = isUnderground ? "#07090e" : "#0b1117";
         ctx.fillRect(0, 0, w, h);
 
-        this.drawGridAndChunks(ctx, w, h);
-
-        // Copper Sight: render ambient Vital Aura clouds only when the server includes AuraCells.
-        if (this.auraCells && this.auraCells.length > 0) {
-            this.drawVitalAura(ctx, w, h, this.auraCells);
+        // 1. Collect all discrete Z elevation bands (always including ground Z = 0).
+        const layerSet = new Set<number>([0]);
+        for (const tile of this.worldTiles) {
+            layerSet.add(Math.round(tile.z * 4) / 4);
         }
-
-        this.drawOriginMarker(ctx, w, h);
-
-        if (this.rulerZones.length > 0) {
-            this.drawRulerZones(ctx, w, h, this.rulerZones);
-        }
-
-        if (this.forgedConstructs.length > 0) {
-            this.drawForgedConstructs(ctx, w, h, this.forgedConstructs);
-        }
-
-        let localPlayer: WorldEntityView | null = null;
         for (const entity of this.entities.values()) {
-            if (entity.isLocal) {
-                localPlayer = entity;
+            layerSet.add(Math.round(entity.renderZ * 4) / 4);
+        }
+        for (const c of this.forgedConstructs) {
+            layerSet.add(Math.round((c.z ?? 0) * 4) / 4);
+        }
+        for (const rz of this.rulerZones) {
+            layerSet.add(Math.round((rz.centerZ ?? 0) * 4) / 4);
+        }
+        for (const fx of this.activeEffects) {
+            layerSet.add(Math.round((fx.originZ ?? 0) * 4) / 4);
+        }
+        if (this.copperSightEnabled && this.auraCells) {
+            for (const cell of this.auraCells) {
+                layerSet.add(Math.round((cell.centerZ ?? 0) * 4) / 4);
+            }
+        }
+        const sortedLayers = Array.from(layerSet).sort((a, b) => a - b);
+
+        // 2. Render elevation layers back-to-front (lowest Z -> highest Z) with solid ground occlusion,
+        //    depth shading for lower exposed levels, and upper-level translucency.
+        for (const layerZ of sortedLayers) {
+            // Solid ground (Z = 0) is opaque by default: when standing at or above ground level,
+            // hide subterranean rooms (Z < 0) so you never see through solid earth into a basement,
+            // while NEVER skipping the player's own elevation layer!
+            if (!isUnderground && layerZ < -0.05 && Math.abs(layerZ - selfLayerZ) > 0.01) {
                 continue;
             }
-            this.drawEntity(ctx, w, h, entity);
+
+            const dz = layerZ - selfZ;
+            const isAbove = dz > 0.30 || (isUnderground && layerZ >= -0.01);
+            const isBelow = dz < -0.30;
+
+            // When you step underneath a ceiling/upper floor (or underground), cleanly cut away
+            // higher levels so upper walls, railings, and rooms above your head never X-ray over you!
+            // (In Admin Build Mode, keep a faint preview of the selected Brush Z if building above.)
+            const isEditingThisUpperLayer =
+                this.isBuildMode && Math.abs(Math.round(this.buildBrushZ * 4) / 4 - layerZ) <= 0.01;
+            if (isAbove && this.upperLayerVisibility <= 0.02 && !isEditingThisUpperLayer) {
+                continue;
+            }
+
+            const layerAlpha = isAbove
+                ? Math.max(this.upperLayerVisibility, isEditingThisUpperLayer ? 0.32 : 0)
+                : 1.0;
+            const shadeAlpha = isBelow ? Math.min(0.55, Math.abs(dz) * 0.30) : 0;
+
+            ctx.save();
+            ctx.globalAlpha = layerAlpha;
+
+            // Ground plane (Z = 0): opaque valley earth backdrop when above ground, plus grid and origin
+            if (Math.abs(layerZ) < 0.01) {
+                if (!isUnderground) {
+                    ctx.fillStyle = "#0b1117";
+                    ctx.fillRect(0, 0, w, h);
+                }
+                this.drawGridAndChunks(ctx, w, h);
+                this.drawOriginMarker(ctx, w, h);
+                if (shadeAlpha > 0) {
+                    ctx.fillStyle = `rgba(5, 10, 18, ${(shadeAlpha * 0.65).toFixed(2)})`;
+                    ctx.fillRect(0, 0, w, h);
+                }
+            }
+
+            // Collect tiles belonging to this elevation band (plus stairwell openings into Z = 0 when on surface!)
+            const floorTiles: WorldTileSnapshot[] = [];
+            const stairTiles: WorldTileSnapshot[] = [];
+            const verticalTiles: WorldTileSnapshot[] = [];
+            const deckOccupied = new Set<string>();
+            const wallOccupied = new Set<string>();
+
+            for (const tile of this.worldTiles) {
+                const tz = Math.round(tile.z * 4) / 4;
+                const isSurfaceStairOpening =
+                    !isUnderground &&
+                    Math.abs(layerZ) < 0.01 &&
+                    tz < -0.05 &&
+                    tz + 1.0 >= -0.05 &&
+                    this.isStairType(tile.tileType);
+
+                if (isSurfaceStairOpening) {
+                    stairTiles.push(tile);
+                    continue;
+                }
+
+                if (Math.abs(tz - layerZ) > 0.01) {
+                    continue;
+                }
+
+                if (tile.tileType === "StoneWall" || tile.tileType === "WoodWall") {
+                    verticalTiles.push(tile);
+                    wallOccupied.add(`${tile.tileX},${tile.tileY}`);
+                    deckOccupied.add(`${tile.tileX},${tile.tileY}`);
+                } else if (tile.tileType === "Railing") {
+                    // Railing sits on a flush wood deck drawn in the flat floor pass, with slim rails in the vertical pass
+                    floorTiles.push(tile);
+                    verticalTiles.push(tile);
+                    deckOccupied.add(`${tile.tileX},${tile.tileY}`);
+                } else if (this.isStairType(tile.tileType)) {
+                    stairTiles.push(tile);
+                    deckOccupied.add(`${tile.tileX},${tile.tileY}`);
+                } else {
+                    floorTiles.push(tile);
+                    deckOccupied.add(`${tile.tileX},${tile.tileY}`);
+                }
+            }
+
+            // Sort tiles deterministically North-to-South, West-to-East so seams never flicker or overlap unevenly.
+            floorTiles.sort((a, b) => a.tileY - b.tileY || a.tileX - b.tileX);
+            stairTiles.sort((a, b) => a.tileY - b.tileY || a.tileX - b.tileX);
+
+            // Pass A0: Elevated platform drop-shadows drawn UNDER the entire layer (never onto neighboring floor tiles!)
+            if (layerZ > 0.05 && floorTiles.length > 0) {
+                const shadowDrop = Math.min(ELEVATION_PX, layerZ * ELEVATION_PX) * 0.55 + 4;
+                ctx.save();
+                ctx.fillStyle = "rgba(2, 6, 14, 0.34)";
+                for (const tile of floorTiles) {
+                    const sx = this.worldToScreenX(tile.tileX, w);
+                    const sy = this.worldToScreenY(tile.tileY, h, tile.z);
+                    if (sx + PIXELS_PER_UNIT < -16 || sx > w + 16 || sy + PIXELS_PER_UNIT < -40 || sy > h + 40) {
+                        continue;
+                    }
+                    ctx.fillRect(sx + 5, sy + shadowDrop, PIXELS_PER_UNIT, PIXELS_PER_UNIT);
+                }
+                ctx.restore();
+            }
+
+            // Pass A1: Flat, flush floor surfaces (slab edge thickness ONLY on exposed south edges!)
+            const hasWallInRange = (x: number, y: number, dx: number, dy: number): boolean =>
+                wallOccupied.has(`${x + dx},${y + dy}`) ||
+                wallOccupied.has(`${x + dx * 2},${y + dy * 2}`) ||
+                wallOccupied.has(`${x + dx * 3},${y + dy * 3}`);
+
+            for (const tile of floorTiles) {
+                const hasSouthNeighbor = deckOccupied.has(`${tile.tileX},${tile.tileY + 1}`);
+                const isHorizontalDoor =
+                    !wallOccupied.has(`${tile.tileX},${tile.tileY - 1}`) &&
+                    !wallOccupied.has(`${tile.tileX},${tile.tileY + 1}`) &&
+                    hasWallInRange(tile.tileX, tile.tileY, -1, 0) &&
+                    hasWallInRange(tile.tileX, tile.tileY, 1, 0);
+                const isVerticalDoor =
+                    !wallOccupied.has(`${tile.tileX - 1},${tile.tileY}`) &&
+                    !wallOccupied.has(`${tile.tileX + 1},${tile.tileY}`) &&
+                    hasWallInRange(tile.tileX, tile.tileY, 0, -1) &&
+                    hasWallInRange(tile.tileX, tile.tileY, 0, 1);
+                const isDoorwayThreshold =
+                    (tile.tileType === "StoneFloor" || tile.tileType === "WoodFloor") &&
+                    (isHorizontalDoor || isVerticalDoor);
+                this.drawFlatFloorTile(
+                    ctx,
+                    w,
+                    h,
+                    tile,
+                    shadeAlpha,
+                    isAbove,
+                    localPlayer,
+                    !hasSouthNeighbor,
+                    isDoorwayThreshold);
+            }
+
+            // Pass A2: Directional stair ramps (drawn cleanly over floor seams)
+            for (const tile of stairTiles) {
+                this.drawStairTile(ctx, w, h, tile, shadeAlpha, isAbove, localPlayer, !isUnderground);
+            }
+
+            // Pass A3: 3D Vital Aura clouds at this elevation (only when Copper Sight is toggled ON!)
+            if (this.copperSightEnabled && this.auraCells && this.auraCells.length > 0) {
+                const layerAuras = this.auraCells.filter(
+                    (cell) => Math.abs(Math.round((cell.centerZ ?? 0) * 4) / 4 - layerZ) <= 0.01
+                );
+                if (layerAuras.length > 0) {
+                    this.drawVitalAura(ctx, w, h, layerAuras, isAbove, localPlayer);
+                }
+            }
+
+            const layerRulers = this.rulerZones.filter((rz) => Math.abs(Math.round((rz.centerZ ?? 0) * 4) / 4 - layerZ) <= 0.01);
+            if (layerRulers.length > 0) {
+                this.drawRulerZones(ctx, w, h, layerRulers);
+            }
+
+            // Pass B: Y-sorted 2.5D vertical walls, railings, forged constructs, and player entities
+            type SortableDraw = { sortY: number; sortX: number; draw: () => void };
+            const drawables: SortableDraw[] = [];
+
+            for (const tile of verticalTiles) {
+                const hasSouthWall = wallOccupied.has(`${tile.tileX},${tile.tileY + 1}`);
+                drawables.push({
+                    sortY: tile.tileY + 0.95,
+                    sortX: tile.tileX,
+                    draw: () => this.drawVerticalTile(ctx, w, h, tile, shadeAlpha, isAbove, localPlayer, !hasSouthWall)
+                });
+            }
+
+            for (const c of this.forgedConstructs) {
+                if (Math.abs(Math.round((c.z ?? 0) * 4) / 4 - layerZ) <= 0.01) {
+                    drawables.push({
+                        sortY: c.y,
+                        sortX: c.x,
+                        draw: () => this.drawForgedConstructs(ctx, w, h, [c])
+                    });
+                }
+            }
+
+            for (const entity of this.entities.values()) {
+                if (Math.abs(Math.round(entity.renderZ * 4) / 4 - layerZ) <= 0.01) {
+                    drawables.push({
+                        sortY: entity.renderY + 0.02,
+                        sortX: entity.renderX,
+                        draw: () => this.drawEntity(ctx, w, h, entity, selfZ)
+                    });
+                }
+            }
+
+            drawables.sort((a, b) => a.sortY - b.sortY || a.sortX - b.sortX);
+            for (const item of drawables) {
+                item.draw();
+            }
+
+            // Pass C: Striker effects at this Z
+            const layerEffects = this.activeEffects.filter((fx) => Math.abs(Math.round((fx.originZ ?? 0) * 4) / 4 - layerZ) <= 0.01);
+            if (layerEffects.length > 0) {
+                this.drawStrikerEffects(ctx, w, h, layerEffects);
+            }
+
+            ctx.restore();
         }
 
-        if (localPlayer) {
-            this.drawEntity(ctx, w, h, localPlayer);
-        }
-
-        if (this.activeEffects.length > 0) {
-            this.drawStrikerEffects(ctx, w, h, this.activeEffects);
+        // 3. Admin Build Mode live tile highlight preview at brush Z
+        if (this.isBuildMode && this.hoverTileX !== null && this.hoverTileY !== null) {
+            this.drawBuildPreview(ctx, w, h, this.hoverTileX, this.hoverTileY, this.buildBrushZ);
         }
 
         this.drawCornerWatermark(ctx, w, h);
+    }
+
+    private isStairType(tileType: string): boolean {
+        return (
+            tileType === "StairsNorth" ||
+            tileType === "StairsSouth" ||
+            tileType === "StairsEast" ||
+            tileType === "StairsWest"
+        );
     }
 
     private worldToScreenX(worldX: number, width: number): number {
         return width * 0.5 + (worldX - this.cameraX) * PIXELS_PER_UNIT;
     }
 
-    private worldToScreenY(worldY: number, height: number): number {
-        return height * 0.5 + (worldY - this.cameraY) * PIXELS_PER_UNIT;
+    private worldToScreenY(worldY: number, height: number, worldZ = 0): number {
+        return height * 0.5 + (worldY - this.cameraY) * PIXELS_PER_UNIT - (worldZ - this.cameraZ) * ELEVATION_PX;
+    }
+
+    private drawFlatFloorTile(
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        tile: WorldTileSnapshot,
+        shadeAlpha: number,
+        isAbove: boolean,
+        localPlayer: WorldEntityView | null,
+        showExposedSouthEdge: boolean,
+        isDoorwayThreshold = false
+    ): void {
+        const sx = Math.floor(this.worldToScreenX(tile.tileX, width));
+        const sy = Math.floor(this.worldToScreenY(tile.tileY, height, tile.z));
+        const s = PIXELS_PER_UNIT;
+
+        if (sx + s < -16 || sx > width + 16 || sy + s < -40 || sy > height + 40) {
+            return;
+        }
+
+        ctx.save();
+        if (isAbove) {
+            ctx.globalAlpha *= this.computeUpperTileFadeMultiplier(tile, localPlayer);
+        }
+
+        const isWood = tile.tileType === "WoodFloor" || tile.tileType === "Railing";
+        if (isWood) {
+            ctx.fillStyle = "#4d3524";
+            ctx.fillRect(sx, sy, s + 1, s + 1);
+            // Smooth horizontal wood plank seams (continuous across adjacent tiles!)
+            ctx.strokeStyle = "rgba(24, 14, 8, 0.35)";
+            ctx.lineWidth = 1;
+            for (let p = 1; p <= 3; p++) {
+                const py = sy + Math.round((s * p) / 4) + 0.5;
+                ctx.beginPath();
+                ctx.moveTo(sx, py);
+                ctx.lineTo(sx + s + 1, py);
+                ctx.stroke();
+            }
+            // Subtle staggered plank end-joint
+            const jointX = sx + ((tile.tileX + tile.tileY) % 2 === 0 ? 16 : 32) + 0.5;
+            ctx.beginPath();
+            ctx.moveTo(jointX, sy);
+            ctx.lineTo(jointX, sy + Math.round(s / 4));
+            ctx.moveTo(sx + s - 14 + 0.5, sy + Math.round(s / 2));
+            ctx.lineTo(sx + s - 14 + 0.5, sy + Math.round((s * 3) / 4));
+            ctx.stroke();
+        } else {
+            // Smooth, flat slate stone paving (subtle tile grid, zero false 3D bumps!)
+            ctx.fillStyle = "#263140";
+            ctx.fillRect(sx, sy, s + 1, s + 1);
+            ctx.strokeStyle = "rgba(15, 23, 42, 0.38)";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(sx + 0.5, sy + 0.5, s, s);
+            ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
+            ctx.beginPath();
+            ctx.moveTo(sx + 1, sy + 1.5);
+            ctx.lineTo(sx + s - 1, sy + 1.5);
+            ctx.stroke();
+        }
+
+        // Subtle warm threshold highlight on open wall doorways so entrances stand out cleanly
+        if (isDoorwayThreshold && !isAbove) {
+            ctx.fillStyle = "rgba(250, 204, 21, 0.10)";
+            ctx.fillRect(sx + 2, sy + 2, s - 3, s - 3);
+            ctx.strokeStyle = "rgba(250, 204, 21, 0.28)";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(sx + 2.5, sy + 2.5, s - 4, s - 4);
+        }
+
+        // Only draw slab front thickness on the OUTER exposed south edge of an elevated platform!
+        if (tile.z > 0.05 && showExposedSouthEdge) {
+            ctx.fillStyle = isWood ? "#332114" : "#18202c";
+            ctx.fillRect(sx, sy + s, s + 1, 7);
+            ctx.strokeStyle = "rgba(10, 14, 22, 0.55)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(sx, sy + s + 6.5);
+            ctx.lineTo(sx + s + 1, sy + s + 6.5);
+            ctx.stroke();
+        }
+
+        if (shadeAlpha > 0) {
+            ctx.fillStyle = `rgba(5, 10, 18, ${shadeAlpha.toFixed(2)})`;
+            ctx.fillRect(sx, sy, s + 1, s + (tile.z > 0.05 && showExposedSouthEdge ? 7 : 1));
+        }
+
+        ctx.restore();
+    }
+
+    private drawStairTile(
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        tile: WorldTileSnapshot,
+        shadeAlpha: number,
+        isAbove: boolean,
+        localPlayer: WorldEntityView | null,
+        clipToGroundOpening: boolean
+    ): void {
+        const sx = Math.floor(this.worldToScreenX(tile.tileX, width));
+        const sy = Math.floor(this.worldToScreenY(tile.tileY, height, tile.z));
+        const s = PIXELS_PER_UNIT;
+
+        if (sx + s < -16 || sx > width + 16 || sy + s < -40 || sy > height + 40) {
+            return;
+        }
+
+        ctx.save();
+        if (isAbove) {
+            ctx.globalAlpha *= this.computeUpperTileFadeMultiplier(tile, localPlayer);
+        }
+
+        // When viewing stairs descending below the solid Z = 0 ground plane from above,
+        // clip strictly at the south lip of the Z = 0 opening (pitY + s) so the ground/block
+        // to the south realistically obscures the lower sunken steps!
+        if (clipToGroundOpening && tile.z < -0.05) {
+            const pitY = Math.floor(this.worldToScreenY(tile.tileY, height, 0));
+            const clipTop = Math.min(pitY, sy - ELEVATION_PX);
+            const clipBottom = pitY + s + 1;
+
+            // Dark recessed stairwell pit backing inside the ground opening
+            ctx.fillStyle = "#06080d";
+            ctx.fillRect(sx, pitY, s + 1, s + 1);
+
+            ctx.beginPath();
+            ctx.rect(sx, clipTop, s + 1, Math.max(0, clipBottom - clipTop));
+            ctx.clip();
+
+            // Subtle exposed earth/stone wall along the north inner face of the ground cutout
+            ctx.fillStyle = "#161d28";
+            ctx.fillRect(sx, pitY, s + 1, Math.min(s, Math.round(Math.abs(tile.z) * ELEVATION_PX)));
+
+            this.drawStairRampTile(ctx, sx, sy, s, tile.tileType);
+
+            // Crisp shadow rim along the south edge where the ground overhangs the descending steps
+            const lipGrad = ctx.createLinearGradient(0, pitY + s - 8, 0, pitY + s + 1);
+            lipGrad.addColorStop(0, "rgba(2, 6, 14, 0)");
+            lipGrad.addColorStop(1, "rgba(2, 6, 14, 0.72)");
+            ctx.fillStyle = lipGrad;
+            ctx.fillRect(sx, pitY + s - 8, s + 1, 9);
+
+            ctx.strokeStyle = "rgba(15, 23, 42, 0.75)";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(sx + 0.5, pitY + 0.5, s, s);
+        } else {
+            this.drawStairRampTile(ctx, sx, sy, s, tile.tileType);
+        }
+
+        if (shadeAlpha > 0) {
+            ctx.fillStyle = `rgba(5, 10, 18, ${shadeAlpha.toFixed(2)})`;
+            ctx.fillRect(sx, sy - ELEVATION_PX, s + 1, s + ELEVATION_PX + 2);
+        }
+
+        ctx.restore();
+    }
+
+    private drawStairRampTile(
+        ctx: CanvasRenderingContext2D,
+        sx: number,
+        sy: number,
+        s: number,
+        stairType: string
+    ): void {
+        const steps = 6;
+        for (let i = 0; i < steps; i++) {
+            const frac = i / steps;
+            const lift = frac * ELEVATION_PX;
+            const lum = Math.round(62 + frac * 54);
+            const r = Math.round(lum * 1.15);
+            const g = Math.round(lum * 0.92);
+            const b = Math.round(lum * 0.72);
+            ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+            ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
+            ctx.lineWidth = 1;
+
+            if (stairType === "StairsNorth") {
+                const stepH = s / steps;
+                const y = sy + s - (i + 1) * stepH - lift;
+                ctx.fillRect(sx + 2, y, s - 4, stepH + 4);
+                ctx.strokeRect(sx + 2, y, s - 4, stepH + 4);
+            } else if (stairType === "StairsSouth") {
+                const stepH = s / steps;
+                const y = sy + i * stepH - lift;
+                ctx.fillRect(sx + 2, y, s - 4, stepH + 4);
+                ctx.strokeRect(sx + 2, y, s - 4, stepH + 4);
+            } else if (stairType === "StairsEast") {
+                const stepW = s / steps;
+                const x = sx + i * stepW;
+                const y = sy - lift;
+                ctx.fillRect(x, y + 2, stepW + 1, s - 4);
+                ctx.strokeRect(x, y + 2, stepW + 1, s - 4);
+            } else {
+                const stepW = s / steps;
+                const x = sx + s - (i + 1) * stepW;
+                const y = sy - lift;
+                ctx.fillRect(x, y + 2, stepW + 1, s - 4);
+                ctx.strokeRect(x, y + 2, stepW + 1, s - 4);
+            }
+        }
+
+        ctx.fillStyle = "rgba(250, 204, 21, 0.85)";
+        ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const arrow = stairType === "StairsNorth" ? "↑" : stairType === "StairsSouth" ? "↓" : stairType === "StairsEast" ? "→" : "←";
+        ctx.fillText(arrow, sx + s * 0.5, sy + s * 0.5 - ELEVATION_PX * 0.5);
+    }
+
+    private drawVerticalTile(
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        tile: WorldTileSnapshot,
+        shadeAlpha: number,
+        isAbove: boolean,
+        localPlayer: WorldEntityView | null,
+        showSouthWallFace: boolean
+    ): void {
+        const sx = Math.floor(this.worldToScreenX(tile.tileX, width));
+        const sy = Math.floor(this.worldToScreenY(tile.tileY, height, tile.z));
+        const s = PIXELS_PER_UNIT;
+
+        if (sx + s < -16 || sx > width + 16 || sy + s < -48 || sy - WALL_HEIGHT_PX > height + 16) {
+            return;
+        }
+
+        ctx.save();
+        if (isAbove) {
+            ctx.globalAlpha *= this.computeUpperTileFadeMultiplier(tile, localPlayer);
+        }
+
+        if (tile.tileType === "Railing") {
+            // Wood floor base is already drawn flush in Pass A1 — only draw slim posts + top rail!
+            ctx.fillStyle = "#8c6244";
+            ctx.fillRect(sx + 4, sy + s * 0.45 - RAILING_HEIGHT_PX, 5, RAILING_HEIGHT_PX + 6);
+            ctx.fillRect(sx + s - 9, sy + s * 0.45 - RAILING_HEIGHT_PX, 5, RAILING_HEIGHT_PX + 6);
+            ctx.fillStyle = "#b08463";
+            ctx.fillRect(sx, sy + s * 0.45 - RAILING_HEIGHT_PX, s + 1, 5);
+            ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(sx + 0.5, sy + s * 0.45 - RAILING_HEIGHT_PX + 0.5, s, 4);
+        } else {
+            const isWood = tile.tileType === "WoodWall";
+            const topY = sy - WALL_HEIGHT_PX;
+
+            // Extruded south-facing vertical wall face (only visible when no wall directly south occludes it!)
+            if (showSouthWallFace) {
+                // Soft cast shadow just south of the wall base
+                ctx.fillStyle = "rgba(2, 6, 14, 0.30)";
+                ctx.fillRect(sx, sy + s, s + 1, 7);
+
+                ctx.fillStyle = isWood ? "#5c3d28" : "#3a4656";
+                ctx.fillRect(sx, sy + s - WALL_HEIGHT_PX, s + 1, WALL_HEIGHT_PX + 1);
+                ctx.strokeStyle = "rgba(10, 15, 24, 0.50)";
+                ctx.lineWidth = 1;
+                ctx.strokeRect(sx + 0.5, sy + s - WALL_HEIGHT_PX + 0.5, s, WALL_HEIGHT_PX);
+
+                // Brick / plank details on the vertical face
+                ctx.strokeStyle = isWood ? "rgba(32, 18, 8, 0.42)" : "rgba(15, 23, 42, 0.42)";
+                ctx.beginPath();
+                if (isWood) {
+                    for (let px = 12; px < s; px += 12) {
+                        ctx.moveTo(sx + px, sy + s - WALL_HEIGHT_PX);
+                        ctx.lineTo(sx + px, sy + s);
+                    }
+                } else {
+                    const midY = sy + s - WALL_HEIGHT_PX * 0.5;
+                    ctx.moveTo(sx, midY);
+                    ctx.lineTo(sx + s, midY);
+                    ctx.moveTo(sx + s * 0.5, sy + s - WALL_HEIGHT_PX);
+                    ctx.lineTo(sx + s * 0.5, midY);
+                    ctx.moveTo(sx + s * 0.25, midY);
+                    ctx.lineTo(sx + s * 0.25, sy + s);
+                    ctx.moveTo(sx + s * 0.75, midY);
+                    ctx.lineTo(sx + s * 0.75, sy + s);
+                }
+                ctx.stroke();
+            }
+
+            // Lighter beveled top cap shifted upward by WALL_HEIGHT_PX
+            ctx.fillStyle = isWood ? "#8a5f42" : "#64748b";
+            ctx.fillRect(sx, topY, s + 1, s + 1);
+            ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+            ctx.fillRect(sx + 1, topY + 1, s - 1, 3);
+            ctx.strokeStyle = isWood ? "rgba(42, 24, 12, 0.35)" : "rgba(15, 23, 42, 0.35)";
+            ctx.strokeRect(sx + 0.5, topY + 0.5, s, s);
+        }
+
+        if (shadeAlpha > 0) {
+            ctx.fillStyle = `rgba(5, 10, 18, ${shadeAlpha.toFixed(2)})`;
+            ctx.fillRect(sx, sy - WALL_HEIGHT_PX, s + 1, s + WALL_HEIGHT_PX + 1);
+        }
+
+        ctx.restore();
+    }
+
+    private drawBuildPreview(
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        tileX: number,
+        tileY: number,
+        brushZ: number
+    ): void {
+        const sx = this.worldToScreenX(tileX, width);
+        const sy = this.worldToScreenY(tileY, height, brushZ);
+        const s = PIXELS_PER_UNIT;
+        const isErase = this.buildBrushType === "Empty";
+
+        ctx.save();
+        ctx.fillStyle = isErase ? "rgba(239, 68, 68, 0.22)" : "rgba(56, 189, 248, 0.22)";
+        ctx.strokeStyle = isErase ? "rgba(248, 113, 113, 0.95)" : "rgba(125, 211, 252, 0.95)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.fillRect(sx, sy, s, s);
+        ctx.strokeRect(sx + 1, sy + 1, s - 2, s - 2);
+
+        ctx.setLineDash([]);
+        ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.fillStyle = isErase ? "#fecaca" : "#bae6fd";
+        ctx.fillText(`(${tileX},${tileY}) Z:${brushZ.toFixed(1)}`, sx + s * 0.5, sy - 4);
+        ctx.restore();
     }
 
     private drawVitalAura(
         ctx: CanvasRenderingContext2D,
         width: number,
         height: number,
-        cells: VitalAuraCell[]
+        cells: VitalAuraCell[],
+        isAbove = false,
+        localPlayer: WorldEntityView | null = null
     ): void {
         const pulse = 0.92 + Math.sin(this.animTime * 2.2) * 0.08;
+        const baseLayerAlpha = ctx.globalAlpha;
         ctx.save();
 
         for (const cell of cells) {
+            const cellZ = cell.centerZ ?? 0;
             const sx = this.worldToScreenX(cell.centerX, width);
-            const sy = this.worldToScreenY(cell.centerY, height);
+            const sy = this.worldToScreenY(cell.centerY, height, cellZ);
             const amountFactor = Math.min(1, Math.sqrt(Math.max(0, cell.amount) / 600));
             const densityFactor = Math.min(1, cell.density / 2.2);
             const radiusPx = cell.cellSize * PIXELS_PER_UNIT * (0.42 + 0.44 * amountFactor) * pulse;
@@ -972,6 +1812,16 @@ export class WorldCanvasRenderer {
             if (sx + radiusPx < 0 || sx - radiusPx > width || sy + radiusPx < 0 || sy - radiusPx > height) {
                 continue;
             }
+
+            let cellFade = 1;
+            if (isAbove && localPlayer) {
+                const distSelf = Math.hypot(cell.centerX - localPlayer.renderX, cell.centerY - localPlayer.renderY);
+                const focusX = localPlayer.renderX + localPlayer.facingX * 1.35;
+                const focusY = localPlayer.renderY + localPlayer.facingY * 1.35;
+                const d = Math.min(distSelf, Math.hypot(cell.centerX - focusX, cell.centerY - focusY));
+                cellFade = d <= 1.35 ? 0.14 : d < 3.4 ? 0.14 + ((d - 1.35) / 2.05) * 0.86 : 1;
+            }
+            ctx.globalAlpha = baseLayerAlpha * cellFade;
 
             const rgb = ASPECT_COLORS[cell.aspect] ?? ASPECT_COLORS.Pure;
             const alpha = Math.min(0.56, (0.14 + densityFactor * 0.38) * (0.35 + 0.65 * amountFactor));
@@ -986,16 +1836,19 @@ export class WorldCanvasRenderer {
             ctx.arc(sx, sy, radiusPx, 0, Math.PI * 2);
             ctx.fill();
 
-            // Label visible aura cells so Copper Sight players can read aspect(s), density grade, and remaining amount.
+            // Label visible aura cells so Copper Sight players can read aspect(s), elevation, density, and amount.
             if (cell.amount >= 20 && cell.density >= 0.25) {
                 const aspectTitle = cell.secondaryAspect
                     ? `${cell.aspect}+${cell.secondaryAspect}`
                     : cell.aspect;
+                const zTag = Math.abs(cellZ) >= 0.5
+                    ? ` [Z${cellZ > 0 ? "+" : ""}${Math.round(cellZ)}]`
+                    : "";
                 ctx.fillStyle = `rgba(${rgb}, 0.92)`;
                 ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
-                ctx.fillText(`${aspectTitle} ${cell.density.toFixed(1)}x`, sx, sy - 6);
+                ctx.fillText(`${aspectTitle} ${cell.density.toFixed(1)}x${zTag}`, sx, sy - 6);
 
                 ctx.fillStyle = "rgba(230, 237, 243, 0.78)";
                 ctx.font = '500 10px "Segoe UI", system-ui, sans-serif';
@@ -1114,13 +1967,26 @@ export class WorldCanvasRenderer {
         ctx: CanvasRenderingContext2D,
         width: number,
         height: number,
-        entity: WorldEntityView
+        entity: WorldEntityView,
+        selfZ = 0
     ): void {
         const sx = this.worldToScreenX(entity.renderX, width);
-        const sy = this.worldToScreenY(entity.renderY, height);
-        const radius = 15;
+        const sy = this.worldToScreenY(entity.renderY, height, entity.renderZ);
+        const dz = entity.renderZ - selfZ;
+        const radius = dz < -0.35 ? 13 : 15;
 
         ctx.save();
+        if (!entity.isLocal && dz > 0.35) {
+            ctx.globalAlpha = Math.max(0.32, 0.62 - dz * 0.14);
+        } else if (!entity.isLocal && dz < -0.35) {
+            ctx.globalAlpha = Math.max(0.55, 0.85 - Math.abs(dz) * 0.12);
+        }
+
+        // Subtle shadow directly under the character's feet
+        ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
+        ctx.beginPath();
+        ctx.ellipse(sx, sy + radius * 0.65, radius * 0.85, radius * 0.38, 0, 0, Math.PI * 2);
+        ctx.fill();
 
         // Active cycling / focusing / burn visual rings visible to everyone nearby.
         if (entity.isBurned) {
@@ -1205,7 +2071,10 @@ export class WorldCanvasRenderer {
 
         ctx.font = '500 11px "Segoe UI", system-ui, sans-serif';
         ctx.fillStyle = "#8b9bb0";
-        ctx.fillText(entity.stage, sx, sy - radius + 2);
+        const zDeltaTag = !entity.isLocal && Math.abs(dz) >= 0.35
+            ? ` (${dz > 0 ? "+" : ""}${dz.toFixed(1)}z)`
+            : "";
+        ctx.fillText(`${entity.stage}${zDeltaTag}`, sx, sy - radius + 2);
 
         ctx.restore();
     }
@@ -1219,7 +2088,7 @@ export class WorldCanvasRenderer {
         ctx.save();
         for (const c of constructs) {
             const sx = this.worldToScreenX(c.x, width);
-            const sy = this.worldToScreenY(c.y, height);
+            const sy = this.worldToScreenY(c.y, height, c.z ?? 0);
             const rPx = c.radius * PIXELS_PER_UNIT;
             const rgb = ASPECT_COLORS[c.aspect] ?? ASPECT_COLORS.Pure;
             const alpha = Math.min(1, c.remainingRatio * 3.5);
@@ -1284,7 +2153,7 @@ export class WorldCanvasRenderer {
         ctx.save();
         for (const z of zones) {
             const sx = this.worldToScreenX(z.centerX, width);
-            const sy = this.worldToScreenY(z.centerY, height);
+            const sy = this.worldToScreenY(z.centerY, height, z.centerZ ?? 0);
             const t = Math.min(1, Math.max(0, z.progress));
             const expand = Math.min(1, t * 2.5);
             const fade = Math.max(0, 1 - t * t);
@@ -1333,7 +2202,7 @@ export class WorldCanvasRenderer {
         for (const fx of effects) {
             const rgb = ASPECT_COLORS[fx.aspect] ?? ASPECT_COLORS.Pure;
             const ox = this.worldToScreenX(fx.originX, width);
-            const oy = this.worldToScreenY(fx.originY, height);
+            const oy = this.worldToScreenY(fx.originY, height, fx.originZ ?? 0);
             const angle = Math.atan2(fx.dirY, fx.dirX);
             const rangePx = fx.range * PIXELS_PER_UNIT;
             const t = Math.min(1, Math.max(0, fx.progress));
@@ -1485,7 +2354,14 @@ export class WorldCanvasRenderer {
         const localPlayer = this.getLocalPlayer();
         if (localPlayer) {
             this.hud.coordsLabel.textContent =
-                `(${localPlayer.targetX.toFixed(2)}, ${localPlayer.targetY.toFixed(2)})`;
+                `(${localPlayer.targetX.toFixed(2)}, ${localPlayer.targetY.toFixed(2)}, Z:${localPlayer.targetZ.toFixed(2)})`;
+            const zSign = localPlayer.targetZ > 0.01 ? "+" : "";
+            this.hud.elevationBadge.textContent = `Z: ${zSign}${localPlayer.targetZ.toFixed(1)}`;
+            this.hud.elevationBadge.className = localPlayer.targetZ > 0.35
+                ? "badge badge-ok"
+                : localPlayer.targetZ < -0.35
+                    ? "badge badge-warn"
+                    : "badge badge-muted";
             this.hud.chunkLabel.textContent = `(${localPlayer.chunkX}, ${localPlayer.chunkY})`;
             this.hud.nearbyLabel.textContent = this.entities.size.toString();
         }
@@ -1499,13 +2375,10 @@ export class WorldCanvasRenderer {
         this.hud.coreAspectBadge.textContent = core.aspectPotency < 99
             ? `Core: ${aspectLabel} (${Math.round(core.aspectPotency)}% potency)`
             : `Core: ${aspectLabel}`;
-        this.hud.copperSightBadge.classList.toggle("hidden", this.auraCells === null);
+        this.applyCopperSightButtonState();
 
-        // Multi-Core Switcher Pills & Split Core button
+        // Multi-Core Switcher Pills
         this.syncCoreSwitcher(core);
-        this.hud.splitCoreButton.classList.toggle("hidden", !core.canSplitCore);
-        const keepPct = Math.round(core.coreSplitRetentionRatio * 100);
-        this.hud.splitCoreButton.textContent = `Split Core (${keepPct}/${keepPct})`;
 
         // Read-only indicator of the last-used cycling technique (configured inside the Character Window)
         const techId = core.activeCyclingTechnique || "Balanced";
@@ -1590,7 +2463,7 @@ export class WorldCanvasRenderer {
                                 ? "Dry Ground (Internal Growth Only)"
                                 : core.auraResonanceStatus;
 
-        if (core.perceivedAmbientDensity !== null && core.perceivedAmbientAmount !== null) {
+        if (this.copperSightEnabled && core.perceivedAmbientDensity !== null && core.perceivedAmbientAmount !== null) {
             if (core.perceivedAmbientAspect && core.perceivedAmbientAmount >= 1) {
                 const ambientLabel = core.perceivedAmbientSecondaryAspect
                     ? `${core.perceivedAmbientAspect} + ${core.perceivedAmbientSecondaryAspect}`
@@ -1600,6 +2473,8 @@ export class WorldCanvasRenderer {
             } else {
                 this.hud.resonanceText.textContent = `Copper Sight: Depleted Area (Amt 0)`;
             }
+        } else if (this.auraCells !== null) {
+            this.hud.resonanceText.textContent = `Aura Resonance: ${statusLabel} (Press V for Sight)`;
         } else {
             this.hud.resonanceText.textContent = `Aura Resonance: ${statusLabel}`;
         }
