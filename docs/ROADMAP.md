@@ -1,0 +1,51 @@
+# Cradle RPG — Project Status & Roadmap (`docs/ROADMAP.md`)
+
+Tracks what has been built so far, known intentional placeholders/tech debt, and logical next milestones.
+
+---
+
+## Completed Milestones
+
+1. **Build 1 — Lobby, Heartbeat, Auth Split & SQL Project:**
+   - Decoupled 6-project solution (`Game.Core`, `Game.Persistence`, `Game.Database`, `Game.Server`, `Game.WebClient`, `Game.Tests`).
+   - Write-behind character persistence with optimistic concurrency (`Version`), unique account/character name indexes, SQL-backed `Account.IsAdmin`, dedicated `/admin` console, and `Game.Database.dacpac`.
+2. **Build 2 — Authoritative Movement, Spatial Grid & Mobile Controls:**
+   - 30 TPS configurable `TickEngine` + `SpatialGrid` chunking, multiplayer interpolation, mobile touch joystick, and live ping/jitter/drop network health monitor.
+3. **Build 3 — Sacred Arts Cultivation & Multi-Core System:**
+   - Single continuous `CoreDensity` scale, Madra fullness/overcharge/negative deficit, Channel Strain & Channel Burn, per-character stats, multi-core splitting (40/40), mixed aspect cores with Pure watering-down, Path Goals (target ratios), 7 cycling techniques, and depletable/regenerating SQL-backed Vital Aura (no Pure world aura).
+4. **Paper Doll Cycling & Sacred Arts Technique Crafting:**
+   - Interactive Character Paper Doll circulatory mini-game (Pressure, Breath rhythm, Rotate toggle, Expand/Contract).
+   - 4 Sacred Arts pillars (Striker, Enforcer, Forger, Ruler) with 31 distinct aspect blueprints, arc-length path resampling, `PersonalPathSignature` offsets, Ruler ambient aura validation, and per-core skill binding.
+5. **3D `(X, Y, Z)` World, Rolling Terrain & In-World Tools:**
+   - Multi-elevation walls, floors, railings, and continuous stair ramps; sculpted rolling terrain vertex heightmap; relative-Z Vital Aura; roof/overhang ghosting; toggleable Copper Sight; in-world Inspect card; live Admin Build & Terrain Sculpt brushes.
+6. **Health, Density-Scaled Combat, Destructible World & SQL Tuning Presets:**
+   - Player/wall/terrain health, elemental weaknesses/resistances, continuous core-density combat scaling, terrain blast cratering, 22 SQL-backed live tuning knobs, and stateful SQL-saved presets.
+7. **Multi-Container Inventory, Drop/Place & Dynamic Item Vital Aura:**
+   - Hands, Pockets, Backpack, Soulspace (private/stage- & burn-gated), WorldChest, Cart, PackAnimal (Follow/Park), and zero-migration `GroundItem` props.
+   - Mobile-first `100dvh` inventory sheet, 2.5D prop art, Inspect Pick Up, and live dynamic Vital Aura radiated by placed items.
+
+---
+
+## Known Placeholders & Cleanup Notes
+
+- **Passwordless Auth (Intentional for Dev):** Login currently uses `DisplayName` only, and `/api/admin/*` verifies `Account.IsAdmin` via the `X-Account-Id` header through a single endpoint filter in `src/Game.Server/Program.cs` (lines ~350–373) ready to be swapped to JWT / password auth later.
+- **Advancement Stage Rules:** `CoreDensityScale` and `CombatRules` already support Foundation through Gold, while `IStageRuleSet` / breakthrough logic currently implements Foundation -> Copper (`FoundationRuleSet.cs`). Iron Body, Jade Spirit Sense, and Gold Remnant/Contract mechanics are future stages.
+- **Legacy Root Files:** `RPG.slnx` and the `RPG/` directory are unused initial Visual Studio template artifacts. Always use `CradleRpg.sln`.
+- **No Git Remote Yet:** All commits are local on `master`.
+
+---
+
+## Planned Next Systems (Candidate Priorities)
+
+1. **Paper Doll Equipment & Item Stats:**
+   - Equipping weapons/robes/accessories directly onto Paper Doll slots (`Forged Iron Sword`, `Sacred Artist Robes`, etc.) affecting combat, defense, and Madra channeling.
+2. **NPCs, Remnants, Sacred Beasts & Loot Drops:**
+   - Server-driven AI entities in `TickEngine` with patrol/aggro/Sacred Arts casts, inspectable status, and loot drops spawning `GroundItem`s or chests.
+3. **Interactive Container Theft, Locking & Player Trading:**
+   - Leveraging `InventoryContainer.IsStealable` and `IsPrivate` (protecting Soulspace while allowing looting/trading on chests, carts, packs, or defeated foes).
+4. **Iron & Jade Stage Advancement (`IStageRuleSet`):**
+   - Distinct Iron Body quests/bonuses, Jade spiritual sense range/detection, and multi-stage breakthrough trials.
+5. **Multi-Zone Travel & Persistence:**
+   - Portals/zone transitions beyond `StartingValley_Center`, loading per-zone tiles, terrain, aura sources, and containers.
+6. **Production Auth (Passwords / Tokens):**
+   - Replace display-name login and `X-Account-Id` admin header with hashed passwords + signed session cookies/JWT.

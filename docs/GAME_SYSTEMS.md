@@ -1,0 +1,151 @@
+# Cradle RPG — Game Systems & Design Reference (`docs/GAME_SYSTEMS.md`)
+
+This guide explains the implemented gameplay mechanics and Sacred Arts rules so any developer or AI assistant preserves the intended *Cradle*-inspired design feel.
+
+---
+
+## 1. Cultivation, Cores & Madra
+
+### Continuous `CoreDensity` Progression (`CoreDensityScale.cs`)
+Instead of resetting density to `0` at each advancement stage, `CoreDensity` is a **single monotonic value** across stages with clear breakpoints:
+
+| Stage | `CoreDensity` Range | Base Max HP | Notes |
+| --- | --- | --- | --- |
+| **Foundation** | `0 – 100` | `100` | Starting stage. Soulspace locked. Can split core. |
+| **Copper** | `100 – 200` | `140` | Unlocked via Breakthrough at `CoreDensity >= 100`. Unlocks **Copper Sight** (toggleable Vital Aura vision) and **Soulspace**. Can split core. |
+| **Iron** | `200 – 300` | `200` | Supported in density scale & combat math; stage advancement rules expandable via `IStageRuleSet`. |
+| **Jade** | `300 – 400` | `280` | Supported in density scale & combat math. |
+| **Gold** (Low/High/True) | `400 – 500` | `380 / 500 / 650` | Supported in density scale & combat math. |
+
+Because `CoreDensity` is continuous, **Vital Aura density comparison**, **affinity-shift resistance**, and **combat damage scaling** all compute directly from `CoreDensity` without stage-switch boilerplate.
+
+### Madra Fullness, Overcharge, Negative Deficit & Core Expansion
+- Each `PlayerCore` tracks both **current `Madra`** and **`MadraMax`**, plus **`CoreDensity`**.
+- **Overcharge (No Decay):** Players can cycle past `100%` MadraMax (overcharging). Overcharge persists (does **not** decay away) and stretches `MadraMax`.
+- **Negative Madra (Deficit):** Players can push Madra below `0` at a steep **Channel Strain** penalty. Negative Madra also expands `MadraMax` slightly, but **Focusing (`CoreAction.Focus`) is forbidden while Madra is negative**.
+- **Swing-Gated Capacity Growth:** Core capacity expansion (`MadraMax` growth) builds fatigue as you stay overcharged or depleted; gains slow down until your Madra swings across your per-character swing threshold (default `50%`, stored per character — not hardcoded).
+- **Dry-Ground Internal Cycling:** Cycling without ambient Vital Aura still slowly expands `MadraMax` and trains passive regen (like Lindon's *Heaven and Earth Purification Wheel*), at much slower rates so finding rich Vital Aura remains rewarding.
+
+### Channel Strain & Channel Burn
+- Cycling, overcharging, focusing, casting, weaving, going negative on Madra, and rapid core-switching add **Channel Strain** (`0–100%`).
+- Overcharging, Focusing, and especially **negative Madra** spike strain much faster than cycling below 50% fullness.
+- Hitting `100%` Channel Strain triggers **Channel Burn** (default `10s` lockout, tunable in SQL), halting cultivation/casting and sealing **Soulspace** until channels recover.
+- All personal multipliers (passive regen, strain sensitivity, swing threshold, rapid-switch strain) are stored as character/core stats in SQL rather than hardcoded constants.
+
+### Aspects, Mixed Cores, Pure Madra & Multi-Core Splitting
+- **8 Aspects (`SacredArtsTypes.cs`):** `Pure`, `Fire`, `Water`, `Earth`, `Wind`, `Life`, `Sword`, `Force`.
+- **Opposite Pairs (Cannot Mix / Cannot Cycle Into Each Other):**
+  - `Fire` ↔ `Water`
+  - `Earth` ↔ `Wind`
+  - `Life` ↔ `Sword`
+  - `Pure` and `Force` have no opposite.
+- **No Pure Vital Aura in the World:** `AuraAspects.WorldAuraAspects` excludes `Pure`. Pure Madra only enters a core via internal passive regeneration.
+- **Pure Watering-Down Rule:** Pure Madra acts like water inside a mixed core — it boosts effective Madra pool usability for the core's non-Pure aspects while diluting/watering down aspect purity.
+- **Mixed Aspect Cores & Path Goals (`CoreAspectMix.cs`):**
+  - Cores store an aspect ratio dictionary (`AspectCompositionJson`).
+  - Cycling compatible aura slowly blends/shifts the core's aspect mix; shifting from `Pure` is much faster, and higher `CoreDensity` resists shifting.
+  - Players can set a **Target Aspect Ratio (Path Goal)** on a core (`TargetAspectRatioJson`), making cycling shift faster toward that ratio and harder to drift away from it.
+- **Core Splitting (`SplitCore`):**
+  - Allowed at **Foundation** or **Copper** stage.
+  - Splits `MadraMax` **40% / 40%** (20% lost on split), preserving full `CoreDensity`.
+  - Each core owns its own aspect mix, passive regen rate, cycling technique, target ratio, and bound techniques.
+  - Switching cores rapidly incurs adjustable **rapid-switch Channel Strain**.
+
+---
+
+## 2. Cycling Techniques & Paper Doll Mini-Game
+
+### 7 Built-in Cycling Techniques (`CyclingTechnique.cs`)
+Each core selects its active cycling technique inside the Character Paper Doll window (pressing the quick-cycle button outside uses the last selected technique):
+
+1. **Balanced Cycle** — Steady all-around Madra draw and strain.
+2. **Core Wellspring** — Permanently grows the core's passive Madra regen rate (great in Foundation); slower fill & low capacity stretch.
+3. **Purification Wheel** — `2.4x` core capacity growth & slower swing fatigue; `+65%` Channel Strain & slower fill.
+4. **Ravenous Draw** — Much faster external intake; `0.55x` efficiency (drains ambient Vital Aura `~3.1x` faster).
+5. **Still Water** — `-62%` Channel Strain (safe near full or deficit); slow intake.
+6. **Aspect Imprint** — `2.6x` affinity blending speed; slower fill & `+20%` strain.
+7. **Refining Filter** — Purifies a mixed core toward one chosen aspect and draws **only** that aspect from mixed aura; slower and wastes extra aura.
+
+### Paper Doll Circulatory Mini-Game (`CyclingCirculator.cs` + `characterWindow.ts`)
+- Displays the player's body, core(s), and Madra circulatory paths.
+- **Controls:**
+  - **Pressure:** Hold/tap to keep the vertical intensity bar inside the technique's sweet spot (decays when released).
+  - **Breath:** Tap on the technique's rhythmic beat ring (different techniques have different breath tempos).
+  - **Rotate:** Toggles clockwise vs. counter-clockwise flow direction.
+  - **Expand / Contract:** Adjusts radial distance from the core (tight contracted circles suit Focusing; expanded-to-contracted paths suit pulling external Vital Aura).
+
+---
+
+## 3. Sacred Arts Technique Crafting & Casting
+
+Accessible via the **Cycling / Techniques toggle** inside the Character Paper Doll (`TechniqueCatalog.cs`, `TechniquePathAnalyzer.cs`, `TechniqueWeaver.cs`):
+
+- **4 Sacred Arts Pillars:**
+  1. **Striker** — Paths extend down limbs (beams, blasts, flames, slashes).
+  2. **Enforcer** — Loops around reinforced body parts (legs for speed, arms for strikes, torso for full-body buff).
+  3. **Forger** — Paths extend off the body to form physical Madra constructs/shapes.
+  4. **Ruler** — Intricate patterns that manipulate ambient Vital Aura; **fails if matching Vital Aura is not present** in the area.
+- **31 Distinct Aspect Blueprints & Personalization:**
+  - Every character has a `PersonalPathSignature` seed so each player's optimal path subtly differs (built for deeper path uniqueness later).
+  - Drawn strokes are **arc-length resampled** so dense pointer trails compare cleanly against long intricate Ruler patterns.
+- **Per-Core Binding:**
+  - Crafted techniques bind to a specific `PlayerCore` (`PlayerTechnique.CoreId`). Switching cores automatically swaps your active castable skill bar!
+
+---
+
+## 4. 3D World, Rolling Terrain, Vital Aura & Inspect
+
+### 3D `(X, Y, Z)` Geometry (`WorldMap.cs` + `WorldTile.cs`)
+- World structures are stored at `(ZoneId, TileX, TileY, Z)` where `Z` snaps to **0.25-unit** increments.
+- **Tile Types:** `StoneFloor`, `WoodFloor`, `StoneWall`, `WoodWall`, `Railing`, `StairsNorth/South/East/West` (smooth `+1.0 Z` continuous ramps).
+- **Hybrid Rolling Terrain (`TerrainHeightmap.cs`):** Continuous vertex heightmap (`dbo.TerrainVertices`) allows rolling hills, flattened building pads, and combat blast craters.
+- **2.5D Visibility & Rendering (`worldCanvas.ts`):**
+  - Default `Z = 0` ground is opaque (basements beneath aren't X-rayed from above).
+  - Overhanging upper floors/roofs ghost smoothly as you walk under them so doorways and ground-level layouts remain readable without showing interior upper-floor details directly overhead.
+- **Multi-Elevation Vital Aura (`VitalAuraField.cs`):**
+  - Vital Aura has `Z` elevation (second floors can hold completely different aura than ground floors).
+  - Depletes as players cycle it, regenerates from `dbo.AuraSources` and placed `GroundItem` props, and receives partial ambient release whenever Madra is expended on skills.
+  - Visible only when **Copper Sight / Aura Sense** is toggled on.
+- **In-World Inspect & Admin Builder:**
+  - **Inspect mode** works for both normal players (item/tile/entity summary + direct **Pick Up** button on ground items) and Admins (exact `Z` height, tile durability, aura cell density/amount, coordinates).
+  - Admins get live in-world **Build Brush** (with explicit Stop Building toggle) and **Terrain Sculpt Brush** (`Raise`, `Lower`, `Flatten`, `Reset`).
+
+---
+
+## 5. Combat, Health, Destructible World & Live Tuning
+
+### Density-Scaled Combat & Weaknesses (`CombatRules.cs`)
+- **Targets with Health:** Players, 3D World Tiles (`StoneWall` 400, `StoneFloor` 360, `WoodWall` 180, `WoodFloor` 150, `Railing` 100, `Stairs` 220), and Terrain Vertices (`GroundHealth` default 300; breaking a terrain vertex craters it downward by `-0.25 Z`).
+- **Continuous Core-Density Damage Scaling:** Uses `DensityStepPerStage` (default `0.80`) and `DensityDamageExponent` (default `2.4`) so higher stages hit dramatically harder (e.g., Jade dealing ~5.7x Copper damage by default).
+- **Elemental Weaknesses & Resistances:**
+  - **Wood:** Weak to `Fire` (`2.20x`), `Sword` (`1.45x`), `Force` (`1.25x`); resists `Water`/`Life` (`0.65x`).
+  - **Stone:** Weak to `Earth` (`1.85x`), `Force` (`1.65x`); resists `Fire` (`0.65x`), `Sword`/`Wind` (`0.75x`).
+  - **Terrain:** Weak to `Earth` (`2.40x`), `Force` (`1.75x`), `Water` (`1.35x`); resists `Fire`/`Wind` (`0.55x`), `Sword` (`0.60x`).
+  - **Players:** Opposite aspect deals `1.35x`; matching aspect resists (`0.75x`); `Pure` Madra deals `1.15x` (disrupts spirit channels cleanly).
+
+### SQL-Backed Live Tuning & Stateful Presets (`GameTuningOptions.cs`, `TuningPreset.cs`)
+- **22 tunable parameters** live in `dbo.ServerConfigs` under `Tuning:*` and apply immediately in `/admin` with `step="any"` decimal inputs.
+- **Stateful Presets:** Built-in presets (`Balanced`, `Cradle Steep Tiers`, `Fast Testing`) and custom presets are saved in SQL (`TuningPreset:*`). Editing values while a preset is active updates **that saved preset** so switching presets never wipes your tuning work (built-ins also offer a **Reset Preset** button to restore factory defaults).
+
+---
+
+## 6. Multi-Container Inventory, Drop/Place & Dynamic Item Aura
+
+Implemented in `InventoryModels.cs`, `InventoryRules.cs`, `TickEngine.Inventory.cs`, and `inventoryWindow.ts`:
+
+### Storage Containers & Distinct Roles
+| Container Type | Scope | Role & Constraints |
+| --- | --- | --- |
+| **Hands** (`Hands`) | Personal | Carries **Large/Huge** heavy items (e.g., `Hewn Quarry Stone`, `Ancient Sword Rack`, `Timber Beam`) that don't fit in pockets/backpacks. Carrying `> 25 kg` applies movement encumbrance (down to `65%` speed). |
+| **Pockets** (`Pockets`) | Personal | Many quick-access slots for **Tiny/Small** items only (scales, fruit, salves, flint). |
+| **Backpack** (`Backpack`) | Personal | General **Medium** & smaller storage. Can be **Set Down / Equipped** (`ToggleContainerEquip`), toggling availability. |
+| **Soulspace** (`Soulspace`) | Personal | Strictly **private & unstealable** (`IsPrivate = true`, `IsStealable = false`). Locked at Foundation stage; temporarily sealed during **Channel Burn**; unavailable when knocked out. |
+| **WorldChest** | World | Stationary shared/nearby storage (`3.5`-tile horizontal reach, `1.25` vertical delta). |
+| **Cart** & **PackAnimal** | World | High-capacity haulers for bulky goods; players can **Follow Me (Hitch)** or **Park** them (`ToggleContainerFollow`) so they travel alongside you in 3D space. |
+| **GroundItem** | World | Zero-migration placed/dropped item persisted as an `InventoryContainer` (`ContainerType = "GroundItem"`). |
+
+### Drop, Place, Pick Up & Dynamic Item Vital Aura
+- Players can **Drop** regular items or **Place** large/relic props from any accessible container onto the 3D world in front of them at their current `(X, Y, Z)`.
+- Placed items render in 2.5D (`worldCanvas.ts` has custom art for `ancient-sword-rack`, `blackflame-brazier` with flickering flame, `hewn-quarry-stone`, `timber-beam`, and glowing ground tokens).
+- **Dynamic Item Vital Aura:** Any placed item whose `ItemDefinition` specifies `EmittedAuraAspect` & `EmittedAuraStrength > 0` (e.g., `Ancient Sword Rack` -> Sword Aura, `Blackflame Brazier` -> Fire Aura, `Hewn Quarry Stone` -> Earth Aura, `Orus Fruit` -> Life Aura) immediately registers a live `WorldAuraSource` in `VitalAuraField` at relative elevation `Z = container.Z - terrainHeight`.
+- Picking the item back up (from the Inventory modal or directly via the Inspect Card's **`Pick Up`** button) deletes its `GroundItem` row from SQL and immediately removes its dynamic Vital Aura source.
