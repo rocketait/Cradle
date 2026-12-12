@@ -79,6 +79,21 @@ public static class SkillStatCatalog
                 new(AttributeIds.Constitution, 2f),
                 new(AttributeIds.Quickness, 2f)
             ],
+            [SkillCatalog.Ids.Hunting] =
+            [
+                new(AttributeIds.Dexterity, 4f),
+                new(AttributeIds.Strength, 2f)
+            ],
+            [SkillCatalog.Ids.Cooking] =
+            [
+                new(AttributeIds.Quickness, 3f),
+                new(AttributeIds.Dexterity, 2f)
+            ],
+            [SkillCatalog.Ids.Alchemy] =
+            [
+                new(AttributeIds.Dexterity, 4f),
+                new(AttributeIds.Constitution, 2f)
+            ],
 
             // --- Combat skills ---
             [SkillCatalog.Ids.Fighting] =

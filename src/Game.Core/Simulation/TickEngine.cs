@@ -115,6 +115,19 @@ public sealed partial class TickEngine
         lock (_simLock)
         {
             _worldMap.LoadTiles(tiles);
+            SyncAuraFloraSourcesLocked();
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds dynamic Vital Aura emitters for <see cref="WorldTileTypes.AuraTree"/> /
+    /// <see cref="WorldTileTypes.SacredAuraTree"/> tiles (keyed by tile id).
+    /// </summary>
+    public void SyncAuraFloraSources()
+    {
+        lock (_simLock)
+        {
+            SyncAuraFloraSourcesLocked();
         }
     }
 
@@ -3600,6 +3613,7 @@ public sealed partial class TickEngine
         var step = _floraGrowthAccumulator;
         _floraGrowthAccumulator = 0f;
         var heal = FloraCatalog.NaturalGrowthPerSecond * step;
+        var auraFloraTouched = false;
         foreach (var tile in _worldMap.SnapshotLivingFlora())
         {
             if (tile.Health >= tile.MaxHealth - 0.05f)
@@ -3612,7 +3626,47 @@ public sealed partial class TickEngine
                 continue;
             }
 
-            TryHealFloraLocked(tile, heal);
+            if (TryHealFloraLocked(tile, heal) && WorldTileTypes.IsAuraFlora(tile.TileType))
+            {
+                auraFloraTouched = true;
+            }
+        }
+
+        if (auraFloraTouched)
+        {
+            SyncAuraFloraSourcesLocked();
+        }
+    }
+
+    private void SyncAuraFloraSourcesLocked()
+    {
+        var living = _worldMap.SnapshotLivingFlora();
+        var auraIds = new HashSet<Guid>();
+        foreach (var tile in living)
+        {
+            if (!WorldTileTypes.IsAuraFlora(tile.TileType))
+            {
+                continue;
+            }
+
+            auraIds.Add(tile.Id);
+            var source = SacredFloraCatalog.BuildSourceForTile(tile);
+            var terrainZ = _worldMap.GetTerrainHeight(tile.ZoneId, tile.TileX + 0.5f, tile.TileY + 0.5f);
+            source.Z = tile.Z - terrainZ;
+            _auraField.UpsertSource(source);
+        }
+
+        foreach (var existing in _auraField.GetSources())
+        {
+            if (!string.Equals(existing.SourceKind, SacredFloraCatalog.AuraSourceKind, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!auraIds.Contains(existing.Id))
+            {
+                _auraField.RemoveSource(existing.Id);
+            }
         }
     }
 
@@ -4921,7 +4975,10 @@ public sealed partial class TickEngine
         Flatten,
         Build,
         Craft,
-        Plant
+        Plant,
+        Till,
+        Harvest,
+        Butcher
     }
 
     private sealed class PendingWorldAction
@@ -4949,6 +5006,7 @@ public sealed partial class TickEngine
         public float CraftQualityBonus { get; init; }
         public string? PlantSeedItemId { get; init; }
         public string? PlantTileType { get; init; }
+        public string? ToolItemDefinitionId { get; init; }
     }
 
     private sealed class ActiveForgedConstruct(

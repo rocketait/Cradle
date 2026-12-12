@@ -14,6 +14,9 @@ public static class FloraCatalog
     public const string FlowerSeedId = "flower-seed";
     public const string VineSeedId = "vine-seed";
     public const string ThornvineSeedId = "thornvine-seed";
+    public const string GrainSeedId = "grain-seed";
+    public const string AuraTreeSeedId = "aura-tree-seed";
+    public const string SacredAuraTreeSeedId = "sacred-aura-tree-seed";
     public const string HerbLeafId = "herb-leaf";
     public const string WoodenPegsId = "wooden-pegs";
 
@@ -33,7 +36,10 @@ public static class FloraCatalog
         HerbSeedId,
         FlowerSeedId,
         VineSeedId,
-        ThornvineSeedId
+        ThornvineSeedId,
+        GrainSeedId,
+        AuraTreeSeedId,
+        SacredAuraTreeSeedId
     ];
 
     public static bool IsSeed(string? itemDefinitionId) =>
@@ -56,6 +62,9 @@ public static class FloraCatalog
             FlowerSeedId => WorldTileTypes.Flower,
             VineSeedId => WorldTileTypes.Vine,
             ThornvineSeedId => WorldTileTypes.Thornvine,
+            GrainSeedId => WorldTileTypes.GrainCrop,
+            AuraTreeSeedId => WorldTileTypes.AuraTree,
+            SacredAuraTreeSeedId => WorldTileTypes.SacredAuraTree,
             _ => null
         };
     }
@@ -66,6 +75,9 @@ public static class FloraCatalog
         {
             WorldTileTypes.Sapling => 0.55f,
             WorldTileTypes.Thornvine => 0.70f,
+            WorldTileTypes.AuraTree => 0.50f,
+            WorldTileTypes.SacredAuraTree => 0.45f,
+            WorldTileTypes.GrainCrop => 0.35f,
             _ => 0.40f
         };
 
@@ -85,6 +97,9 @@ public static class FloraCatalog
             WorldTileTypes.Flower => FlowerSeedId,
             WorldTileTypes.Vine => VineSeedId,
             WorldTileTypes.Thornvine => ThornvineSeedId,
+            WorldTileTypes.GrainCrop => GrainSeedId,
+            WorldTileTypes.AuraTree => AuraTreeSeedId,
+            WorldTileTypes.SacredAuraTree => SacredAuraTreeSeedId,
             _ => null
         };
 

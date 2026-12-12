@@ -918,7 +918,7 @@ async function useEquippedItemAction(action: EquippedItemActionSnapshot): Promis
             action.actionId
         );
         if (result.success && (/\(([0-9]+(?:\.[0-9]+)?)s\)/i.test(result.message) ||
-            ["Repair", "Dig", "Flatten", "Raise", "Build", "Mine"].includes(action.kind))) {
+            ["Repair", "Dig", "Flatten", "Raise", "Build", "Mine", "Till", "Harvest", "Butcher"].includes(action.kind))) {
             const fallback =
                 action.kind === "Repair" ? "Repairing…" :
                 action.kind === "Dig" ? "Digging…" :
@@ -926,6 +926,9 @@ async function useEquippedItemAction(action: EquippedItemActionSnapshot): Promis
                 action.kind === "Raise" ? "Raising…" :
                 action.kind === "Build" ? "Building…" :
                 action.kind === "Mine" ? "Mining…" :
+                action.kind === "Till" ? "Tilling…" :
+                action.kind === "Harvest" ? "Harvesting…" :
+                action.kind === "Butcher" ? "Butchering…" :
                 "Working…";
             worldCanvas.beginActionTimerFromMessage(result.message, fallback);
         }

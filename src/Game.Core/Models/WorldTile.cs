@@ -26,6 +26,12 @@ public static class WorldTileTypes
     public const string Vine = "Vine";
     /// <summary>Hostile living flora — pulses thorn damage to nearby Sacred Artists.</summary>
     public const string Thornvine = "Thornvine";
+    /// <summary>Mundane grain stand — reaped with sickle/scythe.</summary>
+    public const string GrainCrop = "GrainCrop";
+    /// <summary>Vital Aura flora — radiates ambient Life Madra (distinct from mundane trees).</summary>
+    public const string AuraTree = "AuraTree";
+    /// <summary>Rare, dense aura flora — stronger Life presence; Sacred Valley lore hooks.</summary>
+    public const string SacredAuraTree = "SacredAuraTree";
 
     public const float WallHeight = 1.0f;
     public const float RailingHeight = 0.65f;
@@ -51,7 +57,10 @@ public static class WorldTileTypes
         Herb,
         Flower,
         Vine,
-        Thornvine
+        Thornvine,
+        GrainCrop,
+        AuraTree,
+        SacredAuraTree
     ];
 
     public static bool IsValid(string? value) =>
@@ -65,7 +74,8 @@ public static class WorldTileTypes
         tileType is StoneWall or WoodWall;
 
     public static bool IsNaturalProp(string tileType) =>
-        tileType is Tree or Rock or Boulder or Bush or Sapling or Herb or Flower or Vine or Thornvine;
+        tileType is Tree or Rock or Boulder or Bush or Sapling or Herb or Flower or Vine or Thornvine or
+            GrainCrop or AuraTree or SacredAuraTree;
 
     /// <summary>
     /// Effective world Z for trees/rocks/plants sitting on open terrain.
@@ -103,14 +113,24 @@ public static class WorldTileTypes
     public static bool IsLivingFlora(string? tileType)
     {
         var type = Normalize(tileType);
-        return type is Tree or Bush or Sapling or Herb or Flower or Vine or Thornvine;
+        return type is Tree or Bush or Sapling or Herb or Flower or Vine or Thornvine or
+            GrainCrop or AuraTree or SacredAuraTree;
+    }
+
+    /// <summary>Flora that radiates Vital Aura into the ambient field (not mundane timber).</summary>
+    public static bool IsAuraFlora(string? tileType)
+    {
+        var type = Normalize(tileType);
+        return type is AuraTree or SacredAuraTree;
     }
 
     public static bool BlocksMovement(string tileType) =>
-        tileType is StoneWall or WoodWall or Railing or Tree or Rock or Boulder or Thornvine;
+        tileType is StoneWall or WoodWall or Railing or Tree or Rock or Boulder or Thornvine or
+            AuraTree or SacredAuraTree;
 
     public static bool BlocksProjectiles(string tileType) =>
-        tileType is StoneWall or WoodWall or Tree or Rock or Boulder or Bush or Sapling or Vine or Thornvine;
+        tileType is StoneWall or WoodWall or Tree or Rock or Boulder or Bush or Sapling or Vine or Thornvine or
+            AuraTree or SacredAuraTree;
 
     public static bool IsFloor(string tileType) =>
         tileType is StoneFloor or WoodFloor;
@@ -141,6 +161,9 @@ public static class WorldTileTypes
         Flower => 28f,
         Vine => 55f,
         Thornvine => 120f,
+        GrainCrop => 45f,
+        AuraTree => 320f,
+        SacredAuraTree => 420f,
         _ => 200f
     };
 

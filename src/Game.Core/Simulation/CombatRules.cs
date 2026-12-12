@@ -50,7 +50,8 @@ public static class CombatRules
         WorldTileTypes.StairsEast or WorldTileTypes.StairsWest or
         WorldTileTypes.Tree or WorldTileTypes.Bush or WorldTileTypes.Sapling or
         WorldTileTypes.Herb or WorldTileTypes.Flower or WorldTileTypes.Vine or
-        WorldTileTypes.Thornvine => DamageTargetMaterial.Wood,
+        WorldTileTypes.Thornvine or WorldTileTypes.GrainCrop or
+        WorldTileTypes.AuraTree or WorldTileTypes.SacredAuraTree => DamageTargetMaterial.Wood,
         _ => DamageTargetMaterial.Terrain
     };
 

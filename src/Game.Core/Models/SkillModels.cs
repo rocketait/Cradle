@@ -36,6 +36,12 @@ public static class SkillActionKinds
     public const string ProcessMetal = "process-metal";
     public const string CraftMetal = "craft-metal";
     public const string PlantSeed = "plant-seed";
+    public const string Till = "till";
+    public const string HarvestCrop = "harvest-crop";
+    public const string ChopTree = "chop-tree";
+    public const string Butcher = "butcher";
+    public const string CraftFood = "craft-food";
+    public const string CraftPotion = "craft-potion";
     public const string CastTechnique = "cast-technique";
     public const string WeaveTechnique = "weave-technique";
 

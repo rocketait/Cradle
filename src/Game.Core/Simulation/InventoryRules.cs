@@ -390,6 +390,162 @@ public static class InventoryRules
         },
         new ItemDefinition
         {
+            Id = FloraCatalog.GrainSeedId,
+            Name = "Grain Seed",
+            Description = "Plant ahead of you to raise a grain stand. Reap with a sickle or scythe when mature.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.02f,
+            MaxStack = 30,
+            IconGlyph = "⁕",
+            ColorHex = "#ca8a04"
+        },
+        new ItemDefinition
+        {
+            Id = FloraCatalog.AuraTreeSeedId,
+            Name = "Aura Tree Seed",
+            Description = "Plant a Vital Aura tree — living flora that radiates Life Madra, unlike mundane timber.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.06f,
+            MaxStack = 8,
+            EmittedAuraAspect = AuraAspects.Life,
+            EmittedAuraStrength = 0.2f,
+            IconGlyph = "❂",
+            ColorHex = "#22c55e"
+        },
+        new ItemDefinition
+        {
+            Id = FloraCatalog.SacredAuraTreeSeedId,
+            Name = "Sacred Aura Tree Seed",
+            Description = "Rare seed of a sacred aura tree. Dense Life presence once grown — discovery and patience matter.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.08f,
+            MaxStack = 4,
+            EmittedAuraAspect = AuraAspects.Life,
+            EmittedAuraStrength = 0.35f,
+            IconGlyph = "۞",
+            ColorHex = "#a3e635"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.CompostId,
+            Name = "Compost",
+            Description = "Rotted plant matter for cooking and simple alchemy. Feeds stews and herb tonics.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.8f,
+            MaxStack = 20,
+            EmittedAuraAspect = AuraAspects.Earth,
+            EmittedAuraStrength = 0.08f,
+            IconGlyph = "▤",
+            ColorHex = "#78716c"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.RichCompostId,
+            Name = "Rich Compost",
+            Description = "Well-aged compost with a Life tinge. Preferred for better kitchen and tonic work.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.9f,
+            MaxStack = 15,
+            EmittedAuraAspect = AuraAspects.Life,
+            EmittedAuraStrength = 0.15f,
+            IconGlyph = "▦",
+            ColorHex = "#57534e"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.GrainSheafId,
+            Name = "Grain Sheaf",
+            Description = "Bundled valley grain. Cook into stews or keep for seed.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.35f,
+            MaxStack = 25,
+            IconGlyph = "🌾",
+            ColorHex = "#eab308"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.RawMeatId,
+            Name = "Raw Meat",
+            Description = "Butchering yield. Animals are coming — cook soon or compost later.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.55f,
+            MaxStack = 15,
+            IconGlyph = "◇",
+            ColorHex = "#f87171"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.AnimalHideId,
+            Name = "Animal Hide",
+            Description = "Skinned hide from field dressing. Future leatherwork / packs.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.7f,
+            MaxStack = 10,
+            IconGlyph = "▭",
+            ColorHex = "#a16207"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.AnimalCarcassId,
+            Name = "Animal Carcass",
+            Description = "Whole carcass ready for a butchering knife. Stub for wildlife loot — dress it for meat and hide.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 8,
+            Weight = 12f,
+            MaxStack = 3,
+            IconGlyph = "▣",
+            ColorHex = "#9a3412"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.SimpleStewId,
+            Name = "Simple Stew",
+            Description = "Hearty grain-and-meat stew thickened with compost. Restores Health (+35) and a little Madra.",
+            Category = "Consumable",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.6f,
+            MaxStack = 8,
+            HealHealth = 35f,
+            RestoreMadra = 8f,
+            IconGlyph = "♨",
+            ColorHex = "#ea580c"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.HerbTonicId,
+            Name = "Herb Tonic",
+            Description = "Compost-steeped herb tonic. Restores Madra (+40) with a light Life tinge.",
+            Category = "Consumable",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.25f,
+            MaxStack = 10,
+            RestoreMadra = 40f,
+            EmittedAuraAspect = AuraAspects.Life,
+            EmittedAuraStrength = 0.1f,
+            IconGlyph = "✧",
+            ColorHex = "#86efac"
+        },
+        new ItemDefinition
+        {
             Id = CraftStationKitCatalog.WorkbenchKitId,
             Name = "Workbench Kit",
             Description = "Collapsed carpenter's bench. Place it in the world to deploy a Workbench craft station.",
@@ -667,6 +823,138 @@ public static class InventoryRules
         },
         new ItemDefinition
         {
+            Id = ResourceDropRules.IronAxeId,
+            Name = "Iron Axe",
+            Description = "Proper felling axe — best for chopping trees and aura trees. Prefer over a hatchet when timber is the goal.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 7,
+            Weight = 3.6f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Sword,
+            EmittedAuraStrength = 0.3f,
+            IconGlyph = "🪓",
+            ColorHex = "#9a3412",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec("chop", "Chop", ItemActionKinds.Chop, Power: 48f, Range: 1.65f, Aspect: AuraAspects.Sword, CooldownSeconds: 0.7f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.ButcheringKnifeId,
+            Name = "Butchering Knife",
+            Description = "Field dressing knife. Dress an Animal Carcass in reach for meat and hide (wildlife coming soon).",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 4,
+            Weight = 1.1f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Sword,
+            EmittedAuraStrength = 0.12f,
+            IconGlyph = "🗡",
+            ColorHex = "#b91c1c",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "butcher",
+                    "Butcher",
+                    ItemActionKinds.Butcher,
+                    Power: 1f,
+                    Range: 1.8f,
+                    Aspect: AuraAspects.Sword,
+                    CooldownSeconds: 0.5f,
+                    CastSeconds: 2.2f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.IronSickleId,
+            Name = "Iron Sickle",
+            Description = "Curved reaping blade for grain stands and soft brush. Prefer when harvesting crops.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 4,
+            Weight = 1.4f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Life,
+            EmittedAuraStrength = 0.1f,
+            IconGlyph = "☽",
+            ColorHex = "#65a30d",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "harvest",
+                    "Harvest",
+                    ItemActionKinds.Harvest,
+                    Power: 1f,
+                    Range: 1.7f,
+                    Aspect: AuraAspects.Life,
+                    CooldownSeconds: 0.55f,
+                    CastSeconds: 1.8f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.IronScytheId,
+            Name = "Iron Scythe",
+            Description = "Long-handled reaper — better grain yield than a sickle. Soft Farming gate at the forge.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 7,
+            Weight = 3.2f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Life,
+            EmittedAuraStrength = 0.18f,
+            IconGlyph = "☾",
+            ColorHex = "#4d7c0f",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "harvest",
+                    "Harvest",
+                    ItemActionKinds.Harvest,
+                    Power: 1f,
+                    Range: 2.1f,
+                    Aspect: AuraAspects.Life,
+                    CooldownSeconds: 0.65f,
+                    CastSeconds: 1.6f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.IronHoeId,
+            Name = "Iron Hoe",
+            Description = "Till and trim soft ground. Farming labor — scoops a little Dirt while preparing soil.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 6,
+            Weight = 2.6f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Earth,
+            EmittedAuraStrength = 0.18f,
+            IconGlyph = "⊥",
+            ColorHex = "#a8a29e",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "till",
+                    "Till",
+                    ItemActionKinds.Till,
+                    Power: 1f,
+                    Range: 1.5f,
+                    Aspect: AuraAspects.Earth,
+                    CooldownSeconds: 0.7f,
+                    CastSeconds: 1.5f)
+            ])
+        },
+        new ItemDefinition
+        {
             Id = "sacred-artist-robes",
             Name = "Sacred Artist Robes",
             Description = "Woven sect robes reinforced to endure stray Madra sparks.",
@@ -915,7 +1203,14 @@ public static class InventoryRules
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = CraftRecipeCatalog.ScrapMetalId, Quantity = 6, SlotIndex = 12, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = CraftRecipeCatalog.WoodPlankId, Quantity = 4, SlotIndex = 13, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "iron-hatchet", Quantity = 1, SlotIndex = 14, UpdatedAt = now },
-            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "twin-iron-daggers", Quantity = 1, SlotIndex = 15, UpdatedAt = now }
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "twin-iron-daggers", Quantity = 1, SlotIndex = 15, UpdatedAt = now },
+            // Farm / hunt playtest: tools + one carcass stub + compost feedstock.
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.IronAxeId, Quantity = 1, SlotIndex = 16, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.IronHoeId, Quantity = 1, SlotIndex = 17, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.IronSickleId, Quantity = 1, SlotIndex = 18, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.ButcheringKnifeId, Quantity = 1, SlotIndex = 19, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.AnimalCarcassId, Quantity = 1, SlotIndex = 20, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = FloraCatalog.GrainSeedId, Quantity = 4, SlotIndex = 21, UpdatedAt = now }
         ]);
 
         var cartDef = ContainerTypes.GetDefaults(ContainerTypes.Cart);

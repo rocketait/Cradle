@@ -45,6 +45,10 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
    - `CraftRecipeCatalog` combine/process recipes with soft skill gates, item-aware visibility, and `RequiresDiscovery` hiding.
    - World `Workbench` / `Sawmill` / `Forge` stations (seeded once); most recipes hard-require a station; cordage is the hand-craft exception with station bonuses.
    - Hub `CraftRecipe` → pending Craft cast → `IInventoryAccess` spend/deposit + Carpentry/Blacksmithing XP. UI: Craft (R). Condensed Stone never a mundane input. Playtest feedstock (Cut Wood / Fiber / Scrap / Planks) in the Valley Supply Chest.
+16. **Farm tools, compost kitchen, aura flora & sacred-beast foundation:**
+   - Axe / hoe / sickle / scythe / butchering knife with Chop/Till/Harvest/Butcher actions; preferred-tool yield bonuses.
+   - Compost → stew / herb tonic (Cooking + Alchemy skill stubs); Hunting for butcher.
+   - `AuraTree` / `SacredAuraTree` + `SacredBeastRules` Madra-exposure ascent path for future wildlife.
 
 ---
 

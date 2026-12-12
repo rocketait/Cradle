@@ -407,7 +407,228 @@ public static class CraftRecipeCatalog
             SoftGateSkillLevel: 5f,
             RequiresDiscovery: true,
             DefaultCastSeconds: 4.6f,
-            SortOrder: 220)
+            SortOrder: 220),
+
+        // --- Farm tools ---
+        new(
+            Id: "combine-scrap-axe",
+            Name: "Forge Iron Axe",
+            Description: "Shape a proper felling axe at the forge — better timber yield than a hatchet.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1),
+                new CraftIngredient(ScrapMetalId, 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.IronAxeId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 3f,
+            DefaultCastSeconds: 4f,
+            SortOrder: 42),
+
+        new(
+            Id: "combine-scrap-hoe",
+            Name: "Forge Iron Hoe",
+            Description: "Forge a tilling blade and seat it on timber for Farming labor.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1),
+                new CraftIngredient(ScrapMetalId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.IronHoeId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.4f,
+            SortOrder: 43),
+
+        new(
+            Id: "combine-scrap-sickle",
+            Name: "Forge Iron Sickle",
+            Description: "Curve scrap into a reaping sickle for grain and soft brush.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1),
+                new CraftIngredient(ScrapMetalId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.IronSickleId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.5f,
+            SortOrder: 44),
+
+        new(
+            Id: "combine-scrap-scythe",
+            Name: "Forge Iron Scythe",
+            Description: "Long reaping blade for better grain yields. Soft Farming familiarity helps at the forge.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 2),
+                new CraftIngredient(ScrapMetalId, 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.IronScytheId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 4f,
+            DefaultCastSeconds: 4.4f,
+            SortOrder: 45),
+
+        new(
+            Id: "combine-scrap-butcher-knife",
+            Name: "Forge Butchering Knife",
+            Description: "A short dressing blade for carcasses. Hunting line — wildlife comes later.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ScrapMetalId, 1),
+                new CraftIngredient("cordage", 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.ButcheringKnifeId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.2f,
+            SortOrder: 46),
+
+        // --- Compost + kitchen / tonic stubs ---
+        new(
+            Id: "combine-basic-compost",
+            Name: "Heap Compost",
+            Description: "Mix dirt, fiber, and herb leaves into compost for cooking and alchemy.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftFood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.DirtId, 2),
+                new CraftIngredient(ResourceDropRules.PlantFiberId, 2),
+                new CraftIngredient(FloraCatalog.HerbLeafId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.CompostId, 2)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            StationSpeedBonus: 0.25f,
+            StationQualityBonus: 0.1f,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.8f,
+            SortOrder: 50),
+
+        new(
+            Id: "combine-rich-compost",
+            Name: "Age Rich Compost",
+            Description: "Fold more herbs into compost and let the pile settle. Discover by staging mats at a workbench.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftFood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CompostId, 2),
+                new CraftIngredient(FloraCatalog.HerbLeafId, 2),
+                new CraftIngredient(ResourceDropRules.DirtId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.RichCompostId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 4f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 4f,
+            SortOrder: 230),
+
+        new(
+            Id: "combine-simple-stew",
+            Name: "Simmer Simple Stew",
+            Description: "Grain, meat, and compost into a filling stew. Workbench kitchen work.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftFood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.GrainSheafId, 1),
+                new CraftIngredient(ResourceDropRules.RawMeatId, 1),
+                new CraftIngredient(ResourceDropRules.CompostId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.SimpleStewId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.5f,
+            SortOrder: 52),
+
+        new(
+            Id: "combine-herb-tonic",
+            Name: "Steep Herb Tonic",
+            Description: "Steep herbs in compost liquor with spirit water. Soft alchemy — not a true elixir.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftPotion,
+            Inputs:
+            [
+                new CraftIngredient(FloraCatalog.HerbLeafId, 2),
+                new CraftIngredient(ResourceDropRules.CompostId, 1),
+                new CraftIngredient("spirit-water-flask", 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.HerbTonicId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 3.8f,
+            SortOrder: 54),
+
+        new(
+            Id: "combine-rich-herb-tonic",
+            Name: "Steep Verdant Tonic",
+            Description: "Rich compost deepens the Life tinge. Discover by staging mats at a workbench.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftPotion,
+            Inputs:
+            [
+                new CraftIngredient(FloraCatalog.HerbLeafId, 3),
+                new CraftIngredient(ResourceDropRules.RichCompostId, 1),
+                new CraftIngredient("spirit-water-flask", 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.HerbTonicId, 2)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 5f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 4.5f,
+            SortOrder: 240)
     ];
 
     private static readonly System.Text.Json.JsonSerializerOptions DiscoveryJsonOptions = new()

@@ -18,11 +18,29 @@ public static class ResourceDropRules
     public const string WoodenBucketId = "wooden-bucket";
     public const string WoodenBucketWaterId = "wooden-bucket-water";
 
+    // --- Farm / hunt tools & materials ---
+    public const string IronAxeId = "iron-axe";
+    public const string ButcheringKnifeId = "butchering-knife";
+    public const string IronSickleId = "iron-sickle";
+    public const string IronScytheId = "iron-scythe";
+    public const string IronHoeId = "iron-hoe";
+    public const string CompostId = "compost";
+    public const string RichCompostId = "rich-compost";
+    public const string GrainSheafId = "grain-sheaf";
+    public const string RawMeatId = "raw-meat";
+    public const string AnimalHideId = "animal-hide";
+    public const string AnimalCarcassId = "animal-carcass";
+    public const string SimpleStewId = "simple-stew";
+    public const string HerbTonicId = "herb-tonic";
+
     /// <summary>Reach when scooping from puddles or Water landmark aura sources.</summary>
     public const float BucketWaterReach = 2.2f;
 
     /// <summary>Extra units when destroying a node with a preferred harvest aspect (Sword/Force vs trees, Earth/Force vs stone).</summary>
     public const int PreferredHarvestBonus = 2;
+
+    /// <summary>Extra units when the equipped tool matches the gather job (axe→trees, sickle→grain, etc.).</summary>
+    public const int PreferredToolBonus = 2;
 
     /// <summary>Health restored to a damaged structure by one matching material.</summary>
     public const float RepairHealthPerItem = 90f;
@@ -107,7 +125,9 @@ public static class ResourceDropRules
         var type = WorldTileTypes.Normalize(tileType);
         return type switch
         {
-            WorldTileTypes.Tree or WorldTileTypes.Sapling => SkillActionKinds.FellTree,
+            WorldTileTypes.Tree or WorldTileTypes.Sapling or
+            WorldTileTypes.AuraTree or WorldTileTypes.SacredAuraTree => SkillActionKinds.FellTree,
+            WorldTileTypes.GrainCrop => SkillActionKinds.HarvestCrop,
             WorldTileTypes.Bush or WorldTileTypes.Herb or WorldTileTypes.Flower or
             WorldTileTypes.Vine or WorldTileTypes.Thornvine => SkillActionKinds.BreakBush,
             WorldTileTypes.Rock or WorldTileTypes.Boulder => SkillActionKinds.BreakRock,
@@ -152,7 +172,8 @@ public static class ResourceDropRules
         string? tileType,
         int tileX,
         int tileY,
-        string? attackAspect = null)
+        string? attackAspect = null,
+        string? toolItemId = null)
     {
         var type = WorldTileTypes.Normalize(tileType);
         var aspect = string.IsNullOrWhiteSpace(attackAspect)
@@ -164,7 +185,10 @@ public static class ResourceDropRules
         {
             return type switch
             {
-                WorldTileTypes.Tree or WorldTileTypes.Sapling => [new ResourceDrop(CharcoalId, 2 + roll)],
+                WorldTileTypes.Tree or WorldTileTypes.Sapling or
+                WorldTileTypes.AuraTree or WorldTileTypes.SacredAuraTree =>
+                    [new ResourceDrop(CharcoalId, 2 + roll)],
+                WorldTileTypes.GrainCrop => [new ResourceDrop(CharcoalId, 1)],
                 WorldTileTypes.Bush or WorldTileTypes.Vine or WorldTileTypes.Thornvine =>
                     [new ResourceDrop(CharcoalId, 1 + (roll % 2))],
                 WorldTileTypes.Herb or WorldTileTypes.Flower => [new ResourceDrop(CharcoalId, 1)],
@@ -176,7 +200,8 @@ public static class ResourceDropRules
             };
         }
 
-        var bonus = IsPreferredHarvestAspect(type, aspect) ? PreferredHarvestBonus : 0;
+        var bonus = (IsPreferredHarvestAspect(type, aspect) ? PreferredHarvestBonus : 0) +
+                    PreferredToolBonusAmount(type, toolItemId);
         var drops = type switch
         {
             WorldTileTypes.Tree => WithOptionalSeed(
@@ -186,8 +211,29 @@ public static class ResourceDropRules
                 tileY,
                 chanceMod: 3),
             WorldTileTypes.Sapling => WithOptionalSeed(
-                [new ResourceDrop(CutWoodId, 1 + (roll % 2))],
+                [new ResourceDrop(CutWoodId, 1 + (roll % 2) + Math.Min(1, bonus))],
                 FloraCatalog.TreeSeedId,
+                tileX,
+                tileY,
+                chanceMod: 2),
+            WorldTileTypes.AuraTree => WithOptionalSeed(
+                [new ResourceDrop(CutWoodId, 2 + roll + bonus)],
+                FloraCatalog.AuraTreeSeedId,
+                tileX,
+                tileY,
+                chanceMod: 4),
+            WorldTileTypes.SacredAuraTree => WithOptionalSeed(
+                [
+                    new ResourceDrop(CutWoodId, 3 + roll + bonus),
+                    new ResourceDrop(FloraCatalog.HerbLeafId, 1)
+                ],
+                FloraCatalog.SacredAuraTreeSeedId,
+                tileX,
+                tileY,
+                chanceMod: 5),
+            WorldTileTypes.GrainCrop => WithOptionalSeed(
+                [new ResourceDrop(GrainSheafId, 1 + (roll % 2) + bonus)],
+                FloraCatalog.GrainSeedId,
                 tileX,
                 tileY,
                 chanceMod: 2),
@@ -209,7 +255,7 @@ public static class ResourceDropRules
                 tileY,
                 chanceMod: 2),
             WorldTileTypes.Flower => WithOptionalSeed(
-                [new ResourceDrop(PlantFiberId, 1 + (roll % 2))],
+                [new ResourceDrop(PlantFiberId, 1 + (roll % 2) + Math.Min(1, bonus))],
                 FloraCatalog.FlowerSeedId,
                 tileX,
                 tileY,
@@ -239,6 +285,64 @@ public static class ResourceDropRules
         };
         return drops;
     }
+
+    /// <summary>
+    /// Axe for timber / aura trees; sickle or scythe for grain and soft brush; hoe is till-only (no destroy bonus).
+    /// </summary>
+    public static bool IsPreferredHarvestTool(string? tileType, string? toolItemId)
+    {
+        if (string.IsNullOrWhiteSpace(toolItemId))
+        {
+            return false;
+        }
+
+        var type = WorldTileTypes.Normalize(tileType);
+        var tool = toolItemId.Trim();
+        return type switch
+        {
+            WorldTileTypes.Tree or WorldTileTypes.Sapling or WorldTileTypes.AuraTree or
+            WorldTileTypes.SacredAuraTree or WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or
+            WorldTileTypes.Railing or WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
+            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest =>
+                IsTool(tool, IronAxeId) || IsTool(tool, "iron-hatchet"),
+            WorldTileTypes.GrainCrop =>
+                IsTool(tool, IronSickleId) || IsTool(tool, IronScytheId),
+            WorldTileTypes.Bush or WorldTileTypes.Herb or WorldTileTypes.Flower or
+            WorldTileTypes.Vine or WorldTileTypes.Thornvine =>
+                IsTool(tool, IronSickleId) || IsTool(tool, IronScytheId),
+            _ => false
+        };
+    }
+
+    public static int PreferredToolBonusAmount(string? tileType, string? toolItemId)
+    {
+        if (!IsPreferredHarvestTool(tileType, toolItemId))
+        {
+            return 0;
+        }
+
+        var type = WorldTileTypes.Normalize(tileType);
+        var tool = toolItemId!.Trim();
+
+        // Full axe / scythe bonus; hatchet and sickle are a step down on their jobs.
+        if (type is WorldTileTypes.Tree or WorldTileTypes.Sapling or WorldTileTypes.AuraTree or
+            WorldTileTypes.SacredAuraTree or WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or
+            WorldTileTypes.Railing or WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
+            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest)
+        {
+            return IsTool(tool, IronAxeId) ? PreferredToolBonus : 1;
+        }
+
+        if (type is WorldTileTypes.GrainCrop)
+        {
+            return IsTool(tool, IronScytheId) ? PreferredToolBonus : 1;
+        }
+
+        return IsTool(tool, IronScytheId) ? PreferredToolBonus : 1;
+    }
+
+    private static bool IsTool(string tool, string expected) =>
+        string.Equals(tool, expected, StringComparison.OrdinalIgnoreCase);
 
     private static IReadOnlyList<ResourceDrop> WithOptionalSeed(
         IReadOnlyList<ResourceDrop> baseDrops,
@@ -279,7 +383,8 @@ public static class ResourceDropRules
         var aspect = AuraAspects.Normalize(attackAspect);
         return type switch
         {
-            WorldTileTypes.Tree or WorldTileTypes.Sapling or WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or
+            WorldTileTypes.Tree or WorldTileTypes.Sapling or WorldTileTypes.AuraTree or
+            WorldTileTypes.SacredAuraTree or WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or
             WorldTileTypes.Railing or WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
             WorldTileTypes.StairsEast or WorldTileTypes.StairsWest =>
                 IsAspect(aspect, AuraAspects.Sword) || IsAspect(aspect, AuraAspects.Force),
@@ -287,14 +392,15 @@ public static class ResourceDropRules
             WorldTileTypes.StoneWall or WorldTileTypes.StoneFloor =>
                 IsAspect(aspect, AuraAspects.Earth) || IsAspect(aspect, AuraAspects.Force),
             WorldTileTypes.Bush or WorldTileTypes.Herb or WorldTileTypes.Flower or
-            WorldTileTypes.Vine or WorldTileTypes.Thornvine =>
+            WorldTileTypes.Vine or WorldTileTypes.Thornvine or WorldTileTypes.GrainCrop =>
                 IsAspect(aspect, AuraAspects.Life) || IsAspect(aspect, AuraAspects.Sword),
             _ => false
         };
     }
 
     private static bool YieldsCharcoalWhenBurned(string type) =>
-        type is WorldTileTypes.Tree or WorldTileTypes.Sapling or WorldTileTypes.Bush or
+        type is WorldTileTypes.Tree or WorldTileTypes.Sapling or WorldTileTypes.AuraTree or
+            WorldTileTypes.SacredAuraTree or WorldTileTypes.GrainCrop or WorldTileTypes.Bush or
             WorldTileTypes.Herb or WorldTileTypes.Flower or WorldTileTypes.Vine or WorldTileTypes.Thornvine or
             WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
             WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or

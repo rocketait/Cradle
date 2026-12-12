@@ -20,6 +20,10 @@ public static class ItemActionKinds
     public const string Build = "Build";
     public const string GatherWater = "GatherWater";
     public const string Douse = "Douse";
+    public const string Chop = "Chop";
+    public const string Till = "Till";
+    public const string Harvest = "Harvest";
+    public const string Butcher = "Butcher";
 
     /// <summary>Canonical kind strings — add a new tool verb here (and a TickEngine case) to extend.</summary>
     private static readonly Dictionary<string, string> CanonicalByKey =
@@ -35,7 +39,11 @@ public static class ItemActionKinds
             [Repair] = Repair,
             [Build] = Build,
             [GatherWater] = GatherWater,
-            [Douse] = Douse
+            [Douse] = Douse,
+            [Chop] = Chop,
+            [Till] = Till,
+            [Harvest] = Harvest,
+            [Butcher] = Butcher
         };
 
     public static IReadOnlyCollection<string> All => CanonicalByKey.Values;
@@ -58,7 +66,7 @@ public static class ItemActionKinds
     public static bool IsTimedLabor(string? kind)
     {
         var k = Normalize(kind);
-        return k is Dig or Flatten or Raise or Repair or Build;
+        return k is Dig or Flatten or Raise or Repair or Build or Till or Harvest;
     }
 }
 

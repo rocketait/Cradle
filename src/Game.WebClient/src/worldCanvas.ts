@@ -2667,7 +2667,10 @@ export class WorldCanvasRenderer {
             tileType === "Herb" ||
             tileType === "Flower" ||
             tileType === "Vine" ||
-            tileType === "Thornvine"
+            tileType === "Thornvine" ||
+            tileType === "GrainCrop" ||
+            tileType === "AuraTree" ||
+            tileType === "SacredAuraTree"
         );
     }
 
@@ -2675,7 +2678,8 @@ export class WorldCanvasRenderer {
         if (tileType === "StoneWall" || tileType === "WoodWall") {
             return WALL_HEIGHT_PX;
         }
-        if (tileType === "Tree" || tileType === "Thornvine") {
+        if (tileType === "Tree" || tileType === "Thornvine" ||
+            tileType === "AuraTree" || tileType === "SacredAuraTree") {
             return 22;
         }
         if (tileType === "Boulder") {
@@ -2695,7 +2699,10 @@ export class WorldCanvasRenderer {
             tileType === "Herb" ||
             tileType === "Flower" ||
             tileType === "Vine" ||
-            tileType === "Thornvine"
+            tileType === "Thornvine" ||
+            tileType === "GrainCrop" ||
+            tileType === "AuraTree" ||
+            tileType === "SacredAuraTree"
         ) {
             return "Flora";
         }
@@ -2708,13 +2715,19 @@ export class WorldCanvasRenderer {
     private describeHarvest(tileType: string): string | null {
         switch (tileType) {
             case "Tree":
-                return "Cut Wood when broken";
+                return "Cut Wood when broken (axe preferred)";
             case "Sapling":
                 return "Young timber + chance of Tree Seed";
+            case "AuraTree":
+                return "Vital Aura tree — Cut Wood + Life presence; axe preferred";
+            case "SacredAuraTree":
+                return "Sacred aura flora — denser Life Madra; axe preferred";
+            case "GrainCrop":
+                return "Reap Grain Sheaf with sickle/scythe";
             case "Bush":
                 return "Plant Fiber when broken";
             case "Herb":
-                return "Herb Leaf + Plant Fiber when broken";
+                return "Herb Leaf + Plant Fiber (sickle harvest)";
             case "Flower":
                 return "Plant Fiber + Flower Seed when broken";
             case "Vine":
@@ -3127,6 +3140,35 @@ export class WorldCanvasRenderer {
                 ctx.closePath();
                 ctx.fill();
             }
+        } else if (tile.tileType === "GrainCrop") {
+            ctx.fillStyle = "#a16207";
+            for (const ox of [-10, -3, 4, 11] as const) {
+                ctx.fillRect(cx + ox, sy + s * 0.42, 2, s * 0.34);
+            }
+            ctx.fillStyle = "#eab308";
+            for (const ox of [-10, -3, 4, 11] as const) {
+                ctx.beginPath();
+                ctx.ellipse(cx + ox + 1, sy + s * 0.4, 4, 6, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        } else if (tile.tileType === "AuraTree" || tile.tileType === "SacredAuraTree") {
+            const sacred = tile.tileType === "SacredAuraTree";
+            ctx.fillStyle = sacred ? "#365314" : "#3f6212";
+            ctx.fillRect(cx - 5 + wobble * 0.3, sy + s * 0.4, 10, s * 0.36);
+            ctx.fillStyle = sacred ? "#a3e635" : "#4ade80";
+            ctx.beginPath();
+            ctx.arc(cx + wobble, sy + s * 0.26, s * (sacred ? 0.38 : 0.34), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = sacred ? "rgba(190, 242, 100, 0.55)" : "rgba(74, 222, 128, 0.4)";
+            ctx.beginPath();
+            ctx.arc(cx + wobble, sy + s * 0.22, s * (sacred ? 0.46 : 0.4), 0, Math.PI * 2);
+            ctx.fill();
+            if (sacred) {
+                ctx.fillStyle = "#fef08a";
+                ctx.beginPath();
+                ctx.arc(cx + 2, sy + s * 0.16, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
         } else if (tile.tileType === "Boulder") {
             ctx.fillStyle = "#44403c";
             ctx.beginPath();
@@ -3162,7 +3204,14 @@ export class WorldCanvasRenderer {
             ctx.fillRect(sx, sy - 8, s, s + 8);
         }
 
-        this.drawTileDamageOverlay(ctx, sx, tile.tileType === "Tree" ? sy + 4 : sy + s * 0.35, s, tile);
+        this.drawTileDamageOverlay(
+            ctx,
+            sx,
+            tile.tileType === "Tree" || tile.tileType === "AuraTree" || tile.tileType === "SacredAuraTree"
+                ? sy + 4
+                : sy + s * 0.35,
+            s,
+            tile);
         ctx.restore();
     }
 
@@ -4512,7 +4561,8 @@ export class WorldCanvasRenderer {
             return true;
         }
         const k = (kind ?? "").toLowerCase();
-        return k === "repair" || k === "dig" || k === "flatten" || k === "raise" || k === "build" || k === "mine";
+        return k === "repair" || k === "dig" || k === "flatten" || k === "raise" || k === "build" ||
+            k === "mine" || k === "till" || k === "harvest" || k === "butcher";
     }
 
     private laborFallbackLabel(kind?: string): string {
@@ -4529,6 +4579,12 @@ export class WorldCanvasRenderer {
                 return "Building…";
             case "mine":
                 return "Mining…";
+            case "till":
+                return "Tilling…";
+            case "harvest":
+                return "Harvesting…";
+            case "butcher":
+                return "Butchering…";
             default:
                 return "Working…";
         }

@@ -80,7 +80,7 @@ new(SkillActionKinds.Dig, Ids.Digging, Difficulty: 1f, DefaultCastSeconds: 1.4f)
 Rules:
 
 - Item needs an `EquipSlot` (usually `Weapon`). Actions only run from the private `Equipment` container.
-- `kind` must be in `ItemActionKinds` (`Attack`, `Cleave`, `Backstab`, `Dig`, `Flatten`, `Raise`, `Mine`, `Repair`, `Build`, `GatherWater`, `Douse`). Add a new verb to that dictionary **and** a `case` in `TickEngine.TryUseItemAction`. Optional `areaRadius` / `backstabMultiplier` tune Cleave and Backstab.
+- `kind` must be in `ItemActionKinds` (`Attack`, `Cleave`, `Backstab`, `Dig`, `Flatten`, `Raise`, `Mine`, `Repair`, `Build`, `GatherWater`, `Douse`, `Chop`, `Till`, `Harvest`, `Butcher`). Add a new verb to that dictionary **and** a `case` in `TickEngine.TryUseItemAction`. Optional `areaRadius` / `backstabMultiplier` tune Cleave and Backstab.
 - `castSeconds > 0` on the item overrides catalog defaults for that tool (Repair hammer uses this).
 - Timed labor kinds (`ItemActionKinds.IsTimedLabor`) share one pending cast; walking out of reach (XY + Z) or unequipping cancels without spending materials.
 
@@ -123,8 +123,12 @@ Stable strings used by simulation. Prefer new tags + catalog bindings over hard-
 | --- | --- | --- |
 | `dig` / `raise` / `flatten` | Digging | Shovel labor cast |
 | `mine` | Mining | Pickaxe Mine |
+| `chop-tree` | Woodcutting | Axe Chop swings |
+| `till` / `harvest-crop` / `plant-seed` | Farming | Hoe Till, sickle/scythe Harvest, seed Plant |
+| `butcher` | Hunting | Butchering knife on Animal Carcass (wildlife later) |
+| `craft-food` / `craft-potion` | Cooking / Alchemy | Compost kitchen + herb tonics |
 | `break-rock` | Mining | Destroy rock/stone structure |
-| `fell-tree` | Woodcutting | Destroy tree / wood structure |
+| `fell-tree` | Woodcutting | Destroy tree / wood structure / aura trees |
 | `break-bush` | Woodcutting | Destroy bush |
 | `build-wood` / `build-stone` | Carpentry / Masonry | Hammer build cast |
 | `repair-wood` / `repair-stone` | Repairing | Hammer repair cast |
@@ -132,6 +136,10 @@ Stable strings used by simulation. Prefer new tags + catalog bindings over hard-
 | `process-stone` / `craft-stone` | Stone Cutting / Masonry | Reserved for stone craft recipes |
 | `process-metal` / `craft-metal` | Blacksmithing | Mundane metal combines (not Soulsmithing) |
 | `cast-technique` / `weave-technique` | Mana Manipulation (mirror) | Sacred Arts (display XP only) |
+
+**Farm tools & compost:** forge `iron-axe` / `iron-hoe` / `iron-sickle` / `iron-scythe` / `butchering-knife`. Matching tools grant yield bonuses on tree/grain/brush destroy (`ResourceDropRules.PreferredToolBonus`). Workbench compost feeds `simple-stew` (Cooking) and `herb-tonic` (Alchemy); rich compost / verdant tonic stay discovery-gated.
+
+**Aura flora & sacred beasts:** `AuraTree` / `SacredAuraTree` tiles radiate Life Madra (`SacredFloraCatalog`); plant via aura-tree seeds. `SacredBeastRules` tracks Madra exposure → `IsSacredBeast` for future wildlife (butcher loot stubs ready).
 
 Mundane crafting recipes live in `CraftRecipeCatalog` (`combine` / `process`). Soft skill gates + item-aware Craft book listing; `RequiresDiscovery` stays hidden. Most recipes hard-require a world station (`Workbench` / `Sawmill` / `Forge` container types); `AllowsHandCraft` opts into walking crafts with optional station speed/quality bonus. Execution: `TryCraftRecipe` / hub `CraftRecipe` → pending Craft cast → `IInventoryAccess` spend/deposit. UI: Craft (R). Condensed Stone is never a mundane input.
 
