@@ -269,21 +269,9 @@ public static class SkillRules
         return ScaleDuration(character, actionKind, baseSeconds, tuning, skillTuning);
     }
 
-    public static string? DestructionActionKindForTile(string? tileType)
-    {
-        var type = WorldTileTypes.Normalize(tileType);
-        return type switch
-        {
-            WorldTileTypes.Tree => SkillActionKinds.FellTree,
-            WorldTileTypes.Bush => SkillActionKinds.BreakBush,
-            WorldTileTypes.Rock or WorldTileTypes.Boulder => SkillActionKinds.BreakRock,
-            WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
-            WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
-            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => SkillActionKinds.FellTree,
-            WorldTileTypes.StoneWall or WorldTileTypes.StoneFloor => SkillActionKinds.BreakRock,
-            _ => null
-        };
-    }
+    /// <summary>Delegates to <see cref="ResourceDropRules.DestructionSkillActionForTile"/> (single table with loot).</summary>
+    public static string? DestructionActionKindForTile(string? tileType) =>
+        ResourceDropRules.DestructionSkillActionForTile(tileType);
 
     private static IReadOnlyList<SkillLevelUpEvent> GrantXpToSkill(
         PlayerCharacter character,

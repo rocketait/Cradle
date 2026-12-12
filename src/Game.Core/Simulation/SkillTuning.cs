@@ -52,16 +52,12 @@ public static class SkillTuningStore
 {
     public const string KeyPrefix = "SkillTune:";
 
-    public static float DefaultCastSecondsForAction(string actionKind) => actionKind switch
-    {
-        SkillActionKinds.Dig => 1.4f,
-        SkillActionKinds.Raise => 1.4f,
-        SkillActionKinds.Flatten => 1.8f,
-        SkillActionKinds.BuildWood or SkillActionKinds.BuildStone => 2.5f,
-        SkillActionKinds.RepairWood or SkillActionKinds.RepairStone => ResourceDropRules.DefaultRepairCastSeconds,
-        SkillActionKinds.Mine => 0.8f,
-        _ => 1.5f
-    };
+    /// <summary>
+    /// Fallback cast length when a binding omits <see cref="SkillActionBinding.DefaultCastSeconds"/>.
+    /// Prefer setting cast seconds on the binding in <see cref="SkillCatalog"/> when adding labor actions.
+    /// </summary>
+    public static float DefaultCastSecondsForAction(string actionKind) =>
+        SkillCatalog.GetDefaultCastSeconds(actionKind) ?? 1.5f;
 
     public static IReadOnlyList<SkillTuningEntry> BuildDefaults() =>
         SkillCatalog.AllDefinitions

@@ -804,21 +804,14 @@ public sealed partial class TickEngine
                     return false;
             }
 
-            var cooldownKind = action.Kind switch
-            {
-                ItemActionKinds.Mine => SkillActionKinds.Mine,
-                ItemActionKinds.Dig => SkillActionKinds.Dig,
-                ItemActionKinds.Raise => SkillActionKinds.Raise,
-                ItemActionKinds.Flatten => SkillActionKinds.Flatten,
-                _ => null
-            };
+            var cooldownKind = SkillCatalog.SkillActionForItemAction(action.Kind);
             var cooldown = action.CooldownSeconds;
             if (cooldownKind is not null)
             {
                 cooldown = SkillRules.ScaleDuration(ch, cooldownKind, cooldown, _tuning, _skillTuning);
             }
 
-            if (string.Equals(action.Kind, ItemActionKinds.Mine, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(cooldownKind, SkillActionKinds.Mine, StringComparison.OrdinalIgnoreCase))
             {
                 GrantSkillXpLocked(player, SkillActionKinds.Mine);
             }
@@ -2225,9 +2218,7 @@ public sealed partial class TickEngine
         }
 
         var hammer = FindEquippedRepairToolLocked(ch.Id);
-        var repairKind = string.Equals(materialId, ResourceDropRules.RoughStoneId, StringComparison.OrdinalIgnoreCase)
-            ? SkillActionKinds.RepairStone
-            : SkillActionKinds.RepairWood;
+        var repairKind = ResourceDropRules.RepairSkillActionForMaterial(materialId);
         var duration = SkillRules.ResolveActionCastSeconds(
             ch,
             repairKind,
@@ -2471,9 +2462,7 @@ public sealed partial class TickEngine
             stack = found.Value.Item;
         }
 
-        var repairKind = string.Equals(materialId, ResourceDropRules.RoughStoneId, StringComparison.OrdinalIgnoreCase)
-            ? SkillActionKinds.RepairStone
-            : SkillActionKinds.RepairWood;
+        var repairKind = ResourceDropRules.RepairSkillActionForMaterial(materialId);
         var healAmount = SkillRules.ScaleQualityAmount(
             ch,
             repairKind,
@@ -3252,9 +3241,7 @@ public sealed partial class TickEngine
             return;
         }
 
-        var buildKind = string.Equals(cost.Value.ItemId, ResourceDropRules.RoughStoneId, StringComparison.OrdinalIgnoreCase)
-            ? SkillActionKinds.BuildStone
-            : SkillActionKinds.BuildWood;
+        var buildKind = ResourceDropRules.BuildSkillActionForMaterial(cost.Value.ItemId);
         var quality = SkillRules.ScaleQualityAmount(ch, buildKind, 1f, _tuning, _skillTuning);
         if (quality > 1.01f && placedTile.MaxHealth > 0f)
         {
@@ -3358,9 +3345,7 @@ public sealed partial class TickEngine
                 return false;
             }
 
-            var buildKind = string.Equals(cost.Value.ItemId, ResourceDropRules.RoughStoneId, StringComparison.OrdinalIgnoreCase)
-                ? SkillActionKinds.BuildStone
-                : SkillActionKinds.BuildWood;
+            var buildKind = ResourceDropRules.BuildSkillActionForMaterial(cost.Value.ItemId);
             var duration = SkillRules.ResolveActionCastSeconds(ch, buildKind, _tuning, _skillTuning);
             var label = $"Building {WorldTileTypes.Normalize(tileType)}";
             player.PendingAction = new PendingWorldAction

@@ -76,6 +76,41 @@ public static class ResourceDropRules
     public static bool IsPlayerBuildable(string? tileType) => BuildCostFor(tileType) is not null;
 
     /// <summary>
+    /// Skill-action tag for repairing with this material (stone vs wood lines).
+    /// </summary>
+    public static string RepairSkillActionForMaterial(string? materialId) =>
+        string.Equals(materialId, RoughStoneId, StringComparison.OrdinalIgnoreCase)
+            ? SkillActionKinds.RepairStone
+            : SkillActionKinds.RepairWood;
+
+    /// <summary>
+    /// Skill-action tag for building that spends this material (Masonry vs Carpentry).
+    /// </summary>
+    public static string BuildSkillActionForMaterial(string? materialId) =>
+        string.Equals(materialId, RoughStoneId, StringComparison.OrdinalIgnoreCase)
+            ? SkillActionKinds.BuildStone
+            : SkillActionKinds.BuildWood;
+
+    /// <summary>
+    /// XP tag when a tile is destroyed (woodcutting / mining / brush). Keep in sync with <see cref="GetDrops"/>.
+    /// </summary>
+    public static string? DestructionSkillActionForTile(string? tileType)
+    {
+        var type = WorldTileTypes.Normalize(tileType);
+        return type switch
+        {
+            WorldTileTypes.Tree => SkillActionKinds.FellTree,
+            WorldTileTypes.Bush => SkillActionKinds.BreakBush,
+            WorldTileTypes.Rock or WorldTileTypes.Boulder => SkillActionKinds.BreakRock,
+            WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
+            WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
+            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => SkillActionKinds.FellTree,
+            WorldTileTypes.StoneWall or WorldTileTypes.StoneFloor => SkillActionKinds.BreakRock,
+            _ => null
+        };
+    }
+
+    /// <summary>
     /// Converts a planned Flatten of a 3×3 vertex pad into dirt granted (lowered volume) and dirt required (raised volume).
     /// Each 0.25 Z of change counts as one Dirt.
     /// </summary>

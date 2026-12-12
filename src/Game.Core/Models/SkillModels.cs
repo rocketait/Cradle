@@ -50,11 +50,14 @@ public sealed record SkillDefinition(
 
 /// <summary>
 /// Maps a simulation action tag to the skill that receives most of the XP (parent gets a tunable share).
+/// <paramref name="DefaultCastSeconds"/> is the labor wind-up before skill Speed scaling and per-skill
+/// <c>SkillTune:*:BaseCastSeconds</c> overrides (0 = not a timed labor action / use caller default).
 /// </summary>
 public sealed record SkillActionBinding(
     string ActionKind,
     string PrimarySkillId,
-    float Difficulty = 1f);
+    float Difficulty = 1f,
+    float DefaultCastSeconds = 0f);
 
 /// <summary>
 /// Per-character progress for one catalog skill (Wurm-style 1–100 continuous value).

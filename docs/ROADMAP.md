@@ -35,6 +35,8 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
    - Shovel Dig/Raise/Flatten transfer Dirt (carts/pack first); hammer Build mode places stone/wood structures with materials in reach.
 12. **Wurm-style Trade Skills Tree:**
    - Data-driven `SkillCatalog` + `PlayerSkills` SQL progress; parent/child XP; Speed/Yield/Quality effects; soft gates + hidden hard gates; admin Skills & Loot tuning; Skills page (`K`).
+13. **Per-Skill Tuning, Celebrations & Shared Labor Timers:**
+   - Admin Per-Skill Tuning (`SkillTune:*`); HUD celebrations for skill level-ups / technique mastery / breakthrough; Dig/Flatten/Raise/Build use the same reach-cancel cast bar as Repair (skill-scaled). Extension guide: `docs/ITEMS_AND_SKILLS.md`.
 
 ---
 
@@ -42,7 +44,7 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
 
 - **Passwordless Auth (Intentional for Dev):** Login currently uses `DisplayName` only, and `/api/admin/*` verifies `Account.IsAdmin` via the `X-Account-Id` header through a single endpoint filter in `src/Game.Server/Program.cs` (lines ~350–373) ready to be swapped to JWT / password auth later.
 - **Advancement Stage Rules:** `CoreDensityScale` and `CombatRules` already support Foundation through Gold, while `IStageRuleSet` / breakthrough logic currently implements Foundation -> Copper (`FoundationRuleSet.cs`). Iron Body, Jade Spirit Sense, and Gold Remnant/Contract mechanics are future stages.
-- **No Git Remote Yet:** All commits are local on `master`.
+- **Git Remote:** Remote may exist for review; do not push unless the owner asks.
 
 ---
 

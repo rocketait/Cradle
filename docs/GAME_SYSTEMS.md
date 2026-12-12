@@ -135,7 +135,9 @@ Accessible via the **Cycling / Techniques toggle** inside the Character Paper Do
 - **Effects (per skill flags):** Speed (shorter timers), Yield (more loot/dirt), Quality (stronger repairs / tougher builds). Digging has Speed+Yield, not Quality.
 - **Gates:** soft gate slows/weakens under a skill's SoftGateLevel; hard gates hide deep children (e.g. Fine Carpentry until Carpentry 20) so players don't see the far end of long lines.
 - **Sacred Arts mirror:** `Mana Manipulation` gains XP when casting/weaving but does not rewrite cultivation formulas.
+- **Per-skill admin overrides** (`SkillTune:*`) and labor cast defaults live on catalog bindings; celebrations toast skill level-ups, technique mastery, and breakthroughs.
 - Client: **Skills (K)** modal with expandable tree.
+- **Extension how-to:** see [ITEMS_AND_SKILLS.md](ITEMS_AND_SKILLS.md).
 
 ---
 
@@ -173,7 +175,7 @@ SQL item defs can list interactive actions (JSON array of `ItemActionSpec`). Act
 | **Build** | Opens player Build mode to place stone/wood walls, floors, railings, and stairs (spends Rough Stone / Cut Wood in reach) | `Iron Hammer` |
 | **Dig / Raise / Flatten** | Terrain sculpt; Dig & Flatten-down grant **Dirt** (prefer hitching Cart/Pack, then bags); Raise & Flatten-up spend Dirt from bags, carts, or ground piles in reach | `Iron Shovel` |
 
-Actions share a short per-player cooldown (`ItemActionCooldownRemaining`). Repair also uses a ~2.2s cast bar (`RepairCastRemaining`) and requires the hammer equipped; walking out of reach or unequipping cancels it. New characters start with a sword, shovel, and hammer in Backpack; spear and pickaxe ship in the Valley Supply Chest seed (when world containers are first created).
+Actions share a short per-player cooldown (`ItemActionCooldownRemaining`). Dig / Flatten / Raise / Repair / Build share one skill-scaled labor cast bar (`RepairCastRemaining` / `RepairCastLabel`); walking out of reach (including Z) or unequipping the required tool cancels without spending materials. New characters start with a sword, shovel, and hammer in Backpack; spear and pickaxe ship in the Valley Supply Chest seed (when world containers are first created). See [ITEMS_AND_SKILLS.md](ITEMS_AND_SKILLS.md) to add tools, tiles, or skills.
 
 ### Paper Doll Equipment (`ItemDefinition.EquipSlot`)
 - Slots: `Head`, `Amulet`, `Weapon`, `Robe`, `Ring`, `Boots` (`EquipSlots`). Items with a SQL `EquipSlot` can be equipped from any available non-ground container (Character page slot picker or the Inventory **Equip** button) via `EquipItem`; `UnequipItem` returns gear to Backpack → Hands → Pockets → Soulspace.

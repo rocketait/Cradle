@@ -61,17 +61,17 @@ public static class SkillCatalog
 
     private static readonly SkillActionBinding[] ActionBindings =
     [
-        new(SkillActionKinds.Dig, Ids.Digging, Difficulty: 1f),
-        new(SkillActionKinds.Raise, Ids.Digging, Difficulty: 1f),
-        new(SkillActionKinds.Flatten, Ids.Digging, Difficulty: 1.1f),
-        new(SkillActionKinds.Mine, Ids.Mining, Difficulty: 1.2f),
+        new(SkillActionKinds.Dig, Ids.Digging, Difficulty: 1f, DefaultCastSeconds: 1.4f),
+        new(SkillActionKinds.Raise, Ids.Digging, Difficulty: 1f, DefaultCastSeconds: 1.4f),
+        new(SkillActionKinds.Flatten, Ids.Digging, Difficulty: 1.1f, DefaultCastSeconds: 1.8f),
+        new(SkillActionKinds.Mine, Ids.Mining, Difficulty: 1.2f, DefaultCastSeconds: 0.8f),
         new(SkillActionKinds.BreakRock, Ids.Mining, Difficulty: 1.15f),
         new(SkillActionKinds.FellTree, Ids.Woodcutting, Difficulty: 1.1f),
         new(SkillActionKinds.BreakBush, Ids.Woodcutting, Difficulty: 0.7f),
-        new(SkillActionKinds.BuildWood, Ids.Carpentry, Difficulty: 1.25f),
-        new(SkillActionKinds.BuildStone, Ids.Masonry, Difficulty: 1.25f),
-        new(SkillActionKinds.RepairWood, Ids.Repairing, Difficulty: 1.1f),
-        new(SkillActionKinds.RepairStone, Ids.Repairing, Difficulty: 1.15f),
+        new(SkillActionKinds.BuildWood, Ids.Carpentry, Difficulty: 1.25f, DefaultCastSeconds: 2.5f),
+        new(SkillActionKinds.BuildStone, Ids.Masonry, Difficulty: 1.25f, DefaultCastSeconds: 2.5f),
+        new(SkillActionKinds.RepairWood, Ids.Repairing, Difficulty: 1.1f, DefaultCastSeconds: ResourceDropRules.DefaultRepairCastSeconds),
+        new(SkillActionKinds.RepairStone, Ids.Repairing, Difficulty: 1.15f, DefaultCastSeconds: ResourceDropRules.DefaultRepairCastSeconds),
         new(SkillActionKinds.CastTechnique, Ids.ManaManipulation, Difficulty: 0.85f),
         new(SkillActionKinds.WeaveTechnique, Ids.ManaManipulation, Difficulty: 1.4f)
     ];
@@ -93,6 +93,35 @@ public static class SkillCatalog
         !string.IsNullOrWhiteSpace(actionKind) && BindingByAction.TryGetValue(actionKind.Trim(), out var b) ? b : null;
 
     public static string? GetParentId(string skillId) => GetDefinition(skillId)?.ParentId;
+
+    /// <summary>
+    /// Catalog default cast length for a <see cref="SkillActionKinds"/> tag (before skill Speed / per-skill overrides).
+    /// Returns null when the binding has no timed labor default.
+    /// </summary>
+    public static float? GetDefaultCastSeconds(string? actionKind)
+    {
+        var binding = GetActionBinding(actionKind);
+        if (binding is null || binding.DefaultCastSeconds <= 0.05f)
+        {
+            return null;
+        }
+
+        return binding.DefaultCastSeconds;
+    }
+
+    /// <summary>
+    /// Maps equipped-tool <see cref="ItemActionKinds"/> to the XP / cast tag used by <see cref="SkillRules"/>.
+    /// Instant Attack has no skill tag here (harvest XP uses destruction tags instead).
+    /// </summary>
+    public static string? SkillActionForItemAction(string? itemActionKind) =>
+        ItemActionKinds.Normalize(itemActionKind) switch
+        {
+            ItemActionKinds.Dig => SkillActionKinds.Dig,
+            ItemActionKinds.Raise => SkillActionKinds.Raise,
+            ItemActionKinds.Flatten => SkillActionKinds.Flatten,
+            ItemActionKinds.Mine => SkillActionKinds.Mine,
+            _ => null
+        };
 
     /// <summary>
     /// Ensures every catalog skill has a <see cref="PlayerSkill"/> row (lazy create at 1.0).

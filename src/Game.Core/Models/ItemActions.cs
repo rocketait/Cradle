@@ -17,26 +17,40 @@ public static class ItemActionKinds
     public const string Repair = "Repair";
     public const string Build = "Build";
 
+    /// <summary>Canonical kind strings — add a new tool verb here (and a TickEngine case) to extend.</summary>
+    private static readonly Dictionary<string, string> CanonicalByKey =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            [Attack] = Attack,
+            [Dig] = Dig,
+            [Flatten] = Flatten,
+            [Raise] = Raise,
+            [Mine] = Mine,
+            [Repair] = Repair,
+            [Build] = Build
+        };
+
+    public static IReadOnlyCollection<string> All => CanonicalByKey.Values;
+
     public static bool IsValid(string? kind) =>
-        !string.IsNullOrWhiteSpace(kind) &&
-        (string.Equals(kind.Trim(), Attack, StringComparison.OrdinalIgnoreCase) ||
-         string.Equals(kind.Trim(), Dig, StringComparison.OrdinalIgnoreCase) ||
-         string.Equals(kind.Trim(), Flatten, StringComparison.OrdinalIgnoreCase) ||
-         string.Equals(kind.Trim(), Raise, StringComparison.OrdinalIgnoreCase) ||
-         string.Equals(kind.Trim(), Mine, StringComparison.OrdinalIgnoreCase) ||
-         string.Equals(kind.Trim(), Repair, StringComparison.OrdinalIgnoreCase) ||
-         string.Equals(kind.Trim(), Build, StringComparison.OrdinalIgnoreCase));
+        !string.IsNullOrWhiteSpace(kind) && CanonicalByKey.ContainsKey(kind.Trim());
 
     public static string Normalize(string? kind)
     {
         var trimmed = kind?.Trim();
-        if (string.Equals(trimmed, Dig, StringComparison.OrdinalIgnoreCase)) return Dig;
-        if (string.Equals(trimmed, Flatten, StringComparison.OrdinalIgnoreCase)) return Flatten;
-        if (string.Equals(trimmed, Raise, StringComparison.OrdinalIgnoreCase)) return Raise;
-        if (string.Equals(trimmed, Mine, StringComparison.OrdinalIgnoreCase)) return Mine;
-        if (string.Equals(trimmed, Repair, StringComparison.OrdinalIgnoreCase)) return Repair;
-        if (string.Equals(trimmed, Build, StringComparison.OrdinalIgnoreCase)) return Build;
+        if (!string.IsNullOrEmpty(trimmed) && CanonicalByKey.TryGetValue(trimmed, out var canonical))
+        {
+            return canonical;
+        }
+
         return Attack;
+    }
+
+    /// <summary>Labor kinds that wind up on the shared pending action timer.</summary>
+    public static bool IsTimedLabor(string? kind)
+    {
+        var k = Normalize(kind);
+        return k is Dig or Flatten or Raise or Repair or Build;
     }
 }
 
