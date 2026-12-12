@@ -71,22 +71,24 @@ Each core selects its active cycling technique inside the Character Paper Doll w
 - **Controls:**
   - **Pressure:** Hold/tap to keep the vertical intensity bar inside the technique's sweet spot (decays when released).
   - **Breath:** Tap on the technique's rhythmic beat ring (different techniques have different breath tempos).
-  - **Rotate:** Toggles clockwise vs. counter-clockwise flow direction.
+  - **Flip (R):** In **Cycling** mode toggles CW ↔ CCW flow. In **Techniques** mode reverses the **drawn path order** (first-made ↔ last-made) so weave starts at the opposite end; mid-weave progress is mirrored. See [SACRED_ARTS_EFFECTS.md](SACRED_ARTS_EFFECTS.md) §6.
   - **Expand / Contract:** Adjusts radial distance from the core (tight contracted circles suit Focusing; expanded-to-contracted paths suit pulling external Vital Aura).
 
 ---
 
 ## 3. Sacred Arts Technique Crafting & Casting
 
-Accessible via the **Cycling / Techniques toggle** inside the Character Paper Doll (`TechniqueCatalog.cs`, `TechniquePathAnalyzer.cs`, `TechniqueWeaver.cs`):
+Accessible via the **Cycling / Techniques toggle** inside the Character Paper Doll (`TechniqueCatalog.cs`, `TechniquePathAnalyzer.cs`, `TechniqueWeaver.cs`, `TechniqueEffectCatalog.cs`).
+
+**Deep dive (effects, fields, haulers, Flip, Condensed Stone, admin split):** [SACRED_ARTS_EFFECTS.md](SACRED_ARTS_EFFECTS.md).
 
 - **4 Sacred Arts Pillars:**
-  1. **Striker** — Paths extend down limbs (beams, blasts, flames, slashes). **Life** heals self (with overheal fragility) and withers living foes; weak vs non-living matter.
-  2. **Enforcer** — Aspect-flavored body buffs via `TechniqueEffectCatalog` (legs speed, arms strike, full-body mitigation / carry relief / Life HoT). Blink/leap hooks come later.
-  3. **Forger** — Off-body constructs. Earth shield/orb also yields **Condensed Stone** (forged material, not Rough Stone). Force **Phantom Hands** orb spawns a timed PackAnimal hauler that dumps cargo on expire.
-  4. **Ruler** — Intricate patterns that manipulate ambient Vital Aura; **fails if matching Vital Aura is not present**. Life Ruler is a healing sanctuary (no terrain crush). Fire/Water rulers also seed lingering world fields.
-- **World field effects** (`WorldFieldEffectCatalog` / `_worldFields`): ephemeral Burn & Puddle patches with TTL, per-zone caps, evaporate/DoT/slow, merge + optional slow Burn spread. Burns deal DoT to **everyone in the footprint, including the creator**. Fire on resisted surfaces (stone/bare terrain) spawns with a shorter fuse and quenches faster each tick; wood/fuel surfaces linger longer. Water techniques / **Wooden Bucket (Water)** extinguish Burns; empty bucket fills from puddles. Storm/Portal kinds are reserved with `CanPromoteToPersistent` for a later hybrid SQL promote path (spell-marked areas, system weather, portals).
-- **Hauler mobility profiles** (`HaulerMobility`): Cart/PackMule stay ground-bound; Phantom Hands (and future Climbing Ram) may follow onto elevated stairs/floors via shared follow code + options.
+  1. **Striker** — Paths extend down limbs (beams, blasts, flames, slashes). **Life** heals self into optional **Vital Overflow** (overheal fragility) and applies **Wither** to living foes; soft direct damage; weak vs non-living matter. Fire/Water Strikers leave Burn/Puddle at impact.
+  2. **Enforcer** — Aspect-flavored body buffs via `TechniqueEffectCatalog` (legs speed, arms strike, full-body mitigation / Earth carry relief / Life HoT). Blink/leap hooks come later.
+  3. **Forger** — Off-body constructs. Earth shield/orb also yields **Condensed Stone** (forged material, never Rough Stone for build/repair). Force **Phantom Hands** orb spawns a timed PackAnimal hauler (`HaulerProfile`) that can follow onto stairs/elevated floors and dumps cargo on expire.
+  4. **Ruler** — Intricate patterns that manipulate ambient Vital Aura; **fails if matching Vital Aura is not present**. Life Ruler is a healing sanctuary (no terrain crush). Fire/Water rulers seed lingering Burn/Puddle disks.
+- **World field effects** (`WorldFieldEffectCatalog` / `_worldFields`): ephemeral Burn & Puddle with TTL, per-zone caps, merge, optional Burn spread. **Burns DoT everyone in the footprint, including the creator** (`damageCaster: true`). Resisted surfaces (stone/terrain) shorten fuse and quench every tick; wood fuels longer. Water techniques / **Wooden Bucket (Water)** extinguish Burns; empty bucket fills from puddles. Storm/Portal reserved with `CanPromoteToPersistent`.
+- **Hauler mobility** (`HaulerMobility`): Cart/PackMule ground-bound; Phantom Hands (and reserved Climbing Ram) share follow code with elevated-surface options.
 - **32+ Aspect Blueprints & Personalization:**
   - Every character has a `PersonalPathSignature` seed so each player's optimal path subtly differs (built for deeper path uniqueness later).
   - Drawn strokes are **arc-length resampled** so dense pointer trails compare cleanly against long intricate Ruler patterns.
@@ -111,6 +113,7 @@ Accessible via the **Cycling / Techniques toggle** inside the Character Paper Do
 - **In-World Inspect & Admin Builder:**
   - **Inspect mode** works for both normal players (item/tile/entity summary + direct **Pick Up** button on ground items) and Admins (exact `Z` height, tile durability, aura cell density/amount, coordinates).
   - Admins get live in-world **Build Brush** (with explicit Stop Building toggle) and **Terrain Sculpt Brush** (`Raise`, `Lower`, `Flatten`, `Reset`).
+  - **Admin console split:** `/admin` = server tuning / world tools; `/admin/players` = accounts, characters, live sessions (see [SACRED_ARTS_EFFECTS.md](SACRED_ARTS_EFFECTS.md) §7).
 
 ---
 
