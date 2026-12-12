@@ -199,6 +199,7 @@ export class WorldCanvasRenderer {
     private worldFields: WorldFieldEffectSnapshot[] = [];
     private worldContainers: WorldContainerSnapshot[] = [];
     private onOpenInventoryContainer: ((containerId: string) => void) | null = null;
+    private onOpenCraftStation: ((station: { containerId: string; containerType: string; name: string }) => void) | null = null;
     private onPickupWorldItem: ((containerId: string) => Promise<void>) | null = null;
     private onToggleContainerFollow: ((containerId: string) => Promise<{ success: boolean; message: string }>) | null = null;
     private onUseEquippedAction: UseEquippedActionCallback | null = null;
@@ -308,6 +309,12 @@ export class WorldCanvasRenderer {
 
     public setOpenInventoryHandler(handler: (containerId: string) => void): void {
         this.onOpenInventoryContainer = handler;
+    }
+
+    public setOpenCraftStationHandler(
+        handler: (station: { containerId: string; containerType: string; name: string }) => void
+    ): void {
+        this.onOpenCraftStation = handler;
     }
 
     public setPickupWorldItemHandler(handler: (containerId: string) => Promise<void>): void {
@@ -1568,7 +1575,7 @@ export class WorldCanvasRenderer {
                           ? [["Status", wc.isFollowing ? "Pulling / following you" : "Parked"] as [string, string]]
                           : []),
                       ...(isCraftStation
-                          ? [["Use", "Stand in reach and open Craft (R)"] as [string, string]]
+                          ? [["Use", inReach ? "Craft here, or Craft (R)" : "Move within 3.5m, then Craft"] as [string, string]]
                           : []),
                       ["Reach", inReach ? `In reach (${dist.toFixed(1)}m)` : `Too far (${dist.toFixed(1)}m — move within 3.5m)`],
                       ["Elevation", `Z ${(wc.z ?? 0).toFixed(2)}`]
@@ -1597,6 +1604,24 @@ export class WorldCanvasRenderer {
                 });
                 actionBar.appendChild(pickBtn);
             }
+            if (isCraftStation && this.onOpenCraftStation) {
+                const craftBtn = document.createElement("button");
+                craftBtn.type = "button";
+                craftBtn.className = "btn-primary btn-compact";
+                craftBtn.textContent = "Craft";
+                craftBtn.disabled = !inReach;
+                craftBtn.title = inReach
+                    ? `Open craft recipes for this ${typeLabel.toLowerCase()}.`
+                    : "Move within 3.5m to craft at this station.";
+                craftBtn.addEventListener("click", () => {
+                    this.onOpenCraftStation?.({
+                        containerId: wc.containerId,
+                        containerType: wc.containerType,
+                        name: wc.name
+                    });
+                });
+                actionBar.appendChild(craftBtn);
+            }
             if (isHauler && this.onToggleContainerFollow) {
                 const followBtn = document.createElement("button");
                 followBtn.type = "button";
@@ -1623,7 +1648,7 @@ export class WorldCanvasRenderer {
             }
             const openBtn = document.createElement("button");
             openBtn.type = "button";
-            openBtn.className = isGround || isHauler ? "btn-secondary btn-compact" : "btn-primary btn-compact";
+            openBtn.className = isCraftStation || isGround || isHauler ? "btn-secondary btn-compact" : "btn-primary btn-compact";
             openBtn.textContent = inReach ? "Open in Inventory" : "View in Inventory";
             openBtn.addEventListener("click", () => {
                 this.onOpenInventoryContainer?.(wc.containerId);

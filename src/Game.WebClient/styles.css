@@ -3643,6 +3643,16 @@ body.build-mode-active .hud-inspect-card {
     background: rgba(15, 20, 25, 0.55);
 }
 
+.craft-card-focus {
+    border-color: rgba(251, 191, 36, 0.55);
+    background: rgba(251, 191, 36, 0.08);
+}
+
+.craft-chip-focus {
+    background: rgba(251, 191, 36, 0.22);
+    color: #fde68a;
+}
+
 .craft-card-head {
     display: flex;
     align-items: baseline;

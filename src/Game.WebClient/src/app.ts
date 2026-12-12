@@ -1103,6 +1103,8 @@ const skillsWindow = new SkillsWindow(
 const craftWindow = new CraftWindow(
     {
         modal: byId<HTMLElement>("craft-modal"),
+        title: byId<HTMLElement>("craft-modal-title"),
+        subtitle: byId<HTMLElement>("craft-modal-subtitle"),
         closeButton: byId<HTMLButtonElement>("btn-close-craft"),
         refreshButton: byId<HTMLButtonElement>("btn-refresh-craft"),
         listRoot: byId<HTMLElement>("craft-list"),
@@ -1118,6 +1120,19 @@ const craftWindow = new CraftWindow(
     }
 );
 
+function openCraftFromStation(station: { containerId: string; containerType: string; name: string }): void {
+    if (characterWindow.opened) {
+        characterWindow.close();
+    }
+    if (inventoryWindow.opened) {
+        inventoryWindow.close();
+    }
+    if (skillsWindow.opened) {
+        skillsWindow.close();
+    }
+    void craftWindow.openAtStation(station.containerType, station.name);
+}
+
 worldCanvas.setOpenInventoryHandler((containerId) => {
     if (characterWindow.opened) {
         characterWindow.close();
@@ -1130,6 +1145,8 @@ worldCanvas.setOpenInventoryHandler((containerId) => {
     }
     void inventoryWindow.open(containerId);
 });
+
+worldCanvas.setOpenCraftStationHandler(openCraftFromStation);
 
 const equipmentPanel = new EquipmentPanel(
     {
