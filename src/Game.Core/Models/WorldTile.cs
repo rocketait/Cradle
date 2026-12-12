@@ -20,6 +20,12 @@ public static class WorldTileTypes
     public const string Rock = "Rock";
     public const string Boulder = "Boulder";
     public const string Bush = "Bush";
+    public const string Sapling = "Sapling";
+    public const string Herb = "Herb";
+    public const string Flower = "Flower";
+    public const string Vine = "Vine";
+    /// <summary>Hostile living flora — pulses thorn damage to nearby Sacred Artists.</summary>
+    public const string Thornvine = "Thornvine";
 
     public const float WallHeight = 1.0f;
     public const float RailingHeight = 0.65f;
@@ -40,7 +46,12 @@ public static class WorldTileTypes
         Tree,
         Rock,
         Boulder,
-        Bush
+        Bush,
+        Sapling,
+        Herb,
+        Flower,
+        Vine,
+        Thornvine
     ];
 
     public static bool IsValid(string? value) =>
@@ -54,13 +65,20 @@ public static class WorldTileTypes
         tileType is StoneWall or WoodWall;
 
     public static bool IsNaturalProp(string tileType) =>
-        tileType is Tree or Rock or Boulder or Bush;
+        tileType is Tree or Rock or Boulder or Bush or Sapling or Herb or Flower or Vine or Thornvine;
+
+    /// <summary>Flora that Life Madra can nurture (heal / mature). Rocks and walls stay non-living.</summary>
+    public static bool IsLivingFlora(string? tileType)
+    {
+        var type = Normalize(tileType);
+        return type is Tree or Bush or Sapling or Herb or Flower or Vine or Thornvine;
+    }
 
     public static bool BlocksMovement(string tileType) =>
-        tileType is StoneWall or WoodWall or Railing or Tree or Rock or Boulder;
+        tileType is StoneWall or WoodWall or Railing or Tree or Rock or Boulder or Thornvine;
 
     public static bool BlocksProjectiles(string tileType) =>
-        tileType is StoneWall or WoodWall or Tree or Rock or Boulder or Bush;
+        tileType is StoneWall or WoodWall or Tree or Rock or Boulder or Bush or Sapling or Vine or Thornvine;
 
     public static bool IsFloor(string tileType) =>
         tileType is StoneFloor or WoodFloor;
@@ -86,6 +104,11 @@ public static class WorldTileTypes
         Rock => 220f,
         Boulder => 480f,
         Bush => 70f,
+        Sapling => 90f,
+        Herb => 35f,
+        Flower => 28f,
+        Vine => 55f,
+        Thornvine => 120f,
         _ => 200f
     };
 

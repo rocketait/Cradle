@@ -391,9 +391,11 @@ export class InventoryWindow {
             card.className = "inv-item-card";
 
             const isConsumable = item.healHealth > 0 || item.restoreMadra > 0;
+            const isSeed = item.category === "Seed";
             const isRepairMaterial = item.itemDefinitionId === "cut-wood" || item.itemDefinitionId === "rough-stone";
             const itemActions = item.actions ?? [];
-            const isPlaceableProp = item.bulk >= 11 || item.category === "Relic";
+            const isPlaceableProp =
+                item.bulk >= 11 || item.category === "Relic" || item.category === "Station";
             const auraBadge = item.emittedAuraAspect
                 ? `<span class="badge badge-admin">${escapeHtml(item.emittedAuraAspect)} Aura</span>`
                 : "";
@@ -440,7 +442,7 @@ export class InventoryWindow {
                 : isEquipment
                     ? `${equipButtonHtml}
                        <button type="button" class="btn-danger-outline btn-compact" data-action="drop-all">${dropVerb}</button>`
-                    : `${isConsumable || isRepairMaterial ? `<button type="button" class="btn-primary btn-compact" data-action="use" title="${isRepairMaterial ? "Equip an Iron Hammer, then spend this to mend a nearby damaged structure (~2s)" : "Use"}">${isRepairMaterial ? "Repair" : "Use"}</button>` : ""}
+                    : `${isConsumable || isRepairMaterial || isSeed ? `<button type="button" class="btn-primary btn-compact" data-action="use" title="${isRepairMaterial ? "Equip an Iron Hammer, then spend this to mend a nearby damaged structure (~2s)" : isSeed ? "Plant this seed in the ground ahead of you" : "Use"}">${isRepairMaterial ? "Repair" : isSeed ? "Plant" : "Use"}</button>` : ""}
                    ${equipButtonHtml}
                    ${item.quantity > 1
                         ? `<button type="button" class="btn-secondary btn-compact" data-action="move-qty" title="Move the chosen quantity">Move</button>

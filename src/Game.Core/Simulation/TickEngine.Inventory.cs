@@ -1014,6 +1014,11 @@ public sealed partial class TickEngine
                 return TryUseWoodenBucketLocked(player, container, item, def, out result, out modifiedContainer);
             }
 
+            if (FloraCatalog.IsSeed(def.Id))
+            {
+                return TryBeginPlantSeedLocked(player, container, item, def, out result, out modifiedContainer);
+            }
+
             if (def.HealHealth <= 0f && def.RestoreMadra <= 0f)
             {
                 result = new InventoryActionResult(false, $"{def.Name} is not a consumable item.", BuildInventorySnapshotLocked(player));
@@ -1977,12 +1982,6 @@ public sealed partial class TickEngine
             }
 
             var dropQty = quantity <= 0 ? item.Quantity : Math.Min(quantity, item.Quantity);
-            item.Quantity -= dropQty;
-            if (item.Quantity <= 0)
-            {
-                source.Items.Remove(item);
-                ReindexSlots(source);
-            }
 
             var dirLen = MathF.Sqrt(player.FacingX * player.FacingX + player.FacingY * player.FacingY);
             var fx = dirLen > 0.001f ? player.FacingX / dirLen : 0f;
@@ -1993,6 +1992,65 @@ public sealed partial class TickEngine
 
             var now = DateTime.UtcNow;
             source.UpdatedAt = now;
+
+            // Craft-station kits deploy a real Workbench/Sawmill/Forge world container (one kit → one station).
+            if (CraftStationKitCatalog.ContainerTypeForKit(def.Id) is string stationType)
+            {
+                if (dropQty < 1)
+                {
+                    result = new InventoryActionResult(false, "Nothing to place.", BuildInventorySnapshotLocked(player));
+                    modifiedSource = null;
+                    createdGroundItem = null;
+                    return false;
+                }
+
+                item.Quantity -= 1;
+                if (item.Quantity <= 0)
+                {
+                    source.Items.Remove(item);
+                    ReindexSlots(source);
+                }
+
+                var stationDefaults = ContainerTypes.GetDefaults(stationType);
+                var stationId = Guid.NewGuid();
+                var station = new InventoryContainer
+                {
+                    Id = stationId,
+                    OwnerCharacterId = null,
+                    ContainerType = stationType,
+                    Name = CraftStationKitCatalog.DisplayNameForContainer(stationType),
+                    MaxSlots = stationDefaults.MaxSlots,
+                    MaxWeight = stationDefaults.MaxWeight,
+                    MaxItemBulk = stationDefaults.MaxItemBulk,
+                    IsStealable = stationDefaults.IsStealable,
+                    IsPrivate = stationDefaults.IsPrivate,
+                    IsEquipped = false,
+                    IsFollowing = false,
+                    ZoneId = ch.ZoneId,
+                    X = MathF.Round(placeX, 2),
+                    Y = MathF.Round(placeY, 2),
+                    Z = MathF.Round(placeZ, 2),
+                    UpdatedAt = now
+                };
+                _worldContainers[station.Id] = station;
+                _dirtyContainerIds.Add(station.Id);
+                _dirtyContainerIds.Add(source.Id);
+
+                modifiedSource = source.Clone();
+                createdGroundItem = station.Clone();
+                result = new InventoryActionResult(
+                    true,
+                    $"Placed {station.Name} at ({placeX:F1}, {placeY:F1}, Z:{placeZ:F1}). Open Craft while in reach to use it.",
+                    BuildInventorySnapshotLocked(player));
+                return true;
+            }
+
+            item.Quantity -= dropQty;
+            if (item.Quantity <= 0)
+            {
+                source.Items.Remove(item);
+                ReindexSlots(source);
+            }
 
             var groundId = Guid.NewGuid();
             var groundContainer = new InventoryContainer
@@ -2033,7 +2091,9 @@ public sealed partial class TickEngine
             modifiedSource = source.Clone();
             createdGroundItem = groundContainer.Clone();
 
-            var verb = def.Bulk >= 11 || string.Equals(def.Category, "Relic", StringComparison.OrdinalIgnoreCase)
+            var verb = def.Bulk >= 11
+                || string.Equals(def.Category, "Relic", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(def.Category, "Station", StringComparison.OrdinalIgnoreCase)
                 ? "Placed"
                 : "Dropped";
             var auraNote = !string.IsNullOrWhiteSpace(def.EmittedAuraAspect) && def.EmittedAuraStrength > 0f && AuraAspects.IsValidWorldAura(def.EmittedAuraAspect)
@@ -2995,7 +3055,153 @@ public sealed partial class TickEngine
             case PendingActionKind.Craft:
                 CompletePendingCraftLocked(player, pending);
                 break;
+            case PendingActionKind.Plant:
+                CompletePendingPlantLocked(player, pending);
+                break;
         }
+    }
+
+    private bool TryBeginPlantSeedLocked(
+        SimulatedPlayer player,
+        InventoryContainer container,
+        InventoryItem item,
+        ItemDefinition def,
+        out InventoryActionResult result,
+        out InventoryContainer? modifiedContainer)
+    {
+        modifiedContainer = null;
+        var ch = player.Character;
+        if (player.PendingAction is { RemainingSeconds: > 0f })
+        {
+            result = new InventoryActionResult(
+                false,
+                $"Busy: {player.PendingAction.Label} ({player.PendingAction.RemainingSeconds:0.0}s left).",
+                BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        var plantedType = FloraCatalog.PlantedTileTypeForSeed(def.Id);
+        if (plantedType is null)
+        {
+            result = new InventoryActionResult(false, $"{def.Name} cannot be planted.", BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        var dirLen = MathF.Sqrt(player.FacingX * player.FacingX + player.FacingY * player.FacingY);
+        var fx = dirLen > 0.001f ? player.FacingX / dirLen : 0f;
+        var fy = dirLen > 0.001f ? player.FacingY / dirLen : 1f;
+        var aimX = ch.X + fx * 1.05f;
+        var aimY = ch.Y + fy * 1.05f;
+        var (placeX, placeY, placeZ) = _worldMap.ResolveMovement(ch.ZoneId, ch.X, ch.Y, ch.Z, aimX, aimY);
+        var tileX = (int)MathF.Floor(placeX);
+        var tileY = (int)MathF.Floor(placeY);
+        var tileZ = WorldTileTypes.SnapZ(placeZ);
+
+        if (_worldMap.GetTile(ch.ZoneId, tileX, tileY, tileZ) is not null)
+        {
+            result = new InventoryActionResult(
+                false,
+                "That ground already has a prop. Face clear soil to plant.",
+                BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        var castSeconds = SkillRules.ResolveActionCastSeconds(
+            ch,
+            SkillActionKinds.PlantSeed,
+            _tuning,
+            _skillTuning,
+            FloraCatalog.PlantCastSeconds);
+
+        player.PendingAction = new PendingWorldAction
+        {
+            Kind = PendingActionKind.Plant,
+            Label = $"Planting {def.Name}",
+            TotalSeconds = castSeconds,
+            RemainingSeconds = castSeconds,
+            ZoneId = ch.ZoneId,
+            AnchorX = tileX + 0.5f,
+            AnchorY = tileY + 0.5f,
+            AnchorZ = tileZ,
+            MaxReach = FloraCatalog.PlantReach + 0.75f,
+            TargetX = tileX,
+            TargetY = tileY,
+            TargetZ = tileZ,
+            PreferredContainerId = container.Id,
+            PreferredItemId = item.Id,
+            PlantSeedItemId = def.Id,
+            PlantTileType = plantedType
+        };
+
+        result = new InventoryActionResult(
+            true,
+            $"Planting {def.Name}… ({castSeconds:0.0}s).",
+            BuildInventorySnapshotLocked(player));
+        return true;
+    }
+
+    private void CompletePendingPlantLocked(SimulatedPlayer player, PendingWorldAction pending)
+    {
+        var ch = player.Character;
+        if (string.IsNullOrWhiteSpace(pending.PlantSeedItemId) ||
+            string.IsNullOrWhiteSpace(pending.PlantTileType))
+        {
+            return;
+        }
+
+        InventoryContainer? source = null;
+        if (pending.PreferredContainerId is Guid preferredId)
+        {
+            source = FindAccessibleContainerRecordLocked(ch.Id, preferredId);
+        }
+
+        source ??= EnsurePersonalContainersLocked(ch.Id)
+            .FirstOrDefault(c => c.Items.Any(i =>
+                string.Equals(i.ItemDefinitionId, pending.PlantSeedItemId, StringComparison.OrdinalIgnoreCase)));
+
+        var seedItem = source?.Items.FirstOrDefault(i =>
+            pending.PreferredItemId is Guid prefItem
+                ? i.Id == prefItem &&
+                  string.Equals(i.ItemDefinitionId, pending.PlantSeedItemId, StringComparison.OrdinalIgnoreCase)
+                : string.Equals(i.ItemDefinitionId, pending.PlantSeedItemId, StringComparison.OrdinalIgnoreCase));
+
+        if (source is null || seedItem is null || seedItem.Quantity < 1 ||
+            !string.Equals(seedItem.ItemDefinitionId, pending.PlantSeedItemId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (_worldMap.GetTile(pending.ZoneId, pending.TargetX, pending.TargetY, pending.TargetZ) is not null)
+        {
+            return;
+        }
+
+        seedItem.Quantity -= 1;
+        if (seedItem.Quantity <= 0)
+        {
+            source.Items.Remove(seedItem);
+            ReindexSlots(source);
+        }
+
+        source.UpdatedAt = DateTime.UtcNow;
+        _dirtyContainerIds.Add(source.Id);
+        var maxHp = WorldTileTypes.GetDefaultMaxHealth(pending.PlantTileType);
+        var startHp = MathF.Max(8f, MathF.Round(maxHp * FloraCatalog.PlantedHealthFraction(pending.PlantTileType), 1));
+        var placed = _worldMap.SetTile(
+            pending.ZoneId,
+            pending.TargetX,
+            pending.TargetY,
+            pending.TargetZ,
+            pending.PlantTileType,
+            health: startHp,
+            maxHealth: maxHp);
+        if (placed is not null)
+        {
+            _dirtyUpsertedTiles.Add(placed);
+        }
+
+        GrantSkillXpLocked(player, SkillActionKinds.PlantSeed, difficultyScale: 1f);
+        player.IsDirtyForPersistence = true;
     }
 
     private void CompletePendingRepairLocked(SimulatedPlayer player, PendingWorldAction pending)

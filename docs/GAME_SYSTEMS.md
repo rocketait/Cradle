@@ -81,7 +81,7 @@ Each core selects its active cycling technique inside the Character Paper Doll w
 Accessible via the **Cycling / Techniques toggle** inside the Character Paper Doll (`TechniqueCatalog.cs`, `TechniquePathAnalyzer.cs`, `TechniqueWeaver.cs`):
 
 - **4 Sacred Arts Pillars:**
-  1. **Striker** — Paths extend down limbs (beams, blasts, flames, slashes). **Life** heals self (with overheal fragility) and withers living foes; weak vs non-living matter.
+  1. **Striker** — Paths extend down limbs (beams, blasts, flames, slashes). **Life** heals self (with overheal fragility), withers living foes, and nurtures living flora; weak vs non-living matter.
   2. **Enforcer** — Aspect-flavored body buffs via `TechniqueEffectCatalog` (legs speed, arms strike, full-body mitigation / carry relief / Life HoT). Blink/leap hooks come later.
   3. **Forger** — Off-body constructs. Earth shield/orb also yields **Condensed Stone** (forged material, not Rough Stone). Force **Phantom Hands** orb spawns a timed PackAnimal hauler that dumps cargo on expire.
   4. **Ruler** — Intricate patterns that manipulate ambient Vital Aura; **fails if matching Vital Aura is not present**. Life Ruler is a healing sanctuary (no terrain crush). Fire/Water rulers also seed lingering world fields.
@@ -156,7 +156,7 @@ Implemented in `InventoryModels.cs`, `InventoryRules.cs`, `TickEngine.Inventory.
 | **Soulspace** (`Soulspace`) | Personal | Strictly **private & unstealable** (`IsPrivate = true`, `IsStealable = false`). Locked at Foundation stage; temporarily sealed during **Channel Burn**; unavailable when knocked out. |
 | **WorldChest** | World | Stationary shared/nearby storage (`3.5`-tile horizontal reach, `1.25` vertical delta). |
 | **Cart** & **PackAnimal** | World | High-capacity haulers for bulky goods; players can **Follow Me (Hitch)** or **Park** them (`ToggleContainerFollow`) so they travel alongside you in 3D space. |
-| **Workbench / Sawmill / Forge** | World | Mundane craft stations (tiny non-stealable storage). Stand in reach and open **Craft (R)** — most recipes hard-require a matching station; hand-craft recipes gain speed/quality when nearby. Seeded once via `StarterCraftStationsSeeded`. |
+| **Workbench / Sawmill / Forge** | World | Mundane craft stations (tiny non-stealable storage). Players craft station kits and **Place** them; stand in reach and open **Craft (R)**. Most recipes hard-require a matching station; hand-craft recipes gain speed/quality when nearby. New DBs no longer gift free valley stations. |
 | **GroundItem** | World | Zero-migration placed/dropped item persisted as an `InventoryContainer` (`ContainerType = "GroundItem"`). |
 
 ### Drop, Place, Pick Up & Dynamic Item Vital Aura
