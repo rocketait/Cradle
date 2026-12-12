@@ -153,6 +153,11 @@ const FRIENDLY_TILE_NAMES: Record<string, string> = {
     StairsWest: "Staircase (West ←)",
     Tree: "Tree",
     Bush: "Bush",
+    Sapling: "Sapling",
+    Herb: "Herb",
+    Flower: "Flower",
+    Vine: "Vine",
+    Thornvine: "Thornvine",
     Rock: "Rock",
     Boulder: "Boulder"
 };
@@ -2593,14 +2598,24 @@ export class WorldCanvasRenderer {
     }
 
     private isNaturalProp(tileType: string): boolean {
-        return tileType === "Tree" || tileType === "Rock" || tileType === "Boulder" || tileType === "Bush";
+        return (
+            tileType === "Tree" ||
+            tileType === "Rock" ||
+            tileType === "Boulder" ||
+            tileType === "Bush" ||
+            tileType === "Sapling" ||
+            tileType === "Herb" ||
+            tileType === "Flower" ||
+            tileType === "Vine" ||
+            tileType === "Thornvine"
+        );
     }
 
     private tileClickTopPad(tileType: string): number {
         if (tileType === "StoneWall" || tileType === "WoodWall") {
             return WALL_HEIGHT_PX;
         }
-        if (tileType === "Tree") {
+        if (tileType === "Tree" || tileType === "Thornvine") {
             return 22;
         }
         if (tileType === "Boulder") {
@@ -2613,8 +2628,16 @@ export class WorldCanvasRenderer {
         if (!tileType) {
             return "Terrain";
         }
-        if (tileType === "Tree" || tileType === "Bush") {
-            return "Wood";
+        if (
+            tileType === "Tree" ||
+            tileType === "Bush" ||
+            tileType === "Sapling" ||
+            tileType === "Herb" ||
+            tileType === "Flower" ||
+            tileType === "Vine" ||
+            tileType === "Thornvine"
+        ) {
+            return "Flora";
         }
         if (tileType === "Rock" || tileType === "Boulder") {
             return "Stone";
@@ -2626,8 +2649,18 @@ export class WorldCanvasRenderer {
         switch (tileType) {
             case "Tree":
                 return "Cut Wood when broken";
+            case "Sapling":
+                return "Young timber + chance of Tree Seed";
             case "Bush":
                 return "Plant Fiber when broken";
+            case "Herb":
+                return "Herb Leaf + Plant Fiber when broken";
+            case "Flower":
+                return "Plant Fiber + Flower Seed when broken";
+            case "Vine":
+                return "Plant Fiber when broken";
+            case "Thornvine":
+                return "Hostile thorns; drops Thornvine Seed + fiber";
             case "Rock":
                 return "Rough Stone when broken";
             case "Boulder":
@@ -2964,6 +2997,13 @@ export class WorldCanvasRenderer {
             ctx.beginPath();
             ctx.arc(cx + 6, sy + s * 0.2, s * 0.14, 0, Math.PI * 2);
             ctx.fill();
+        } else if (tile.tileType === "Sapling") {
+            ctx.fillStyle = "#6b4423";
+            ctx.fillRect(cx - 2, sy + s * 0.5, 4, s * 0.28);
+            ctx.fillStyle = "#65a30d";
+            ctx.beginPath();
+            ctx.arc(cx + wobble * 0.4, sy + s * 0.42, s * 0.16, 0, Math.PI * 2);
+            ctx.fill();
         } else if (tile.tileType === "Bush") {
             ctx.fillStyle = "#3f6212";
             ctx.beginPath();
@@ -2975,6 +3015,56 @@ export class WorldCanvasRenderer {
             ctx.beginPath();
             ctx.arc(cx - 2, sy + s * 0.48, s * 0.1, 0, Math.PI * 2);
             ctx.fill();
+        } else if (tile.tileType === "Herb") {
+            ctx.fillStyle = "#4d7c0f";
+            ctx.beginPath();
+            ctx.ellipse(cx - 4, sy + s * 0.62, s * 0.1, s * 0.16, -0.3, 0, Math.PI * 2);
+            ctx.ellipse(cx + 5, sy + s * 0.64, s * 0.09, s * 0.14, 0.35, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#a3e635";
+            ctx.beginPath();
+            ctx.arc(cx, sy + s * 0.52, 3, 0, Math.PI * 2);
+            ctx.fill();
+        } else if (tile.tileType === "Flower") {
+            ctx.fillStyle = "#3f6212";
+            ctx.fillRect(cx - 1, sy + s * 0.52, 2, s * 0.22);
+            ctx.fillStyle = "#e879f9";
+            for (const [ox, oy] of [[-5, -2], [5, -2], [0, -7], [0, 3]] as const) {
+                ctx.beginPath();
+                ctx.arc(cx + ox, sy + s * 0.48 + oy, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.fillStyle = "#fde047";
+            ctx.beginPath();
+            ctx.arc(cx, sy + s * 0.48, 3, 0, Math.PI * 2);
+            ctx.fill();
+        } else if (tile.tileType === "Vine") {
+            ctx.strokeStyle = "#15803d";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(sx + 10, sy + s * 0.78);
+            ctx.quadraticCurveTo(cx - 6, sy + s * 0.4, sx + s - 12, sy + s * 0.2);
+            ctx.stroke();
+            ctx.fillStyle = "#4ade80";
+            ctx.beginPath();
+            ctx.ellipse(cx + 4, sy + s * 0.36, 6, 4, 0.5, 0, Math.PI * 2);
+            ctx.fill();
+        } else if (tile.tileType === "Thornvine") {
+            ctx.strokeStyle = "#7f1d1d";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(sx + 12, sy + s * 0.8);
+            ctx.quadraticCurveTo(cx + 8, sy + s * 0.35, sx + s - 10, sy + s * 0.18);
+            ctx.stroke();
+            ctx.fillStyle = "#b91c1c";
+            for (const [ox, oy] of [[-6, 8], [4, -4], [10, 12]] as const) {
+                ctx.beginPath();
+                ctx.moveTo(cx + ox, sy + s * 0.5 + oy);
+                ctx.lineTo(cx + ox + 5, sy + s * 0.5 + oy - 8);
+                ctx.lineTo(cx + ox + 2, sy + s * 0.5 + oy);
+                ctx.closePath();
+                ctx.fill();
+            }
         } else if (tile.tileType === "Boulder") {
             ctx.fillStyle = "#44403c";
             ctx.beginPath();
@@ -3258,7 +3348,14 @@ export class WorldCanvasRenderer {
         const sy = this.worldToScreenY(tileY, height, brushZ);
         const s = PIXELS_PER_UNIT;
         const isErase = this.buildBrushType === "Empty";
-        const isFlora = this.buildBrushType === "Tree" || this.buildBrushType === "Bush";
+        const isFlora =
+            this.buildBrushType === "Tree" ||
+            this.buildBrushType === "Bush" ||
+            this.buildBrushType === "Sapling" ||
+            this.buildBrushType === "Herb" ||
+            this.buildBrushType === "Flower" ||
+            this.buildBrushType === "Vine" ||
+            this.buildBrushType === "Thornvine";
         const isStoneProp = this.buildBrushType === "Rock" || this.buildBrushType === "Boulder";
         const brushName = FRIENDLY_TILE_NAMES[this.buildBrushType] ?? this.buildBrushType;
 

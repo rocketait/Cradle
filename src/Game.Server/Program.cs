@@ -128,6 +128,18 @@ await using (var scope = app.Services.CreateAsyncScope())
             WorldMap.BuildStarterResourceNodes(gameSettings.StartingZoneId));
         await configRepository.SetValueAsync("StarterResourceNodesSeeded", "true");
     }
+
+    // Existing valleys that already seeded trees/bushes still get herb/flower/vine/thornvine once.
+    var extraFloraFlag = await configRepository.GetValueAsync("StarterExtraFloraSeeded");
+    var seededExtraFlora = 0;
+    if (!string.Equals(extraFloraFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        seededExtraFlora = await worldTileRepository.SeedMissingTilesAsync(
+            gameSettings.StartingZoneId,
+            FloraCatalog.BuildStarterExtraFlora(gameSettings.StartingZoneId));
+        await configRepository.SetValueAsync("StarterExtraFloraSeeded", "true");
+    }
+
     var allWorldTiles = await worldTileRepository.GetAllAsync();
     tickEngine.LoadWorldTiles(allWorldTiles);
     var allTerrainVertices = await worldTileRepository.GetAllTerrainVerticesAsync();
@@ -186,13 +198,12 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync("StarterWorldContainersSeeded", "true");
     }
 
+    // Players craft and place their own Workbench / Sawmill / Forge kits — do not gift free valley stations.
+    // Keep BuildStarterCraftStations for tests; mark the seed flag so older startup paths stay idempotent.
     var craftStationsFlag = await configRepository.GetValueAsync("StarterCraftStationsSeeded");
     var seededCraftStations = 0;
     if (!string.Equals(craftStationsFlag, "true", StringComparison.OrdinalIgnoreCase))
     {
-        seededCraftStations = await inventoryRepository.SeedMissingCraftStationsAsync(
-            gameSettings.StartingZoneId,
-            InventoryRules.BuildStarterCraftStations(gameSettings.StartingZoneId));
         await configRepository.SetValueAsync("StarterCraftStationsSeeded", "true");
     }
 
@@ -209,7 +220,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     tickEngine.LoadWorldContainers(allWorldContainers);
 
     app.Logger.LogInformation(
-        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded resource nodes: {SeededResourceNodes}, seeded auras: {SeededAuras}, seeded containers: {SeededContainers}, seeded craft stations: {SeededCraftStations}, seeded craft mats: {SeededCraftMats}).",
+        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded resource nodes: {SeededResourceNodes}, seeded extra flora: {SeededExtraFlora}, seeded auras: {SeededAuras}, seeded containers: {SeededContainers}, seeded craft stations: {SeededCraftStations}, seeded craft mats: {SeededCraftMats}).",
         allWorldTiles.Count,
         allTerrainVertices.Count,
         allAuraSources.Count,
@@ -217,6 +228,7 @@ await using (var scope = app.Services.CreateAsyncScope())
         allWorldContainers.Count,
         seededTiles,
         seededResourceNodes,
+        seededExtraFlora,
         seededAuras,
         seededContainers,
         seededCraftStations,

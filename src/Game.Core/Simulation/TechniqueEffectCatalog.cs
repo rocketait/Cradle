@@ -25,6 +25,11 @@ public sealed record LifeStrikeEffectSpec(
     float WitherDamageTakenAmp,
     float BaseDamageScale);
 
+/// <summary>Life Madra nurturing living flora (heal tile HP / mature saplings). Weak vs non-living by design.</summary>
+public sealed record LifeGrowthEffectSpec(
+    float FloraHealAmount,
+    float AreaFloraHealAmount);
+
 public static class TechniqueEffectCatalog
 {
     public static EnforcerEffectSpec ResolveEnforcer(string aspect, string target, float power)
@@ -109,6 +114,14 @@ public static class TechniqueEffectCatalog
             WitherMovePenalty: 0.22f * p,
             WitherDamageTakenAmp: 0.18f * p,
             BaseDamageScale: 0.35f);
+    }
+
+    public static LifeGrowthEffectSpec ResolveLifeGrowth(float power)
+    {
+        var p = MathF.Max(0.25f, power);
+        return new LifeGrowthEffectSpec(
+            FloraHealAmount: 28f * p,
+            AreaFloraHealAmount: 12f * p);
     }
 
     public static bool IsPhantomHandsForger(string aspect, string forgerShape) =>

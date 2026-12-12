@@ -19,6 +19,7 @@ public static class SkillCatalog
         public const string StoneCutting = "stone-cutting";
         public const string Repairing = "repairing";
         public const string Blacksmithing = "blacksmithing";
+        public const string Farming = "farming";
         public const string ManaManipulation = "mana-manipulation";
     }
 
@@ -58,6 +59,10 @@ public static class SkillCatalog
             "Forging tools and shaping scrap metal. Mundane crafts only — not Soulsmithing.",
             SkillEffectFlags.Speed | SkillEffectFlags.Quality, SoftGateLevel: 1f, SortOrder: 90),
 
+        new(Ids.Farming, "Farming", Ids.Digging,
+            "Planting seeds and tending valley flora. Soft gates planting casts; does not rewrite cultivation.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Yield, SoftGateLevel: 1f, SortOrder: 95),
+
         // Display / soft XP only — does not rewrite Sacred Arts formulas.
         new(Ids.ManaManipulation, "Mana Manipulation", null,
             "How readily you settle new techniques into your spirit. Gains when casting or weaving; mirrors practice already underway.",
@@ -81,6 +86,7 @@ public static class SkillCatalog
         new(SkillActionKinds.CraftStone, Ids.Masonry, Difficulty: 1.2f, DefaultCastSeconds: 2.8f),
         new(SkillActionKinds.ProcessMetal, Ids.Blacksmithing, Difficulty: 1.15f, DefaultCastSeconds: 3f),
         new(SkillActionKinds.CraftMetal, Ids.Blacksmithing, Difficulty: 1.25f, DefaultCastSeconds: 3.5f),
+        new(SkillActionKinds.PlantSeed, Ids.Farming, Difficulty: 1.0f, DefaultCastSeconds: FloraCatalog.PlantCastSeconds),
         new(SkillActionKinds.RepairWood, Ids.Repairing, Difficulty: 1.1f, DefaultCastSeconds: ResourceDropRules.DefaultRepairCastSeconds),
         new(SkillActionKinds.RepairStone, Ids.Repairing, Difficulty: 1.15f, DefaultCastSeconds: ResourceDropRules.DefaultRepairCastSeconds),
         new(SkillActionKinds.CastTechnique, Ids.ManaManipulation, Difficulty: 0.85f),

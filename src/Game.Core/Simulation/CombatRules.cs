@@ -48,7 +48,9 @@ public static class CombatRules
         WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
         WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
         WorldTileTypes.StairsEast or WorldTileTypes.StairsWest or
-        WorldTileTypes.Tree or WorldTileTypes.Bush => DamageTargetMaterial.Wood,
+        WorldTileTypes.Tree or WorldTileTypes.Bush or WorldTileTypes.Sapling or
+        WorldTileTypes.Herb or WorldTileTypes.Flower or WorldTileTypes.Vine or
+        WorldTileTypes.Thornvine => DamageTargetMaterial.Wood,
         _ => DamageTargetMaterial.Terrain
     };
 
