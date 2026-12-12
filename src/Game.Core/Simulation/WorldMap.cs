@@ -364,6 +364,21 @@ public sealed class WorldMap
     }
 
     /// <summary>
+    /// World Z used for natural-prop reach, hazards, and outdoor visibility — grounds legacy Z=0 hill flora.
+    /// </summary>
+    public float GetPropWorldZ(WorldTile tile)
+    {
+        var groundZ = GetTerrainHeight(tile.ZoneId, tile.TileX + 0.5f, tile.TileY + 0.5f);
+        return WorldTileTypes.ResolveGroundedPropZ(tile.TileType, tile.Z, groundZ);
+    }
+
+    public float GetPropWorldZ(string zoneId, int tileX, int tileY, float storedZ, string tileType)
+    {
+        var groundZ = GetTerrainHeight(zoneId, tileX + 0.5f, tileY + 0.5f);
+        return WorldTileTypes.ResolveGroundedPropZ(tileType, storedZ, groundZ);
+    }
+
+    /// <summary>
     /// Computes the local slope gradient magnitude across the current 1x1 terrain quad.
     /// Gentle rolling hills stay well below ~0.35; steep sculpted cliffs (> MaxWalkableSlope) block walking.
     /// </summary>
@@ -637,7 +652,8 @@ public sealed class WorldMap
                 {
                     foreach (var tile in tiles)
                     {
-                        if (MathF.Abs(tile.Z - centerZ) <= zTolerance)
+                        var tileWorldZ = GetPropWorldZ(tile);
+                        if (MathF.Abs(tileWorldZ - centerZ) <= zTolerance)
                         {
                             results.Add(tile.Clone());
                         }
@@ -1096,13 +1112,16 @@ public sealed class WorldMap
         void Add(int x, int y, string type)
         {
             var maxHp = WorldTileTypes.GetDefaultMaxHealth(type);
+            var groundZ = TerrainHeightmap.EvaluateBaseZ(zoneId, x + 0.5f, y + 0.5f);
+            var placeZ = WorldTileTypes.SnapZ(
+                WorldTileTypes.ResolveGroundedPropZ(type, 0f, groundZ));
             list.Add(new WorldTile
             {
                 Id = Guid.NewGuid(),
                 ZoneId = zoneId,
                 TileX = x,
                 TileY = y,
-                Z = 0f,
+                Z = placeZ,
                 TileType = type,
                 Health = maxHp,
                 MaxHealth = maxHp,

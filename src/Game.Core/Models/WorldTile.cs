@@ -67,6 +67,38 @@ public static class WorldTileTypes
     public static bool IsNaturalProp(string tileType) =>
         tileType is Tree or Rock or Boulder or Bush or Sapling or Herb or Flower or Vine or Thornvine;
 
+    /// <summary>
+    /// Effective world Z for trees/rocks/plants sitting on open terrain.
+    /// Seeded and older rows often store <c>Z = 0</c> even on rolling hills; treat those as grounded to the
+    /// heightfield so they are not mistaken for subterranean cellar tiles and so vertical reach matches the hillside.
+    /// True elevated props (roofs/platforms) and deep cellar placements keep their stored Z.
+    /// </summary>
+    public static float ResolveGroundedPropZ(string? tileType, float storedZ, float terrainZ)
+    {
+        if (!IsNaturalProp(Normalize(tileType)))
+        {
+            return SnapZ(storedZ);
+        }
+
+        var z = SnapZ(storedZ);
+        if (z <= terrainZ + 0.25f)
+        {
+            // Already flush with (or slightly above) the local hillside.
+            if (z >= terrainZ - 0.15f)
+            {
+                return terrainZ;
+            }
+
+            // Legacy flat-Z seed data on elevated terrain — not a true underground plant.
+            if (MathF.Abs(z) <= 0.01f && terrainZ > 0.15f)
+            {
+                return terrainZ;
+            }
+        }
+
+        return z;
+    }
+
     /// <summary>Flora that Life Madra can nurture (heal / mature). Rocks and walls stay non-living.</summary>
     public static bool IsLivingFlora(string? tileType)
     {

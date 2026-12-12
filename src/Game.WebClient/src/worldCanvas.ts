@@ -17,7 +17,7 @@ import {
     WorldStateSnapshot,
     WorldTileSnapshot
 } from "./models.js";
-import { getTerrainVertexZ, sampleTerrainHeight } from "./terrainHeightmap.js";
+import { getTerrainVertexZ, resolveGroundedPropZ, sampleTerrainHeight } from "./terrainHeightmap.js";
 
 /**
  * Spatial grid constants matching Game.Core.Spatial.ChunkCoord (16x16 units per chunk).
@@ -1095,6 +1095,16 @@ export class WorldCanvasRenderer {
         return getTerrainVertexZ(this.currentZoneId, vx, vy, this.terrainOverrides);
     }
 
+    /** Draw/sort/cull Z for natural props — grounds legacy Z=0 flora on hills. */
+    private getNaturalPropWorldZ(tile: WorldTileSnapshot): number {
+        const groundZ = this.getTerrainHeight(tile.tileX + 0.5, tile.tileY + 0.5);
+        return resolveGroundedPropZ(tile.tileType, tile.z, groundZ);
+    }
+
+    private getTileWorldZ(tile: WorldTileSnapshot): number {
+        return this.isNaturalProp(tile.tileType) ? this.getNaturalPropWorldZ(tile) : tile.z;
+    }
+
     private isTerrainSculptBrush(brushType: string): boolean {
         return (
             brushType === "TerrainRaise" ||
@@ -1348,29 +1358,32 @@ export class WorldCanvasRenderer {
         const s = PIXELS_PER_UNIT;
         const visibleTiles = this.worldTiles
             .filter((t) => {
+                const worldZ = this.getTileWorldZ(t);
                 const tileGroundZ = this.getTerrainHeight(t.tileX + 0.5, t.tileY + 0.5);
-                const isSubterranean = t.z < tileGroundZ - 0.15;
-                if (!isUnderground && isSubterranean && !(this.isStairType(t.tileType) && t.z + 1.0 >= tileGroundZ - 0.05)) {
+                const isSubterranean = worldZ < tileGroundZ - 0.15;
+                if (!isUnderground && isSubterranean && !(this.isStairType(t.tileType) && worldZ + 1.0 >= tileGroundZ - 0.05)) {
                     return false;
                 }
-                const isElevatedAboveGround = t.z > tileGroundZ + 0.25;
-                const isAbove = t.z - selfZ > 0.30 || (isUnderground && t.z >= selfTerrainZ - 0.01);
+                const isElevatedAboveGround = worldZ > tileGroundZ + 0.25;
+                const isAbove = worldZ - selfZ > 0.30 || (isUnderground && worldZ >= selfTerrainZ - 0.01);
                 if (isAbove && this.upperLayerVisibility <= 0.02 && (isUnderground || isElevatedAboveGround)) {
                     return false;
                 }
                 return true;
             })
-            .sort((a, b) => b.z - a.z || b.tileY - a.tileY);
+            .sort((a, b) => this.getTileWorldZ(b) - this.getTileWorldZ(a) || b.tileY - a.tileY);
 
         for (const tile of visibleTiles) {
+            const worldZ = this.getTileWorldZ(tile);
             const tx = this.worldToScreenX(tile.tileX, w);
-            const ty = this.worldToScreenY(tile.tileY, h, tile.z);
+            const ty = this.worldToScreenY(tile.tileY, h, worldZ);
             const topPad = this.tileClickTopPad(tile.tileType);
             if (sx >= tx && sx <= tx + s && sy >= ty - topPad && sy <= ty + s) {
                 this.inspectedTarget = {
                     kind: "tile",
                     tileX: tile.tileX,
                     tileY: tile.tileY,
+                    // Keep stored SQL Z for erase/repair lookups; render uses grounded worldZ above.
                     focusZ: tile.z
                 };
                 this.renderInspectCard(true);
@@ -1924,7 +1937,11 @@ export class WorldCanvasRenderer {
         }
 
         const sx = this.worldToScreenX(target.tileX, width);
-        const sy = this.worldToScreenY(target.tileY, height, target.focusZ);
+        const highlightTile = this.worldTiles.find(
+            (t) => t.tileX === target.tileX && t.tileY === target.tileY && Math.abs(t.z - target.focusZ) < 0.05
+        );
+        const highlightZ = highlightTile ? this.getTileWorldZ(highlightTile) : target.focusZ;
+        const sy = this.worldToScreenY(target.tileY, height, highlightZ);
         const s = PIXELS_PER_UNIT;
         ctx.fillStyle = "rgba(250, 204, 21, 0.14)";
         ctx.fillRect(sx, sy, s, s);
@@ -2235,7 +2252,8 @@ export class WorldCanvasRenderer {
         const layerSet = new Set<number>([0]);
         const buildingColumnSet = new Set<string>();
         for (const tile of this.worldTiles) {
-            const tz = Math.round(tile.z * 4) / 4;
+            const worldZ = this.getTileWorldZ(tile);
+            const tz = Math.round(worldZ * 4) / 4;
             layerSet.add(tz);
             buildingColumnSet.add(`${tile.tileX},${tile.tileY}`);
             if (this.isStairType(tile.tileType)) {
@@ -2294,7 +2312,8 @@ export class WorldCanvasRenderer {
 
             const hideCutawayUpperStories = isAbove && this.upperLayerVisibility <= 0.02 && !isEditingThisUpperLayer;
             for (const tile of this.worldTiles) {
-                const tz = Math.round(tile.z * 4) / 4;
+                const worldZ = this.getTileWorldZ(tile);
+                const tz = Math.round(worldZ * 4) / 4;
                 const tileGroundZ = this.getTerrainHeight(tile.tileX + 0.5, tile.tileY + 0.5);
                 const isSubterraneanTile = tz < tileGroundZ - 0.15;
                 const isElevatedAboveGround = tz > tileGroundZ + 0.25;
@@ -2313,6 +2332,7 @@ export class WorldCanvasRenderer {
                 }
 
                 // Hide underground cellar tiles whenever viewer is above the local terrain surface.
+                // Grounded natural props (incl. legacy Z=0 hill flora) use worldZ above and are not cellars.
                 if (!isUnderground && isSubterraneanTile && Math.abs(tz - selfLayerZ) > 0.01) {
                     continue;
                 }
@@ -2473,15 +2493,16 @@ export class WorldCanvasRenderer {
             }
 
             for (const tile of naturalTiles) {
+                const propZ = this.getNaturalPropWorldZ(tile);
                 const tileGroundZ = this.getTerrainHeight(tile.tileX + 0.5, tile.tileY + 0.5);
-                const isUpperStoryTile = isAbove && (isUnderground || tile.z > tileGroundZ + 0.25);
+                const isUpperStoryTile = isAbove && (isUnderground || propZ > tileGroundZ + 0.25);
                 drawables.push({
                     sortY: tile.tileY + 0.72,
                     sortX: tile.tileX + 0.5,
                     draw: () => {
                         ctx.save();
                         ctx.globalAlpha = isUpperStoryTile ? upperStoryAlpha : 1.0;
-                        this.drawNaturalProp(ctx, w, h, tile, shadeAlpha, isUpperStoryTile, localPlayer);
+                        this.drawNaturalProp(ctx, w, h, tile, shadeAlpha, isUpperStoryTile, localPlayer, propZ);
                         ctx.restore();
                     }
                 });
@@ -2959,10 +2980,12 @@ export class WorldCanvasRenderer {
         tile: WorldTileSnapshot,
         shadeAlpha: number,
         isAbove: boolean,
-        localPlayer: WorldEntityView | null
+        localPlayer: WorldEntityView | null,
+        drawZ?: number
     ): void {
+        const propZ = drawZ ?? this.getNaturalPropWorldZ(tile);
         const sx = Math.floor(this.worldToScreenX(tile.tileX, width));
-        const sy = Math.floor(this.worldToScreenY(tile.tileY, height, tile.z));
+        const sy = Math.floor(this.worldToScreenY(tile.tileY, height, propZ));
         const s = PIXELS_PER_UNIT;
         if (sx + s < -20 || sx > width + 20 || sy + s < -64 || sy > height + 20) {
             return;

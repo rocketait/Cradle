@@ -1,4 +1,5 @@
 using Game.Core.Models;
+using Game.Core.Spatial;
 
 namespace Game.Core.Simulation;
 
@@ -98,13 +99,16 @@ public static class FloraCatalog
         void Add(int x, int y, string type)
         {
             var maxHp = WorldTileTypes.GetDefaultMaxHealth(type);
+            var groundZ = TerrainHeightmap.EvaluateBaseZ(zoneId, x + 0.5f, y + 0.5f);
+            var placeZ = WorldTileTypes.SnapZ(
+                WorldTileTypes.ResolveGroundedPropZ(type, 0f, groundZ));
             list.Add(new WorldTile
             {
                 Id = Guid.NewGuid(),
                 ZoneId = zoneId,
                 TileX = x,
                 TileY = y,
-                Z = 0f,
+                Z = placeZ,
                 TileType = type,
                 Health = maxHp,
                 MaxHealth = maxHp,
