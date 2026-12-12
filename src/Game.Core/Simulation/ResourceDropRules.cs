@@ -9,11 +9,12 @@ public static class ResourceDropRules
 {
     public const string CutWoodId = "cut-wood";
     public const string RoughStoneId = "rough-stone";
-    /// <summary>Forged Earth Madra stone — looks like quarry stone but excluded from default build/repair spends.</summary>
+    /// <summary>Forged Earth Madra stone — looks like quarry stone but excluded from default build/repair spends and mundane craft inputs.</summary>
     public const string CondensedStoneId = "condensed-stone";
     public const string PlantFiberId = "plant-fiber";
     public const string DirtId = "dirt";
     public const string CharcoalId = "charcoal";
+    /// <summary>Empty wooden bucket (mundane craft output; water-fill uses <see cref="WoodenBucketWaterId"/>).</summary>
     public const string WoodenBucketId = "wooden-bucket";
     public const string WoodenBucketWaterId = "wooden-bucket-water";
 
@@ -27,12 +28,6 @@ public static class ResourceDropRules
     public const float DefaultRepairCastSeconds = 2.2f;
 
     public const string IronHammerId = "iron-hammer";
-
-    /// <summary>Empty wooden bucket (mundane craft output). Water-fill behavior may land separately.</summary>
-    public const string WoodenBucketId = "wooden-bucket";
-
-    /// <summary>Forged-Earth lookalike — never a mundane craft input (distinct from <see cref="RoughStoneId"/>).</summary>
-    public const string CondensedStoneId = "condensed-stone";
 
     /// <summary>One shovel Dig/Raise step moves terrain by 0.25 Z and transfers this many Dirt.</summary>
     public const int DirtPerSculptStep = 1;
