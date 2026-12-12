@@ -199,6 +199,9 @@ public static class TechniqueCatalog
         new(0.46f, -0.66f), new(0.78f, -1.00f)
     ];
 
+    // Force Forger Orb (Phantom Hands): Reuse proven Life Blossom Orb geometry (classifier-stable)
+    private static readonly PathPoint[] ForcePhantomHandsPath = LifeForgerPath;
+
     // RULERS (7 distinct intricate outer aura sigils — comfortable ~6.5-9.0 units to trace smoothly in one drag!)
     private static readonly PathPoint[] FireRulerPath = BuildStarRulerSigil(lobes: 5, loops: 1.15f, baseR: 0.90f, amp: 0.16f, startAngle: -MathF.PI / 2f, cw: true);
     private static readonly PathPoint[] WaterRulerPath = BuildSpiralRulerSigil();
@@ -332,19 +335,19 @@ public static class TechniqueCatalog
         new("earth-titans-shell", "Titan's Shell", AuraAspects.Earth, TechniqueTypes.Enforcer, EnforcerTargets.FullBody, ForgerShapes.None,
             "Anchor Earth Madra in a heavy squared torso frame to harden your channels against strain.", EarthEnforcerPath),
         new("earth-obsidian-bulwark", "Obsidian Bulwark", AuraAspects.Earth, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Shield,
-            "Forge a heavy rectangular stone monolith wall off your lower-right side.", EarthForgerPath),
+            "Forge a heavy rectangular stone monolith wall and condense leftover Earth Madra into Condensed Stone.", EarthForgerPath),
         new("earth-tectonic-quake", "Tectonic Quake", AuraAspects.Earth, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
             "Jagged hexagonal seismic sigil commanding ambient Earth Vital Aura to shatter the ground (requires Earth aura!).", EarthRulerPath),
 
         // --- LIFE ---
         new("life-vital-pulse", "Vital Pulse", AuraAspects.Life, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
-            "Arc vibrant Life Madra up from your core through your heart and out your upper-left arm.", LifeStrikerPath),
+            "Arc Life Madra to knit your own wounds (overheal risks fragility) and wither a living foe's lifeline.", LifeStrikerPath),
         new("life-verdant-surge", "Verdant Surge", AuraAspects.Life, TechniqueTypes.Enforcer, EnforcerTargets.FullBody, ForgerShapes.None,
-            "Circulate restorative Life loops through your crown, heart, and core to soothe strain.", LifeEnforcerPath),
+            "Circulate restorative Life loops for steady healing — excess vitality overflows and leaves you briefly vulnerable.", LifeEnforcerPath),
         new("life-blossom", "Life Blossom", AuraAspects.Life, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Orb,
             "Forge a radiant Life Orb off your lower-left hand that pulses gently in the world.", LifeForgerPath),
         new("life-blooming-sanctuary", "Blooming Sanctuary", AuraAspects.Life, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
-            "4-petal outer lotus sigil awakening surrounding Life Vital Aura into an emerald sanctuary (requires Life aura!).", LifeRulerPath),
+            "4-petal lotus sigil turning Life Vital Aura into a healing sanctuary (requires Life aura!).", LifeRulerPath),
 
         // --- SWORD ---
         new("sword-rippling-sword", "Rippling Sword", AuraAspects.Sword, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
@@ -363,6 +366,8 @@ public static class TechniqueCatalog
             "Coil heavy kinetic Force loops around your left arm for devastating strikes.", ForceEnforcerPath),
         new("force-aegis-prism", "Aegis Prism", AuraAspects.Force, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Shield,
             "Forge a crisp violet diamond Force prism above your right shoulder.", ForceForgerPath),
+        new("force-phantom-hands", "Phantom Hands", AuraAspects.Force, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Orb,
+            "Shape Force Madra into ghostly pack-hands that follow you like a mule for a few minutes, then drop what they carry.", ForcePhantomHandsPath),
         new("force-gravity-crush", "Gravity Crush", AuraAspects.Force, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
             "3-lobe pinched gravity halo commanding surrounding Force Vital Aura to crush downward (requires Force aura!).", ForceRulerPath)
     ];

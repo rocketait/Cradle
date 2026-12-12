@@ -8,6 +8,18 @@ export interface AccountDto {
     createdAt: string;
 }
 
+export interface PlayerCoreDto {
+    id: string;
+    characterId: string;
+    coreIndex: number;
+    name: string;
+    aspectCompositionJson: string;
+    activeCyclingTechnique: string;
+    madraCurrent: number;
+    madraMax: number;
+    coreDensity: number;
+}
+
 export interface PlayerCharacterDto {
     id: string;
     accountId: string;
@@ -41,6 +53,7 @@ export interface PlayerCharacterDto {
     activeCoreId?: string | null;
     coreSplitRetentionRatio?: number;
     coreSwitchStrainCost?: number;
+    cores?: PlayerCoreDto[] | null;
     version: number;
     createdAt: string;
     lastSeenAt: string;
@@ -433,6 +446,22 @@ export interface RulerZoneSnapshot {
     progress: number;
 }
 
+export interface WorldFieldEffectSnapshot {
+    fieldId: string;
+    ownerCharacterId?: string | null;
+    kind: string;
+    source: string;
+    aspect: string;
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+    intensity: number;
+    remainingRatio: number;
+    colorHint: string;
+    canPromoteToPersistent: boolean;
+}
+
 export interface PlayerCoreSnapshot {
     coreAspect: string;
     aspectSummary: string;
@@ -661,6 +690,7 @@ export interface WorldStateSnapshot {
     activeEffects: StrikerEffectSnapshot[] | null;
     forgedConstructs?: ForgedConstructSnapshot[] | null;
     rulerZones?: RulerZoneSnapshot[] | null;
+    worldFields?: WorldFieldEffectSnapshot[] | null;
     worldTiles?: WorldTileSnapshot[] | null;
     terrainVertices?: TerrainVertexSnapshot[] | null;
     damageEvents?: DamageEventSnapshot[] | null;

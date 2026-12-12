@@ -34,4 +34,18 @@ public sealed record StrikerCastResult(
 public sealed record UpdateCultivationRequest(
     string? Stage,
     string? CoreAspect,
-    float? CoreDensity);
+    float? CoreDensity,
+    Guid? CoreId = null,
+    string? SecondaryAspect = null,
+    float? SecondaryWeight = null,
+    float? MadraCurrent = null,
+    float? MadraMax = null,
+    bool FillMadra = false,
+    float? Health = null,
+    bool FillHealth = false,
+    float? ChannelHeat = null,
+    bool ClearChannelBurn = false,
+    float? X = null,
+    float? Y = null,
+    float? Z = null,
+    bool ActivateCore = false);

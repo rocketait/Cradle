@@ -13,6 +13,7 @@ import {
     VitalAuraCell,
     WorldContainerSnapshot,
     WorldEntityView,
+    WorldFieldEffectSnapshot,
     WorldStateSnapshot,
     WorldTileSnapshot
 } from "./models.js";
@@ -195,6 +196,7 @@ export class WorldCanvasRenderer {
     private activeEffects: StrikerEffectSnapshot[] = [];
     private forgedConstructs: ForgedConstructSnapshot[] = [];
     private rulerZones: RulerZoneSnapshot[] = [];
+    private worldFields: WorldFieldEffectSnapshot[] = [];
     private worldContainers: WorldContainerSnapshot[] = [];
     private onOpenInventoryContainer: ((containerId: string) => void) | null = null;
     private onPickupWorldItem: ((containerId: string) => Promise<void>) | null = null;
@@ -417,6 +419,7 @@ export class WorldCanvasRenderer {
         this.activeEffects = [];
         this.forgedConstructs = [];
         this.rulerZones = [];
+        this.worldFields = [];
         this.worldTiles = [];
         this.damageEvents = [];
         this.worldContainers = [];
@@ -606,6 +609,7 @@ export class WorldCanvasRenderer {
         this.activeEffects = snapshot.activeEffects ?? [];
         this.forgedConstructs = snapshot.forgedConstructs ?? [];
         this.rulerZones = snapshot.rulerZones ?? [];
+        this.worldFields = snapshot.worldFields ?? [];
         this.worldTiles = snapshot.worldTiles ?? [];
         this.damageEvents = snapshot.damageEvents ?? [];
         this.worldContainers = snapshot.worldContainers ?? [];
@@ -2210,6 +2214,9 @@ export class WorldCanvasRenderer {
         for (const rz of this.rulerZones) {
             layerSet.add(Math.round((rz.centerZ ?? 0) * 4) / 4);
         }
+        for (const field of this.worldFields) {
+            layerSet.add(Math.round((field.z ?? 0) * 4) / 4);
+        }
         for (const fx of this.activeEffects) {
             layerSet.add(Math.round((fx.originZ ?? 0) * 4) / 4);
         }
@@ -2394,6 +2401,11 @@ export class WorldCanvasRenderer {
             const layerRulers = this.rulerZones.filter((rz) => Math.abs(Math.round((rz.centerZ ?? 0) * 4) / 4 - layerZ) <= 0.01);
             if (layerRulers.length > 0) {
                 this.drawRulerZones(ctx, w, h, layerRulers);
+            }
+
+            const layerFields = this.worldFields.filter((f) => Math.abs(Math.round((f.z ?? 0) * 4) / 4 - layerZ) <= 0.01);
+            if (layerFields.length > 0) {
+                this.drawWorldFields(ctx, w, h, layerFields);
             }
 
             // Pass B: Y-sorted 2.5D vertical walls, railings, forged constructs, and player entities.
@@ -3751,6 +3763,65 @@ export class WorldCanvasRenderer {
             ctx.restore();
         }
         ctx.restore();
+    }
+
+    private drawWorldFields(
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        fields: WorldFieldEffectSnapshot[]
+    ): void {
+        ctx.save();
+        for (const field of fields) {
+            const sx = this.worldToScreenX(field.x, width);
+            const sy = this.worldToScreenY(field.y, height, field.z ?? 0);
+            const fade = Math.min(1, Math.max(0.15, field.remainingRatio));
+            const intensity = Math.min(1.6, Math.max(0.35, field.intensity ?? 1));
+            const rPx = field.radius * PIXELS_PER_UNIT;
+            const hex = field.colorHint || "#94a3b8";
+            const rgb = this.hexToRgb(hex) ?? "148, 163, 184";
+            const isBurn = (field.kind || "").toLowerCase() === "burn";
+            const isPuddle = (field.kind || "").toLowerCase() === "puddle";
+
+            const grad = ctx.createRadialGradient(sx, sy, rPx * 0.08, sx, sy, rPx);
+            grad.addColorStop(0, `rgba(${rgb}, ${(0.34 * fade * intensity).toFixed(2)})`);
+            grad.addColorStop(0.65, `rgba(${rgb}, ${(0.16 * fade).toFixed(2)})`);
+            grad.addColorStop(1, `rgba(${rgb}, 0)`);
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.ellipse(sx, sy, rPx, rPx * (isPuddle ? 0.72 : 0.88), 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = `rgba(${rgb}, ${(0.75 * fade).toFixed(2)})`;
+            ctx.lineWidth = isBurn ? 2.5 : 1.8;
+            if (isBurn) {
+                ctx.setLineDash([6, 5]);
+            }
+            ctx.beginPath();
+            ctx.ellipse(sx, sy, rPx, rPx * (isPuddle ? 0.72 : 0.88), 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
+            ctx.textAlign = "center";
+            ctx.fillStyle = `rgba(255, 255, 255, ${(0.78 * fade).toFixed(2)})`;
+            ctx.fillText(field.kind, sx, sy - rPx * 0.55 - 4);
+        }
+        ctx.restore();
+    }
+
+    private hexToRgb(hex: string): string | null {
+        const cleaned = hex.replace("#", "").trim();
+        if (cleaned.length !== 6) {
+            return null;
+        }
+        const r = Number.parseInt(cleaned.slice(0, 2), 16);
+        const g = Number.parseInt(cleaned.slice(2, 4), 16);
+        const b = Number.parseInt(cleaned.slice(4, 6), 16);
+        if ([r, g, b].some((n) => Number.isNaN(n))) {
+            return null;
+        }
+        return `${r}, ${g}, ${b}`;
     }
 
     private drawRulerZones(

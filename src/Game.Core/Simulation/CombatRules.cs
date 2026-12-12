@@ -72,7 +72,8 @@ public static class CombatRules
                 AuraAspects.Sword => 1.45f,
                 AuraAspects.Force => 1.25f,
                 AuraAspects.Water => 0.65f,
-                AuraAspects.Life => 0.65f,
+                // Life Madra struggles against non-living matter.
+                AuraAspects.Life => 0.35f,
                 _ => 1.0f
             },
             DamageTargetMaterial.Stone => aspect switch
@@ -82,6 +83,7 @@ public static class CombatRules
                 AuraAspects.Sword => 0.75f,
                 AuraAspects.Fire => 0.65f,
                 AuraAspects.Wind => 0.75f,
+                AuraAspects.Life => 0.25f,
                 _ => 1.0f
             },
             DamageTargetMaterial.Terrain => aspect switch
@@ -92,6 +94,7 @@ public static class CombatRules
                 AuraAspects.Fire => 0.55f,
                 AuraAspects.Wind => 0.55f,
                 AuraAspects.Sword => 0.60f,
+                AuraAspects.Life => 0.30f,
                 _ => 1.0f
             },
             DamageTargetMaterial.Player => EvaluatePlayerAspectMultiplier(aspect, defenderCoreAspect),
@@ -112,9 +115,10 @@ public static class CombatRules
             return 1.15f;
         }
 
+        // Life can still nick living targets, but it is intentionally soft — primary tools are heal / wither.
         if (string.Equals(attackAspect, AuraAspects.Life, StringComparison.OrdinalIgnoreCase))
         {
-            return 0.75f;
+            return 0.55f;
         }
 
         if (string.IsNullOrWhiteSpace(defenderCoreAspect))
@@ -165,7 +169,8 @@ public static class CombatRules
         var t = tuning ?? GameTuningOptions.Default;
         var densityFactor = ComputeDensityDamageMultiplier(casterCoreDensity, t);
         var (elemMult, tag) = EvaluateElementalMultiplier(attackAspect, material, defenderCoreAspect, t.WeaknessMultiplierScale);
-        var mitigation = Math.Clamp(1f - defenderMitigation, 0.25f, 1f);
+        // defenderMitigation may be negative (Wither / overheal fragility) to amplify damage up to 1.45x.
+        var mitigation = Math.Clamp(1f - defenderMitigation, 0.25f, 1.45f);
         var raw = baseDamage * t.AbilityDamageMultiplier * densityFactor * MathF.Max(0.25f, powerMultiplier) * Math.Clamp(aspectPotency, 0.25f, 1.5f) * elemMult * mitigation;
         return (MathF.Max(1f, MathF.Round(raw, 1)), tag);
     }
