@@ -274,6 +274,11 @@ namespace Game.Persistence.Migrations
                     b.Property<float>("CoreSwitchStrainCost")
                         .HasColumnType("real");
 
+                    b.Property<string>("DiscoveredRecipesJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 

@@ -130,7 +130,11 @@ Stable strings used by simulation. Prefer new tags + catalog bindings over hard-
 
 Mundane crafting recipes live in `CraftRecipeCatalog` (`combine` / `process`). Soft skill gates + item-aware Craft book listing; `RequiresDiscovery` stays hidden. Most recipes hard-require a world station (`Workbench` / `Sawmill` / `Forge` container types); `AllowsHandCraft` opts into walking crafts with optional station speed/quality bonus. Execution: `TryCraftRecipe` / hub `CraftRecipe` → pending Craft cast → `IInventoryAccess` spend/deposit. UI: Craft (R). Condensed Stone is never a mundane input.
 
-V1 starter recipes: **Saw Planks** (Sawmill), **Assemble Wooden Bucket** (Workbench), **Forge Iron Hammer** (Forge), **Twist Cordage** (hand-craft OK; Workbench bonus), **Fine Weapon Haft** (Workbench, discovery-hidden). Valley Supply Chest seeds Cut Wood / Plant Fiber / Scrap Metal / Wood Planks for playtesting (plus one-shot `StarterCraftPlaytestMatsSeeded` backfill on existing DBs). Canvas draws distinct station icons; Inspect labels Workbench / Sawmill / Forge with “Use: Craft (R)”.
+V1 starter recipes: **Saw Planks** (Sawmill), **Assemble Wooden Bucket** (Workbench), **Forge Iron Hammer** (Forge), **Twist Cordage** (hand-craft OK; Workbench bonus), **Fine Weapon Haft** (Workbench, discovery-hidden). Valley Supply Chest seeds Cut Wood / Plant Fiber / Scrap Metal / Wood Planks for playtesting (plus one-shot `StarterCraftPlaytestMatsSeeded` backfill on existing DBs). Canvas draws distinct station icons; Inspect labels Workbench / Sawmill / Forge with Craft. Entry points: Craft (R), inspect **Craft**, Inventory header **Craft**, station tab **Craft here**.
+
+**Discovery:** transfer a recipe’s full inputs into a matching craft station’s storage (existing world-container inventory). Skill-gated `RequiresDiscovery` recipes are marked known and persisted on `Characters.DiscoveredRecipesJson`. Example: Workbench + Carpentry ≥ 5 + 1× Wood Plank + 2× Cordage → Fine Weapon Haft.
+
+**Cast times:** crafts use the shared labor cast bar (pending world action). Materials spend on completion; station speed bonuses shorten the bar (floor ~0.75s).
 
 Helpers:
 

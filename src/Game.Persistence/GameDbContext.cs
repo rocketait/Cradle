@@ -88,6 +88,10 @@ public sealed class GameDbContext : DbContext
             entity.Property(c => c.AttunementAspect)
                 .HasMaxLength(32);
 
+            entity.Property(c => c.DiscoveredRecipesJson)
+                .IsRequired()
+                .HasMaxLength(4000);
+
             // Optimistic concurrency token prevents silent overwrites during write-behind flushes.
             entity.Property(c => c.Version)
                 .IsConcurrencyToken();

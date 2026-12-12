@@ -32,6 +32,7 @@ CREATE TABLE [dbo].[Characters]
     [ActiveCoreId]              UNIQUEIDENTIFIER NULL,
     [CoreSplitRetentionRatio]   REAL NOT NULL CONSTRAINT [DF_Characters_CoreSplitRetentionRatio] DEFAULT (0.4),
     [CoreSwitchStrainCost]      REAL NOT NULL CONSTRAINT [DF_Characters_CoreSwitchStrainCost] DEFAULT (14),
+    [DiscoveredRecipesJson] NVARCHAR(4000) NOT NULL CONSTRAINT [DF_Characters_DiscoveredRecipesJson] DEFAULT (N'[]'),
     [Version]       INT              NOT NULL,
     [CreatedAt]     DATETIME2(7)     NOT NULL,
     [LastSeenAt]    DATETIME2(7)     NOT NULL,

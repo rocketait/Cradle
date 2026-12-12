@@ -39,5 +39,6 @@ public sealed record CharacterStateSnapshot(
     IReadOnlyList<PlayerCore> Cores,
     IReadOnlyList<PlayerTechnique> Techniques,
     IReadOnlyList<PlayerSkill> Skills,
+    string DiscoveredRecipesJson,
     DateTime LastSeenAt,
     int NextVersion);

@@ -1024,6 +1024,7 @@ const inventoryWindow = new InventoryWindow(
         modal: byId<HTMLElement>("inventory-modal"),
         closeButton: byId<HTMLButtonElement>("btn-close-inventory"),
         refreshButton: byId<HTMLButtonElement>("btn-refresh-inventory"),
+        craftButton: byId<HTMLButtonElement>("btn-inventory-craft"),
         encumbranceBanner: byId<HTMLElement>("inv-encumbrance-banner"),
         containerTabs: byId<HTMLElement>("inv-container-tabs"),
         containerMetaCard: byId<HTMLElement>("inv-container-meta"),
@@ -1040,6 +1041,8 @@ const inventoryWindow = new InventoryWindow(
         pickupGroundItem: pickupWorldItem,
         toggleEquip: toggleContainerEquip,
         toggleFollow: toggleContainerFollow,
+        openCraftBook: () => openCraftBookFromInventory(),
+        openCraftAtStation: (station) => openCraftFromStation(station),
         onOpenChanged: (isOpen) =>
             worldCanvas.setInputPaused(
                 isOpen || characterWindow.opened || skillsWindow.opened || craftWindow.opened
@@ -1131,6 +1134,19 @@ function openCraftFromStation(station: { containerId: string; containerType: str
         skillsWindow.close();
     }
     void craftWindow.openAtStation(station.containerType, station.name);
+}
+
+function openCraftBookFromInventory(): void {
+    if (characterWindow.opened) {
+        characterWindow.close();
+    }
+    if (skillsWindow.opened) {
+        skillsWindow.close();
+    }
+    if (inventoryWindow.opened) {
+        inventoryWindow.close();
+    }
+    void craftWindow.openWindow();
 }
 
 worldCanvas.setOpenInventoryHandler((containerId) => {

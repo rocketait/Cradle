@@ -149,6 +149,7 @@ public sealed class CharacterWriteBehindBuffer
                 Cores: cachedCopy.Cores.Select(c => c.Clone()).ToArray(),
                 Techniques: cachedCopy.Techniques.Select(t => t.Clone()).ToArray(),
                 Skills: cachedCopy.Skills.Select(s => s.Clone()).ToArray(),
+                DiscoveredRecipesJson: cachedCopy.DiscoveredRecipesJson ?? "[]",
                 LastSeenAt: cachedCopy.LastSeenAt,
                 NextVersion: nextVersion);
 
@@ -290,6 +291,9 @@ public sealed class CharacterWriteBehindBuffer
                 entity.ActiveCoreId = snapshot.ActiveCoreId;
                 entity.CoreSplitRetentionRatio = snapshot.CoreSplitRetentionRatio;
                 entity.CoreSwitchStrainCost = snapshot.CoreSwitchStrainCost;
+                entity.DiscoveredRecipesJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredRecipesJson)
+                    ? "[]"
+                    : snapshot.DiscoveredRecipesJson;
                 entity.LastSeenAt = snapshot.LastSeenAt;
                 entity.Version = snapshot.NextVersion;
 
