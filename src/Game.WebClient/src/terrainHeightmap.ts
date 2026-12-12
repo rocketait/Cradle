@@ -112,3 +112,64 @@ export function resolveGroundedPropZ(tileType: string, storedZ: number, terrainZ
 
     return z;
 }
+
+/** Matches Game.Core.Spatial.LayerVisibility thresholds. */
+export const LAYER_VIS_SUBTERRANEAN_EPS = 0.15;
+export const LAYER_VIS_ELEVATED_EPS = 0.25;
+export const LAYER_VIS_ABOVE_VIEWER_EPS = 0.30;
+export const LAYER_VIS_UPPER_CUTOFF = 0.02;
+export const LAYER_VIS_OUTDOOR_FLUSH_EPS = 0.35;
+
+export function isViewerUnderground(viewerZ: number, viewerTerrainZ: number): boolean {
+    return viewerZ < viewerTerrainZ - LAYER_VIS_SUBTERRANEAN_EPS;
+}
+
+/**
+ * Whether a world object (chest, ground drop, construct, entity) should be drawn / hit-tested.
+ * Matches Game.Core.Spatial.LayerVisibility.IsObjectVisible — hides cellars outdoors and
+ * surface items when the viewer is underground with roof/terrain cutaway closed.
+ */
+export function isWorldObjectVisible(
+    objectZ: number,
+    objectTerrainZ: number,
+    viewerZ: number,
+    viewerTerrainZ: number,
+    upperLayerVisibility = 0
+): boolean {
+    const underground = isViewerUnderground(viewerZ, viewerTerrainZ);
+    const subterranean = objectZ < objectTerrainZ - LAYER_VIS_SUBTERRANEAN_EPS;
+    if (!underground && subterranean) {
+        return false;
+    }
+
+    const elevatedAboveGround = objectZ > objectTerrainZ + LAYER_VIS_ELEVATED_EPS;
+    const aboveViewer =
+        objectZ - viewerZ > LAYER_VIS_ABOVE_VIEWER_EPS ||
+        (underground && objectZ >= viewerTerrainZ - 0.01);
+
+    if (
+        aboveViewer &&
+        upperLayerVisibility <= LAYER_VIS_UPPER_CUTOFF &&
+        (underground || elevatedAboveGround)
+    ) {
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * Outdoor flush-with-terrain props stay fully opaque for valley viewers.
+ * Never true while underground (would see-through surface chests from caves).
+ */
+export function isOutdoorSurfaceFlush(
+    objectZ: number,
+    objectTerrainZ: number,
+    viewerZ: number,
+    viewerTerrainZ: number
+): boolean {
+    return (
+        !isViewerUnderground(viewerZ, viewerTerrainZ) &&
+        Math.abs(objectZ - objectTerrainZ) <= LAYER_VIS_OUTDOOR_FLUSH_EPS
+    );
+}
