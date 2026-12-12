@@ -73,3 +73,42 @@ export function sampleTerrainHeight(
     const zBot = z01 + (z11 - z01) * fx;
     return zTop + (zBot - zTop) * fy;
 }
+
+const NATURAL_PROP_TYPES = new Set([
+    "Tree",
+    "Rock",
+    "Boulder",
+    "Bush",
+    "Sapling",
+    "Herb",
+    "Flower",
+    "Vine",
+    "Thornvine"
+]);
+
+function snapZ(z: number): number {
+    return Math.round(Math.min(32, Math.max(-16, z)) * 4) / 4;
+}
+
+/**
+ * Effective world Z for trees/rocks/plants on open terrain.
+ * Matches Game.Core WorldTileTypes.ResolveGroundedPropZ — legacy Z=0 hill flora
+ * grounds to the heightfield instead of being treated as subterranean.
+ */
+export function resolveGroundedPropZ(tileType: string, storedZ: number, terrainZ: number): number {
+    if (!NATURAL_PROP_TYPES.has(tileType)) {
+        return snapZ(storedZ);
+    }
+
+    const z = snapZ(storedZ);
+    if (z <= terrainZ + 0.25) {
+        if (z >= terrainZ - 0.15) {
+            return terrainZ;
+        }
+        if (Math.abs(z) <= 0.01 && terrainZ > 0.15) {
+            return terrainZ;
+        }
+    }
+
+    return z;
+}

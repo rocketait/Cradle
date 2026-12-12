@@ -126,7 +126,18 @@ public sealed partial class TickEngine
     {
         lock (_simLock)
         {
-            return _worldMap.SetTile(zoneId, tileX, tileY, z, tileType);
+            var placeZ = z;
+            var normalized = WorldTileTypes.Normalize(tileType);
+            if (WorldTileTypes.IsNaturalProp(normalized) &&
+                !string.Equals(normalized, WorldTileTypes.Empty, StringComparison.Ordinal))
+            {
+                // Admin brush often paints at Z=0; ground outdoor flora onto the hillside.
+                var groundZ = _worldMap.GetTerrainHeight(zoneId, tileX + 0.5f, tileY + 0.5f);
+                placeZ = WorldTileTypes.SnapZ(
+                    WorldTileTypes.ResolveGroundedPropZ(normalized, z, groundZ));
+            }
+
+            return _worldMap.SetTile(zoneId, tileX, tileY, placeZ, tileType);
         }
     }
 
@@ -3569,9 +3580,10 @@ public sealed partial class TickEngine
             var radiusSq = FloraCatalog.ThornvineRadius * FloraCatalog.ThornvineRadius;
             foreach (var target in _players.Values)
             {
+                var thornZ = _worldMap.GetPropWorldZ(tile);
                 if (target.RespawnSecondsRemaining > 0f ||
                     !string.Equals(target.Character.ZoneId, tile.ZoneId, StringComparison.OrdinalIgnoreCase) ||
-                    MathF.Abs(target.Character.Z - tile.Z) > FloraCatalog.ThornvineVerticalDelta)
+                    MathF.Abs(target.Character.Z - thornZ) > FloraCatalog.ThornvineVerticalDelta)
                 {
                     continue;
                 }
