@@ -891,7 +891,7 @@ export class CharacterPaperDollWindow {
 
     private updateDirectionButton(): void {
         const isCcw = this.currentFlowDirection < 0;
-        this.els.dirLabel.textContent = isCcw ? "Dir: CCW ↺" : "Dir: CW ↻";
+        this.els.dirLabel.textContent = isCcw ? "R • CCW ↺" : "R • CW ↻";
         this.els.btnToggleDir.classList.toggle("ccw", isCcw);
     }
 
