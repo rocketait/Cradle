@@ -137,27 +137,55 @@ public static class InventoryRules
         {
             Id = ResourceDropRules.WoodenBucketId,
             Name = "Wooden Bucket",
-            Description = "Empty wooden bucket. Use near a Water puddle to fill it, or keep one ready for forge fires.",
+            Description = "Empty wooden bucket. Equip and Gather Water from a Water puddle or the Azure Spirit Spring (Water landmark). Inventory Use still works from bags.",
             Category = "Tool",
             SizeCategory = ItemSizeCategories.Medium,
             Bulk = 4,
             Weight = 1.6f,
             MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Water,
+            EmittedAuraStrength = 0.05f,
             IconGlyph = "⊔",
-            ColorHex = "#b45309"
+            ColorHex = "#b45309",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "gather-water",
+                    "Gather Water",
+                    ItemActionKinds.GatherWater,
+                    Power: 1f,
+                    Range: ResourceDropRules.BucketWaterReach,
+                    Aspect: AuraAspects.Water,
+                    CooldownSeconds: 0.85f)
+            ])
         },
         new ItemDefinition
         {
             Id = ResourceDropRules.WoodenBucketWaterId,
             Name = "Wooden Bucket (Water)",
-            Description = "Bucket of water. Use near Burning ground to douse it (returns an empty bucket).",
+            Description = "Bucket of water. Equip and Douse burning ground (returns an empty bucket). Inventory Use still works from bags.",
             Category = "Tool",
             SizeCategory = ItemSizeCategories.Medium,
             Bulk = 5,
             Weight = 4.2f,
             MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Water,
+            EmittedAuraStrength = 0.25f,
             IconGlyph = "⊔",
-            ColorHex = "#0284c7"
+            ColorHex = "#0284c7",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "douse",
+                    "Douse",
+                    ItemActionKinds.Douse,
+                    Power: 1f,
+                    Range: WorldFieldEffectCatalog.BucketExtinguishRadius,
+                    Aspect: AuraAspects.Water,
+                    CooldownSeconds: 0.7f)
+            ])
         },
         new ItemDefinition
         {
@@ -439,6 +467,123 @@ public static class InventoryRules
             ActionsJson = ItemActionCatalog.Serialize(
             [
                 new ItemActionSpec("thrust", "Thrust", ItemActionKinds.Attack, Power: 26f, Range: 2.4f, Aspect: AuraAspects.Force, CooldownSeconds: 0.65f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = "iron-greatsword",
+            Name = "Iron Greatsword",
+            Description = "Heavy two-handed blade. Slow wind-up, crushing single strikes — burst damage, long recovery.",
+            Category = "Weapon",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 9,
+            Weight = 5.2f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Sword,
+            EmittedAuraStrength = 0.55f,
+            IconGlyph = "✝",
+            ColorHex = "#e2e8f0",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec("smash", "Smash", ItemActionKinds.Attack, Power: 55f, Range: 1.9f, Aspect: AuraAspects.Sword, CooldownSeconds: 1.15f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = "twin-iron-daggers",
+            Name = "Twin Iron Daggers",
+            Description = "Paired short blades. Fast Stab for pressure; Backstab rewards being behind your foe.",
+            Category = "Weapon",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 4,
+            Weight = 1.8f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Sword,
+            EmittedAuraStrength = 0.35f,
+            IconGlyph = "🗡",
+            ColorHex = "#94a3b8",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec("stab", "Stab", ItemActionKinds.Attack, Power: 18f, Range: 1.3f, Aspect: AuraAspects.Sword, CooldownSeconds: 0.32f),
+                new ItemActionSpec(
+                    "backstab",
+                    "Backstab",
+                    ItemActionKinds.Backstab,
+                    Power: 22f,
+                    Range: 1.35f,
+                    Aspect: AuraAspects.Sword,
+                    CooldownSeconds: 0.45f,
+                    BackstabMultiplier: 1.75f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = "iron-cleaver",
+            Name = "Iron Cleaver",
+            Description = "Wide chopping blade. Cleaves a short arc — weaker per target, hits everyone in the swing.",
+            Category = "Weapon",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 7,
+            Weight = 3.8f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Sword,
+            EmittedAuraStrength = 0.4f,
+            IconGlyph = "🪓",
+            ColorHex = "#cbd5e1",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "cleave",
+                    "Cleave",
+                    ItemActionKinds.Cleave,
+                    Power: 24f,
+                    Range: 1.8f,
+                    Aspect: AuraAspects.Sword,
+                    CooldownSeconds: 0.85f,
+                    AreaRadius: 1.55f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = "iron-mace",
+            Name = "Iron Mace",
+            Description = "Blunt Force hammer. Short reach, solid single hits — especially mean to stone and structures.",
+            Category = "Weapon",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 6,
+            Weight = 4.0f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Force,
+            EmittedAuraStrength = 0.5f,
+            IconGlyph = "◉",
+            ColorHex = "#a8a29e",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec("crush", "Crush", ItemActionKinds.Attack, Power: 38f, Range: 1.5f, Aspect: AuraAspects.Force, CooldownSeconds: 0.75f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = "iron-hatchet",
+            Name = "Iron Hatchet",
+            Description = "Light chopping axe. Slightly quicker than a sword with a touch less bite — good early sidearm.",
+            Category = "Weapon",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 5,
+            Weight = 2.4f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Sword,
+            EmittedAuraStrength = 0.25f,
+            IconGlyph = "⚒",
+            ColorHex = "#b45309",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec("chop", "Chop", ItemActionKinds.Attack, Power: 28f, Range: 1.55f, Aspect: AuraAspects.Sword, CooldownSeconds: 0.48f)
             ])
         },
         new ItemDefinition
@@ -768,7 +913,9 @@ public static class InventoryRules
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.CutWoodId, Quantity = 12, SlotIndex = 10, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.PlantFiberId, Quantity = 10, SlotIndex = 11, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = CraftRecipeCatalog.ScrapMetalId, Quantity = 6, SlotIndex = 12, UpdatedAt = now },
-            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = CraftRecipeCatalog.WoodPlankId, Quantity = 4, SlotIndex = 13, UpdatedAt = now }
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = CraftRecipeCatalog.WoodPlankId, Quantity = 4, SlotIndex = 13, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "iron-hatchet", Quantity = 1, SlotIndex = 14, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "twin-iron-daggers", Quantity = 1, SlotIndex = 15, UpdatedAt = now }
         ]);
 
         var cartDef = ContainerTypes.GetDefaults(ContainerTypes.Cart);

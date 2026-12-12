@@ -300,7 +300,114 @@ public static class CraftRecipeCatalog
             SoftGateSkillLevel: 4f,
             RequiresDiscovery: true,
             DefaultCastSeconds: 4.5f,
-            SortOrder: 210)
+            SortOrder: 210),
+
+        new(
+            Id: "combine-scrap-hatchet",
+            Name: "Forge Iron Hatchet",
+            Description: "Shape a light chopping axe from scrap and timber at a forge.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1),
+                new CraftIngredient(ScrapMetalId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient("iron-hatchet", 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.4f,
+            SortOrder: 36),
+
+        new(
+            Id: "combine-scrap-mace",
+            Name: "Forge Iron Mace",
+            Description: "Bind a blunt Force head onto timber — short reach, solid crush.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1),
+                new CraftIngredient(ScrapMetalId, 2),
+                new CraftIngredient(ResourceDropRules.RoughStoneId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient("iron-mace", 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 3f,
+            DefaultCastSeconds: 3.8f,
+            SortOrder: 38),
+
+        new(
+            Id: "combine-scrap-daggers",
+            Name: "Forge Twin Daggers",
+            Description: "Pair short blades for fast Stab and positional Backstab.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ScrapMetalId, 2),
+                new CraftIngredient("cordage", 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient("twin-iron-daggers", 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 3f,
+            DefaultCastSeconds: 3.6f,
+            SortOrder: 37),
+
+        new(
+            Id: "combine-scrap-greatsword",
+            Name: "Forge Iron Greatsword",
+            Description: "A long, heavy blade — high smash damage with a slow recovery.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 2),
+                new CraftIngredient(ScrapMetalId, 3)
+            ],
+            Outputs:
+            [
+                new CraftIngredient("iron-greatsword", 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 4f,
+            DefaultCastSeconds: 4.8f,
+            SortOrder: 39),
+
+        new(
+            Id: "combine-hafted-cleaver",
+            Name: "Seat Cleaver Head",
+            Description: "Seat a wide chopping head on a fine haft for sweeping Cleaves. Discover at the forge.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient("weapon-haft", 1),
+                new CraftIngredient(ScrapMetalId, 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient("iron-cleaver", 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 5f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 4.6f,
+            SortOrder: 220)
     ];
 
     private static readonly System.Text.Json.JsonSerializerOptions DiscoveryJsonOptions = new()

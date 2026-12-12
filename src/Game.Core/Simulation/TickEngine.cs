@@ -4024,7 +4024,8 @@ public sealed partial class TickEngine
         float aspectPotency,
         bool damageTerrain,
         DateTime now,
-        bool damageCaster = false)
+        bool damageCaster = false,
+        string? physicalDamageType = null)
     {
         var radiusSq = radius * radius;
 
@@ -4050,7 +4051,8 @@ public sealed partial class TickEngine
                     casterCoreDensity,
                     powerMultiplier,
                     aspectPotency,
-                    now);
+                    now,
+                    physicalDamageType);
             }
         }
 

@@ -46,6 +46,9 @@ const AURA_ASPECTS = ["Pure", "Fire", "Earth", "Wind", "Water", "Force", "Life",
 
 const GRANT_PRESETS: Array<{ id: string; label: string; quantity: number }> = [
     { id: "wooden-bucket", label: "Wooden Bucket", quantity: 1 },
+    { id: "twin-iron-daggers", label: "Twin Iron Daggers", quantity: 1 },
+    { id: "iron-greatsword", label: "Iron Greatsword", quantity: 1 },
+    { id: "iron-cleaver", label: "Iron Cleaver", quantity: 1 },
     { id: "condensed-stone", label: "Condensed Stone ×10", quantity: 10 },
     { id: "rough-stone", label: "Rough Stone ×10", quantity: 10 },
     { id: "cut-wood", label: "Cut Wood ×10", quantity: 10 },

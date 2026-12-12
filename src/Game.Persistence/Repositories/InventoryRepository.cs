@@ -556,6 +556,18 @@ public sealed class InventoryRepository : IInventoryRepository
                    starterJson.Contains("\"build\"", StringComparison.OrdinalIgnoreCase);
         }
 
+        if (string.Equals(itemId, ResourceDropRules.WoodenBucketId, StringComparison.OrdinalIgnoreCase))
+        {
+            return !existingJson.Contains("\"gather-water\"", StringComparison.OrdinalIgnoreCase) &&
+                   starterJson.Contains("\"gather-water\"", StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (string.Equals(itemId, ResourceDropRules.WoodenBucketWaterId, StringComparison.OrdinalIgnoreCase))
+        {
+            return !existingJson.Contains("\"douse\"", StringComparison.OrdinalIgnoreCase) &&
+                   starterJson.Contains("\"douse\"", StringComparison.OrdinalIgnoreCase);
+        }
+
         return false;
     }
 }
