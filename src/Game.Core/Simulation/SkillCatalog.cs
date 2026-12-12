@@ -1,0 +1,152 @@
+using Game.Core.Models;
+
+namespace Game.Core.Simulation;
+
+/// <summary>
+/// Single source of truth for the mundane / Sacred-Arts-mirror skill tree and action bindings.
+/// Add or rearrange skills here only — simulation call sites use <see cref="SkillActionKinds"/> tags.
+/// </summary>
+public static class SkillCatalog
+{
+    public static class Ids
+    {
+        public const string Digging = "digging";
+        public const string Mining = "mining";
+        public const string Woodcutting = "woodcutting";
+        public const string Carpentry = "carpentry";
+        public const string FineCarpentry = "fine-carpentry";
+        public const string Masonry = "masonry";
+        public const string StoneCutting = "stone-cutting";
+        public const string Repairing = "repairing";
+        public const string ManaManipulation = "mana-manipulation";
+    }
+
+    private static readonly SkillDefinition[] Definitions =
+    [
+        new(Ids.Digging, "Digging", null,
+            "Moving earth with shovels: Dig, Raise, and Flatten.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Yield, SoftGateLevel: 1f, SortOrder: 10),
+        new(Ids.Mining, "Mining", Ids.Digging,
+            "Breaking rock and stone with picks and Earth Madra.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Yield | SkillEffectFlags.Quality, SoftGateLevel: 1f, SortOrder: 20),
+
+        new(Ids.Woodcutting, "Woodcutting", null,
+            "Felling trees and brush for timber and fiber.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Yield, SoftGateLevel: 1f, SortOrder: 30),
+        new(Ids.Carpentry, "Carpentry", Ids.Woodcutting,
+            "Building and shaping wooden structures.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Quality, SoftGateLevel: 1f, SortOrder: 40),
+        new(Ids.FineCarpentry, "Fine Carpentry", Ids.Carpentry,
+            "Intricate woodwork unlocked deeper in the carpentry line.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Quality, SoftGateLevel: 5f,
+            RevealRequiresParentLevel: 20f, SortOrder: 50),
+
+        new(Ids.Masonry, "Masonry", null,
+            "Raising stone walls and floors from Rough Stone.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Quality, SoftGateLevel: 1f, SortOrder: 60),
+        new(Ids.StoneCutting, "Stone Cutting", Ids.Masonry,
+            "Precision stone work further down the masonry line.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Yield | SkillEffectFlags.Quality, SoftGateLevel: 5f,
+            RevealRequiresParentLevel: 15f, SortOrder: 70),
+
+        new(Ids.Repairing, "Repairing", null,
+            "Mending damaged structures with hammer and materials.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Quality, SoftGateLevel: 1f, SortOrder: 80),
+
+        // Display / soft XP only — does not rewrite Sacred Arts formulas.
+        new(Ids.ManaManipulation, "Mana Manipulation", null,
+            "How readily you settle new techniques into your spirit. Gains when casting or weaving; mirrors practice already underway.",
+            SkillEffectFlags.None, SoftGateLevel: 1f, IsSacredArtsMirror: true, SortOrder: 200)
+    ];
+
+    private static readonly SkillActionBinding[] ActionBindings =
+    [
+        new(SkillActionKinds.Dig, Ids.Digging, Difficulty: 1f),
+        new(SkillActionKinds.Raise, Ids.Digging, Difficulty: 1f),
+        new(SkillActionKinds.Flatten, Ids.Digging, Difficulty: 1.1f),
+        new(SkillActionKinds.Mine, Ids.Mining, Difficulty: 1.2f),
+        new(SkillActionKinds.BreakRock, Ids.Mining, Difficulty: 1.15f),
+        new(SkillActionKinds.FellTree, Ids.Woodcutting, Difficulty: 1.1f),
+        new(SkillActionKinds.BreakBush, Ids.Woodcutting, Difficulty: 0.7f),
+        new(SkillActionKinds.BuildWood, Ids.Carpentry, Difficulty: 1.25f),
+        new(SkillActionKinds.BuildStone, Ids.Masonry, Difficulty: 1.25f),
+        new(SkillActionKinds.RepairWood, Ids.Repairing, Difficulty: 1.1f),
+        new(SkillActionKinds.RepairStone, Ids.Repairing, Difficulty: 1.15f),
+        new(SkillActionKinds.CastTechnique, Ids.ManaManipulation, Difficulty: 0.85f),
+        new(SkillActionKinds.WeaveTechnique, Ids.ManaManipulation, Difficulty: 1.4f)
+    ];
+
+    private static readonly Dictionary<string, SkillDefinition> ById =
+        Definitions.ToDictionary(d => d.Id, StringComparer.OrdinalIgnoreCase);
+
+    private static readonly Dictionary<string, SkillActionBinding> BindingByAction =
+        ActionBindings.ToDictionary(b => b.ActionKind, StringComparer.OrdinalIgnoreCase);
+
+    public static IReadOnlyList<SkillDefinition> AllDefinitions => Definitions;
+
+    public static IReadOnlyList<SkillActionBinding> AllActionBindings => ActionBindings;
+
+    public static SkillDefinition? GetDefinition(string? skillId) =>
+        !string.IsNullOrWhiteSpace(skillId) && ById.TryGetValue(skillId.Trim(), out var def) ? def : null;
+
+    public static SkillActionBinding? GetActionBinding(string? actionKind) =>
+        !string.IsNullOrWhiteSpace(actionKind) && BindingByAction.TryGetValue(actionKind.Trim(), out var b) ? b : null;
+
+    public static string? GetParentId(string skillId) => GetDefinition(skillId)?.ParentId;
+
+    /// <summary>
+    /// Ensures every catalog skill has a <see cref="PlayerSkill"/> row (lazy create at 1.0).
+    /// </summary>
+    public static void EnsurePlayerSkills(PlayerCharacter character)
+    {
+        ArgumentNullException.ThrowIfNull(character);
+        character.Skills ??= new List<PlayerSkill>();
+
+        var existing = character.Skills
+            .Where(s => !string.IsNullOrWhiteSpace(s.SkillId))
+            .GroupBy(s => s.SkillId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var now = DateTime.UtcNow;
+        foreach (var def in Definitions)
+        {
+            if (existing.ContainsKey(def.Id))
+            {
+                continue;
+            }
+
+            character.Skills.Add(new PlayerSkill
+            {
+                Id = Guid.NewGuid(),
+                CharacterId = character.Id,
+                SkillId = def.Id,
+                Value = 1f,
+                Experience = 0f,
+                UpdatedAt = now
+            });
+        }
+    }
+
+    public static PlayerSkill GetOrCreate(PlayerCharacter character, string skillId)
+    {
+        EnsurePlayerSkills(character);
+        var match = character.Skills.FirstOrDefault(s =>
+            string.Equals(s.SkillId, skillId, StringComparison.OrdinalIgnoreCase));
+        if (match is not null)
+        {
+            return match;
+        }
+
+        var created = new PlayerSkill
+        {
+            Id = Guid.NewGuid(),
+            CharacterId = character.Id,
+            SkillId = skillId,
+            Value = 1f,
+            Experience = 0f,
+            UpdatedAt = DateTime.UtcNow
+        };
+        character.Skills.Add(created);
+        return created;
+    }
+}

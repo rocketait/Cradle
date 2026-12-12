@@ -93,6 +93,47 @@ public sealed record GameTuningOptions
     /// <summary>Global multiplier on ambient Vital Aura source regeneration speed.</summary>
     public float AuraRegenMultiplier { get; init; } = 1.0f;
 
+    // --- Trade Skills & Loot ---
+
+    /// <summary>Global multiplier on all trade-skill XP gains.</summary>
+    public float SkillXpGainMultiplier { get; init; } = 1.0f;
+
+    /// <summary>Flat XP granted to the primary skill for a tagged action (before percent / difficulty).</summary>
+    public float SkillXpPrimaryFlat { get; init; } = 4.0f;
+
+    /// <summary>Extra percent of primary flat XP (100 = double the flat portion).</summary>
+    public float SkillXpPrimaryPercent { get; init; } = 0f;
+
+    /// <summary>Flat XP granted to the parent skill when a child action succeeds.</summary>
+    public float SkillXpParentFlat { get; init; } = 0.5f;
+
+    /// <summary>Percent of primary XP also granted to the parent skill (25 = +25% of primary).</summary>
+    public float SkillXpParentPercent { get; init; } = 25f;
+
+    /// <summary>Base XP required to advance from level 1 → 2 (scales by SkillXpCurveExponent).</summary>
+    public float SkillXpCurveBase { get; init; } = 20f;
+
+    /// <summary>Exponent on skill level for XP-to-next (Wurm-like diminishing returns as you climb).</summary>
+    public float SkillXpCurveExponent { get; init; } = 1.35f;
+
+    /// <summary>Maximum trade skill level.</summary>
+    public float SkillMaxLevel { get; init; } = 100f;
+
+    /// <summary>At max skill, Speed actions complete this much faster (0.5 = ~33% shorter with 1/(1+0.5)).</summary>
+    public float SkillSpeedBonusAtCap { get; init; } = 0.5f;
+
+    /// <summary>At max skill, Yield actions multiply drop quantity by (1 + this).</summary>
+    public float SkillYieldBonusAtCap { get; init; } = 0.5f;
+
+    /// <summary>At max skill, Quality actions multiply repair/build quality by (1 + this).</summary>
+    public float SkillQualityBonusAtCap { get; init; } = 0.35f;
+
+    /// <summary>Duration/yield/quality soft-gate penalty when under a skill's SoftGateLevel (&gt;1 = slower / worse).</summary>
+    public float SkillSoftGatePenalty { get; init; } = 1.35f;
+
+    /// <summary>Global multiplier on destruction/salvage loot quantities (stacks with skill Yield).</summary>
+    public float LootDropRateMultiplier { get; init; } = 1.0f;
+
     /// <summary>
     /// Returns a sanitized copy with every tuning knob clamped into safe simulation bounds.
     /// </summary>
@@ -122,7 +163,21 @@ public sealed record GameTuningOptions
         MoveSpeedMultiplier = ClampFinite(MoveSpeedMultiplier, 0.1f, 10f, Default.MoveSpeedMultiplier),
         SkillCooldownMultiplier = ClampFinite(SkillCooldownMultiplier, 0.05f, 10f, Default.SkillCooldownMultiplier),
         SkillMadraCostMultiplier = ClampFinite(SkillMadraCostMultiplier, 0f, 10f, Default.SkillMadraCostMultiplier),
-        AuraRegenMultiplier = ClampFinite(AuraRegenMultiplier, 0f, 100f, Default.AuraRegenMultiplier)
+        AuraRegenMultiplier = ClampFinite(AuraRegenMultiplier, 0f, 100f, Default.AuraRegenMultiplier),
+
+        SkillXpGainMultiplier = ClampFinite(SkillXpGainMultiplier, 0f, 100f, Default.SkillXpGainMultiplier),
+        SkillXpPrimaryFlat = ClampFinite(SkillXpPrimaryFlat, 0f, 1000f, Default.SkillXpPrimaryFlat),
+        SkillXpPrimaryPercent = ClampFinite(SkillXpPrimaryPercent, 0f, 1000f, Default.SkillXpPrimaryPercent),
+        SkillXpParentFlat = ClampFinite(SkillXpParentFlat, 0f, 1000f, Default.SkillXpParentFlat),
+        SkillXpParentPercent = ClampFinite(SkillXpParentPercent, 0f, 1000f, Default.SkillXpParentPercent),
+        SkillXpCurveBase = ClampFinite(SkillXpCurveBase, 1f, 10000f, Default.SkillXpCurveBase),
+        SkillXpCurveExponent = ClampFinite(SkillXpCurveExponent, 0.5f, 4f, Default.SkillXpCurveExponent),
+        SkillMaxLevel = ClampFinite(SkillMaxLevel, 10f, 200f, Default.SkillMaxLevel),
+        SkillSpeedBonusAtCap = ClampFinite(SkillSpeedBonusAtCap, 0f, 5f, Default.SkillSpeedBonusAtCap),
+        SkillYieldBonusAtCap = ClampFinite(SkillYieldBonusAtCap, 0f, 5f, Default.SkillYieldBonusAtCap),
+        SkillQualityBonusAtCap = ClampFinite(SkillQualityBonusAtCap, 0f, 5f, Default.SkillQualityBonusAtCap),
+        SkillSoftGatePenalty = ClampFinite(SkillSoftGatePenalty, 1f, 5f, Default.SkillSoftGatePenalty),
+        LootDropRateMultiplier = ClampFinite(LootDropRateMultiplier, 0f, 50f, Default.LootDropRateMultiplier)
     };
 
     /// <summary>
@@ -157,7 +212,21 @@ public sealed record GameTuningOptions
             [KeyPrefix + nameof(MoveSpeedMultiplier)] = Format(s.MoveSpeedMultiplier),
             [KeyPrefix + nameof(SkillCooldownMultiplier)] = Format(s.SkillCooldownMultiplier),
             [KeyPrefix + nameof(SkillMadraCostMultiplier)] = Format(s.SkillMadraCostMultiplier),
-            [KeyPrefix + nameof(AuraRegenMultiplier)] = Format(s.AuraRegenMultiplier)
+            [KeyPrefix + nameof(AuraRegenMultiplier)] = Format(s.AuraRegenMultiplier),
+
+            [KeyPrefix + nameof(SkillXpGainMultiplier)] = Format(s.SkillXpGainMultiplier),
+            [KeyPrefix + nameof(SkillXpPrimaryFlat)] = Format(s.SkillXpPrimaryFlat),
+            [KeyPrefix + nameof(SkillXpPrimaryPercent)] = Format(s.SkillXpPrimaryPercent),
+            [KeyPrefix + nameof(SkillXpParentFlat)] = Format(s.SkillXpParentFlat),
+            [KeyPrefix + nameof(SkillXpParentPercent)] = Format(s.SkillXpParentPercent),
+            [KeyPrefix + nameof(SkillXpCurveBase)] = Format(s.SkillXpCurveBase),
+            [KeyPrefix + nameof(SkillXpCurveExponent)] = Format(s.SkillXpCurveExponent),
+            [KeyPrefix + nameof(SkillMaxLevel)] = Format(s.SkillMaxLevel),
+            [KeyPrefix + nameof(SkillSpeedBonusAtCap)] = Format(s.SkillSpeedBonusAtCap),
+            [KeyPrefix + nameof(SkillYieldBonusAtCap)] = Format(s.SkillYieldBonusAtCap),
+            [KeyPrefix + nameof(SkillQualityBonusAtCap)] = Format(s.SkillQualityBonusAtCap),
+            [KeyPrefix + nameof(SkillSoftGatePenalty)] = Format(s.SkillSoftGatePenalty),
+            [KeyPrefix + nameof(LootDropRateMultiplier)] = Format(s.LootDropRateMultiplier)
         };
     }
 
@@ -197,7 +266,21 @@ public sealed record GameTuningOptions
             MoveSpeedMultiplier = ReadFloat(configs, nameof(MoveSpeedMultiplier), Default.MoveSpeedMultiplier),
             SkillCooldownMultiplier = ReadFloat(configs, nameof(SkillCooldownMultiplier), Default.SkillCooldownMultiplier),
             SkillMadraCostMultiplier = ReadFloat(configs, nameof(SkillMadraCostMultiplier), Default.SkillMadraCostMultiplier),
-            AuraRegenMultiplier = ReadFloat(configs, nameof(AuraRegenMultiplier), Default.AuraRegenMultiplier)
+            AuraRegenMultiplier = ReadFloat(configs, nameof(AuraRegenMultiplier), Default.AuraRegenMultiplier),
+
+            SkillXpGainMultiplier = ReadFloat(configs, nameof(SkillXpGainMultiplier), Default.SkillXpGainMultiplier),
+            SkillXpPrimaryFlat = ReadFloat(configs, nameof(SkillXpPrimaryFlat), Default.SkillXpPrimaryFlat),
+            SkillXpPrimaryPercent = ReadFloat(configs, nameof(SkillXpPrimaryPercent), Default.SkillXpPrimaryPercent),
+            SkillXpParentFlat = ReadFloat(configs, nameof(SkillXpParentFlat), Default.SkillXpParentFlat),
+            SkillXpParentPercent = ReadFloat(configs, nameof(SkillXpParentPercent), Default.SkillXpParentPercent),
+            SkillXpCurveBase = ReadFloat(configs, nameof(SkillXpCurveBase), Default.SkillXpCurveBase),
+            SkillXpCurveExponent = ReadFloat(configs, nameof(SkillXpCurveExponent), Default.SkillXpCurveExponent),
+            SkillMaxLevel = ReadFloat(configs, nameof(SkillMaxLevel), Default.SkillMaxLevel),
+            SkillSpeedBonusAtCap = ReadFloat(configs, nameof(SkillSpeedBonusAtCap), Default.SkillSpeedBonusAtCap),
+            SkillYieldBonusAtCap = ReadFloat(configs, nameof(SkillYieldBonusAtCap), Default.SkillYieldBonusAtCap),
+            SkillQualityBonusAtCap = ReadFloat(configs, nameof(SkillQualityBonusAtCap), Default.SkillQualityBonusAtCap),
+            SkillSoftGatePenalty = ReadFloat(configs, nameof(SkillSoftGatePenalty), Default.SkillSoftGatePenalty),
+            LootDropRateMultiplier = ReadFloat(configs, nameof(LootDropRateMultiplier), Default.LootDropRateMultiplier)
         }.Sanitize();
     }
 

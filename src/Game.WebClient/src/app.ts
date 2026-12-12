@@ -18,6 +18,7 @@ import {
     PathPoint,
     PlayerCharacterDto,
     ServerStatusSnapshot,
+    SkillTreeSnapshot,
     TechniqueBlueprint,
     TechniquePathAnalysis,
     WorldStateSnapshot
@@ -25,6 +26,7 @@ import {
 import { CharacterPaperDollWindow } from "./characterWindow.js";
 import { EquipmentPanel } from "./equipmentPanel.js";
 import { InventoryWindow } from "./inventoryWindow.js";
+import { SkillsWindow } from "./skillsWindow.js";
 import { WorldCanvasRenderer } from "./worldCanvas.js";
 
 type ClientScreen = "login" | "character-select" | "character-create" | "world";
@@ -842,7 +844,7 @@ const characterWindow = new CharacterPaperDollWindow(
     fetchTechniqueBlueprints,
     deleteTechnique,
     (isOpen) => {
-        worldCanvas.setInputPaused(isOpen || inventoryWindow.opened);
+        worldCanvas.setInputPaused(isOpen || inventoryWindow.opened || skillsWindow.opened);
         if (isOpen) {
             void equipmentPanel.refresh();
         } else {
@@ -1024,13 +1026,43 @@ const inventoryWindow = new InventoryWindow(
         pickupGroundItem: pickupWorldItem,
         toggleEquip: toggleContainerEquip,
         toggleFollow: toggleContainerFollow,
-        onOpenChanged: (isOpen) => worldCanvas.setInputPaused(isOpen || characterWindow.opened)
+        onOpenChanged: (isOpen) => worldCanvas.setInputPaused(isOpen || characterWindow.opened || skillsWindow.opened)
+    }
+);
+
+async function fetchSkillTree(): Promise<SkillTreeSnapshot | null> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return null;
+    }
+    try {
+        return await hubConnection.invoke<SkillTreeSnapshot | null>("GetSkillTree");
+    } catch {
+        return null;
+    }
+}
+
+const openSkillsButton = byId<HTMLButtonElement>("btn-open-skills");
+
+const skillsWindow = new SkillsWindow(
+    {
+        modal: byId<HTMLElement>("skills-modal"),
+        closeButton: byId<HTMLButtonElement>("btn-close-skills"),
+        refreshButton: byId<HTMLButtonElement>("btn-refresh-skills"),
+        treeRoot: byId<HTMLElement>("skills-tree"),
+        feedback: byId<HTMLParagraphElement>("skills-feedback")
+    },
+    {
+        fetchSkillTree,
+        onOpenChanged: (isOpen) => worldCanvas.setInputPaused(isOpen || characterWindow.opened || inventoryWindow.opened)
     }
 );
 
 worldCanvas.setOpenInventoryHandler((containerId) => {
     if (characterWindow.opened) {
         characterWindow.close();
+    }
+    if (skillsWindow.opened) {
+        skillsWindow.close();
     }
     void inventoryWindow.open(containerId);
 });
@@ -1518,6 +1550,9 @@ openCharacterButton.addEventListener("click", () => {
     if (inventoryWindow.opened) {
         inventoryWindow.close();
     }
+    if (skillsWindow.opened) {
+        skillsWindow.close();
+    }
     characterWindow.toggle();
 });
 
@@ -1525,7 +1560,20 @@ openInventoryButton.addEventListener("click", () => {
     if (characterWindow.opened) {
         characterWindow.close();
     }
+    if (skillsWindow.opened) {
+        skillsWindow.close();
+    }
     inventoryWindow.toggle();
+});
+
+openSkillsButton.addEventListener("click", () => {
+    if (characterWindow.opened) {
+        characterWindow.close();
+    }
+    if (inventoryWindow.opened) {
+        inventoryWindow.close();
+    }
+    skillsWindow.toggle();
 });
 
 retryConnectionButton.addEventListener("click", () => {
@@ -1536,13 +1584,24 @@ window.addEventListener("keydown", (event) => {
     if (state.screen !== "world") {
         return;
     }
-    if (event.key === "Escape" && inventoryWindow.opened) {
+    if (event.key === "Escape" && (inventoryWindow.opened || skillsWindow.opened)) {
         event.preventDefault();
-        inventoryWindow.close();
+        if (inventoryWindow.opened) {
+            inventoryWindow.close();
+        }
+        if (skillsWindow.opened) {
+            skillsWindow.close();
+        }
         return;
     }
-    if (characterWindow.opened) {
-        return;
+    if (characterWindow.opened || skillsWindow.opened) {
+        if (skillsWindow.opened && event.key.toLowerCase() === "k" && !event.repeat) {
+            event.preventDefault();
+            skillsWindow.close();
+        }
+        if (characterWindow.opened) {
+            return;
+        }
     }
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
@@ -1554,10 +1613,25 @@ window.addEventListener("keydown", (event) => {
         if (inventoryWindow.opened) {
             inventoryWindow.close();
         }
+        if (skillsWindow.opened) {
+            skillsWindow.close();
+        }
         characterWindow.open();
     } else if (key === "i" && !event.repeat) {
         event.preventDefault();
+        if (skillsWindow.opened) {
+            skillsWindow.close();
+        }
         inventoryWindow.toggle();
+    } else if (key === "k" && !event.repeat) {
+        event.preventDefault();
+        if (characterWindow.opened) {
+            characterWindow.close();
+        }
+        if (inventoryWindow.opened) {
+            inventoryWindow.close();
+        }
+        skillsWindow.toggle();
     }
 });
 

@@ -33,6 +33,8 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
    - Equipped `Iron Hammer` exposes a Repair hotbar ability; repairs take ~2.2s and spend Cut Wood / Rough Stone on completion.
 11. **Player Terrain Dirt & Hammer Building:**
    - Shovel Dig/Raise/Flatten transfer Dirt (carts/pack first); hammer Build mode places stone/wood structures with materials in reach.
+12. **Wurm-style Trade Skills Tree:**
+   - Data-driven `SkillCatalog` + `PlayerSkills` SQL progress; parent/child XP; Speed/Yield/Quality effects; soft gates + hidden hard gates; admin Skills & Loot tuning; Skills page (`K`).
 
 ---
 

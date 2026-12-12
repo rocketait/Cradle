@@ -143,7 +143,21 @@ const tuningInputs: Record<keyof GameTuningDto, HTMLInputElement> = {
     moveSpeedMultiplier: byId<HTMLInputElement>("tune-move-speed"),
     skillCooldownMultiplier: byId<HTMLInputElement>("tune-skill-cd"),
     skillMadraCostMultiplier: byId<HTMLInputElement>("tune-skill-cost"),
-    auraRegenMultiplier: byId<HTMLInputElement>("tune-aura-regen")
+    auraRegenMultiplier: byId<HTMLInputElement>("tune-aura-regen"),
+
+    skillXpGainMultiplier: byId<HTMLInputElement>("tune-skill-xp-gain"),
+    skillXpPrimaryFlat: byId<HTMLInputElement>("tune-skill-xp-primary-flat"),
+    skillXpPrimaryPercent: byId<HTMLInputElement>("tune-skill-xp-primary-pct"),
+    skillXpParentFlat: byId<HTMLInputElement>("tune-skill-xp-parent-flat"),
+    skillXpParentPercent: byId<HTMLInputElement>("tune-skill-xp-parent-pct"),
+    skillXpCurveBase: byId<HTMLInputElement>("tune-skill-xp-curve-base"),
+    skillXpCurveExponent: byId<HTMLInputElement>("tune-skill-xp-curve-exp"),
+    skillMaxLevel: byId<HTMLInputElement>("tune-skill-max-level"),
+    skillSpeedBonusAtCap: byId<HTMLInputElement>("tune-skill-speed-cap"),
+    skillYieldBonusAtCap: byId<HTMLInputElement>("tune-skill-yield-cap"),
+    skillQualityBonusAtCap: byId<HTMLInputElement>("tune-skill-quality-cap"),
+    skillSoftGatePenalty: byId<HTMLInputElement>("tune-skill-soft-gate"),
+    lootDropRateMultiplier: byId<HTMLInputElement>("tune-loot-drop-rate")
 };
 
 const DEFAULT_TUNING: GameTuningDto = {
@@ -168,7 +182,20 @@ const DEFAULT_TUNING: GameTuningDto = {
     moveSpeedMultiplier: 1.0,
     skillCooldownMultiplier: 1.0,
     skillMadraCostMultiplier: 1.0,
-    auraRegenMultiplier: 1.0
+    auraRegenMultiplier: 1.0,
+    skillXpGainMultiplier: 1.0,
+    skillXpPrimaryFlat: 4.0,
+    skillXpPrimaryPercent: 0,
+    skillXpParentFlat: 0.5,
+    skillXpParentPercent: 25,
+    skillXpCurveBase: 20,
+    skillXpCurveExponent: 1.35,
+    skillMaxLevel: 100,
+    skillSpeedBonusAtCap: 0.5,
+    skillYieldBonusAtCap: 0.5,
+    skillQualityBonusAtCap: 0.35,
+    skillSoftGatePenalty: 1.35,
+    lootDropRateMultiplier: 1.0
 };
 
 // Vital Aura Field Spawner elements

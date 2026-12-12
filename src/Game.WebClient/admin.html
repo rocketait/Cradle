@@ -294,6 +294,77 @@
                     </div>
                 </fieldset>
 
+                <!-- Group 5: Trade Skills & Loot -->
+                <fieldset class="tuning-group">
+                    <legend>Trade Skills &amp; Loot</legend>
+                    <div class="tuning-grid">
+                        <label class="tuning-field">
+                            <span class="field-label">Skill XP Gain (&times;)</span>
+                            <input id="tune-skill-xp-gain" type="number" inputmode="decimal" min="0" max="100" step="any" value="1" required />
+                            <span class="tuning-hint">Global multiplier on all trade-skill XP</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Primary XP Flat</span>
+                            <input id="tune-skill-xp-primary-flat" type="number" inputmode="decimal" min="0" max="1000" step="any" value="4" required />
+                            <span class="tuning-hint">Base XP to the skill used for an action</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Primary XP Extra %</span>
+                            <input id="tune-skill-xp-primary-pct" type="number" inputmode="decimal" min="0" max="1000" step="any" value="0" required />
+                            <span class="tuning-hint">Adds percent of the flat primary XP (100 = double flat)</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Parent XP Flat</span>
+                            <input id="tune-skill-xp-parent-flat" type="number" inputmode="decimal" min="0" max="1000" step="any" value="0.5" required />
+                            <span class="tuning-hint">Flat XP to the parent skill</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Parent XP % of Primary</span>
+                            <input id="tune-skill-xp-parent-pct" type="number" inputmode="decimal" min="0" max="1000" step="any" value="25" required />
+                            <span class="tuning-hint">Percent of primary XP also given to parent</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">XP Curve Base</span>
+                            <input id="tune-skill-xp-curve-base" type="number" inputmode="decimal" min="1" max="10000" step="any" value="20" required />
+                            <span class="tuning-hint">XP needed for level 1→2 before exponent</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">XP Curve Exponent</span>
+                            <input id="tune-skill-xp-curve-exp" type="number" inputmode="decimal" min="0.5" max="4" step="any" value="1.35" required />
+                            <span class="tuning-hint">Higher = slower late-game skillgain</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Skill Max Level</span>
+                            <input id="tune-skill-max-level" type="number" inputmode="decimal" min="10" max="200" step="any" value="100" required />
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Speed Bonus at Cap</span>
+                            <input id="tune-skill-speed-cap" type="number" inputmode="decimal" min="0" max="5" step="any" value="0.5" required />
+                            <span class="tuning-hint">0.5 ≈ 33% faster timers at 100</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Yield Bonus at Cap</span>
+                            <input id="tune-skill-yield-cap" type="number" inputmode="decimal" min="0" max="5" step="any" value="0.5" required />
+                            <span class="tuning-hint">+50% loot quantity at 100 when Yield applies</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Quality Bonus at Cap</span>
+                            <input id="tune-skill-quality-cap" type="number" inputmode="decimal" min="0" max="5" step="any" value="0.35" required />
+                            <span class="tuning-hint">Stronger repairs / tougher builds at 100</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Soft Gate Penalty</span>
+                            <input id="tune-skill-soft-gate" type="number" inputmode="decimal" min="1" max="5" step="any" value="1.35" required />
+                            <span class="tuning-hint">&gt;1 slows / weakens actions under SoftGateLevel</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Loot Drop Rate (&times;)</span>
+                            <input id="tune-loot-drop-rate" type="number" inputmode="decimal" min="0" max="50" step="any" value="1" required />
+                            <span class="tuning-hint">Global salvage quantity multiplier (stacks with Yield)</span>
+                        </label>
+                    </div>
+                </fieldset>
+
                 <div class="tuning-actions">
                     <button type="submit" id="admin-tuning-save-btn" class="btn-primary">Save &amp; Apply to Balanced</button>
                     <button type="button" id="admin-tuning-reload-btn" class="btn-secondary">Revert Unsaved Edits</button>

@@ -387,6 +387,7 @@ public sealed partial class TickEngine
 
         var copy = character.Clone();
         SanitizeCharacterStats(copy);
+        SkillCatalog.EnsurePlayerSkills(copy);
 
         var chunk = ChunkCoord.FromPosition(copy.X, copy.Y);
 
@@ -885,6 +886,7 @@ public sealed partial class TickEngine
 
             // Growing binding mastery through real-world use!
             technique.BindingMastery = MathF.Min(100f, MathF.Round(technique.BindingMastery + 2.5f, 1));
+            SkillRules.TryGrantActionXp(ch, SkillActionKinds.CastTechnique, _tuning);
 
             UpdateSwingFatigueResets(core);
 
@@ -2684,7 +2686,8 @@ public sealed partial class TickEngine
                 baseDamage,
                 casterCore.CoreDensity,
                 powerMultiplier,
-                aspectPotency);
+                aspectPotency,
+                caster);
             return;
         }
 
@@ -2752,6 +2755,16 @@ public sealed partial class TickEngine
 
         // 2. Damage nearby walls/railings/floors inside the area (capped per pulse so huge domains don't spam events)
         var nearbyTiles = _worldMap.GetTilesInRadius(zoneId, centerX, centerY, centerZ, MathF.Min(radius, 4.5f));
+        SimulatedPlayer? areaStriker = null;
+        foreach (var p in _players.Values)
+        {
+            if (p.Character.Id == casterCharacterId)
+            {
+                areaStriker = p;
+                break;
+            }
+        }
+
         var tileHits = 0;
         foreach (var tile in nearbyTiles)
         {
@@ -2771,7 +2784,8 @@ public sealed partial class TickEngine
                 baseDamage * 0.75f,
                 casterCoreDensity,
                 powerMultiplier,
-                aspectPotency);
+                aspectPotency,
+                areaStriker);
             if (++tileHits >= 8)
             {
                 break;
@@ -2863,7 +2877,8 @@ public sealed partial class TickEngine
         float baseDamage,
         float casterCoreDensity,
         float powerMultiplier,
-        float aspectPotency)
+        float aspectPotency,
+        SimulatedPlayer? striker = null)
     {
         var material = CombatRules.GetTileMaterial(tile.TileType);
         var (damage, effTag) = CombatRules.ComputeDamage(
@@ -2885,7 +2900,7 @@ public sealed partial class TickEngine
             _dirtyDeletedTiles.Add((tile.ZoneId, tile.TileX, tile.TileY, tile.Z));
             if (affected is not null)
             {
-                SpawnDestructionLootLocked(affected, attackAspect);
+                SpawnDestructionLootLocked(affected, attackAspect, striker);
             }
         }
         else if (affected is not null)
@@ -3111,6 +3126,7 @@ public sealed partial class TickEngine
             existing.MadraCost = analysis.EstimatedMadraCost;
             existing.StrainCost = analysis.EstimatedStrainCost;
             existing.PowerMultiplier = analysis.PowerMultiplier;
+            SkillRules.TryGrantActionXp(ch, SkillActionKinds.WeaveTechnique, _tuning, difficultyScale: 0.75f + weaveQuality);
         }
         else
         {
@@ -3139,6 +3155,7 @@ public sealed partial class TickEngine
                 PowerMultiplier = analysis.PowerMultiplier,
                 CreatedAt = now
             });
+            SkillRules.TryGrantActionXp(ch, SkillActionKinds.WeaveTechnique, _tuning, difficultyScale: 0.75f + weaveQuality);
         }
 
         ch.LastSeenAt = now;

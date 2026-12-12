@@ -38,5 +38,6 @@ public sealed record CharacterStateSnapshot(
     float CoreSwitchStrainCost,
     IReadOnlyList<PlayerCore> Cores,
     IReadOnlyList<PlayerTechnique> Techniques,
+    IReadOnlyList<PlayerSkill> Skills,
     DateTime LastSeenAt,
     int NextVersion);

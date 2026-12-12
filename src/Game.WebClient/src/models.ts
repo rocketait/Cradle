@@ -136,6 +136,41 @@ export interface GameTuningDto {
     skillCooldownMultiplier: number;
     skillMadraCostMultiplier: number;
     auraRegenMultiplier: number;
+
+    skillXpGainMultiplier: number;
+    skillXpPrimaryFlat: number;
+    skillXpPrimaryPercent: number;
+    skillXpParentFlat: number;
+    skillXpParentPercent: number;
+    skillXpCurveBase: number;
+    skillXpCurveExponent: number;
+    skillMaxLevel: number;
+    skillSpeedBonusAtCap: number;
+    skillYieldBonusAtCap: number;
+    skillQualityBonusAtCap: number;
+    skillSoftGatePenalty: number;
+    lootDropRateMultiplier: number;
+}
+
+export interface SkillNodeSnapshot {
+    skillId: string;
+    name: string;
+    parentId: string | null;
+    description: string;
+    level: number;
+    progress01: number;
+    speedMult: number;
+    yieldMult: number;
+    qualityMult: number;
+    isSacredArtsMirror: boolean;
+    effectsMask: number;
+    sortOrder: number;
+    depth: number;
+}
+
+export interface SkillTreeSnapshot {
+    skills: SkillNodeSnapshot[];
+    maxLevel: number;
 }
 
 export interface TuningPresetDto {

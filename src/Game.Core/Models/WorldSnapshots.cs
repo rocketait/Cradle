@@ -155,6 +155,31 @@ public sealed record PlayerTechniqueSummarySnapshot(
     float PowerMultiplier);
 
 /// <summary>
+/// One node in the player's trade-skill tree (hidden hard-gated skills are omitted).
+/// </summary>
+public sealed record SkillNodeSnapshot(
+    string SkillId,
+    string Name,
+    string? ParentId,
+    string Description,
+    float Level,
+    float Progress01,
+    float SpeedMult,
+    float YieldMult,
+    float QualityMult,
+    bool IsSacredArtsMirror,
+    int EffectsMask,
+    int SortOrder,
+    int Depth);
+
+/// <summary>
+/// Full visible skill tree for the Skills page.
+/// </summary>
+public sealed record SkillTreeSnapshot(
+    IReadOnlyList<SkillNodeSnapshot> Skills,
+    float MaxLevel);
+
+/// <summary>
 /// One action from an equipped weapon/tool, surfaced on the 1–8 ability hotbar after bound techniques.
 /// </summary>
 public sealed record EquippedItemActionSnapshot(

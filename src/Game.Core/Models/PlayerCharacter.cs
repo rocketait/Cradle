@@ -165,6 +165,11 @@ public sealed class PlayerCharacter
     public List<PlayerTechnique> Techniques { get; set; } = new();
 
     /// <summary>
+    /// Mundane / Sacred-Arts-mirror trade skills (Wurm-style tree). Catalog lives in code; progress persists in SQL.
+    /// </summary>
+    public List<PlayerSkill> Skills { get; set; } = new();
+
+    /// <summary>
     /// Ensures this character has at least one <see cref="PlayerCore"/> and returns the currently active core.
     /// </summary>
     public PlayerCore EnsureActiveCore()
@@ -284,6 +289,7 @@ public sealed class PlayerCharacter
         CoreSwitchStrainCost = CoreSwitchStrainCost,
         Cores = Cores.Select(c => c.Clone()).ToList(),
         Techniques = Techniques.Select(t => t.Clone()).ToList(),
+        Skills = Skills.Select(s => s.Clone()).ToList(),
         Version = Version,
         CreatedAt = CreatedAt,
         LastSeenAt = LastSeenAt

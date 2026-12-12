@@ -355,6 +355,12 @@ public sealed class GameHub : Hub
         _tickEngine.GetCharacterInventory(Context.ConnectionId);
 
     /// <summary>
+    /// Returns the caller's visible Wurm-style trade skill tree (levels, progress, effect multipliers).
+    /// </summary>
+    public SkillTreeSnapshot? GetSkillTree() =>
+        _tickEngine.GetSkillTree(Context.ConnectionId);
+
+    /// <summary>
     /// Transfers items between two accessible containers (enforcing bulk, weight, slot, availability,
     /// and Soulspace privacy rules) and persists modified containers immediately to SQL.
     /// </summary>

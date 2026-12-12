@@ -148,6 +148,7 @@ public sealed class CharacterWriteBehindBuffer
                 CoreSwitchStrainCost: cachedCopy.CoreSwitchStrainCost,
                 Cores: cachedCopy.Cores.Select(c => c.Clone()).ToArray(),
                 Techniques: cachedCopy.Techniques.Select(t => t.Clone()).ToArray(),
+                Skills: cachedCopy.Skills.Select(s => s.Clone()).ToArray(),
                 LastSeenAt: cachedCopy.LastSeenAt,
                 NextVersion: nextVersion);
 
@@ -241,6 +242,7 @@ public sealed class CharacterWriteBehindBuffer
             var entities = await db.Characters
                 .Include(c => c.Cores)
                 .Include(c => c.Techniques)
+                .Include(c => c.Skills)
                 .Where(c => targetIds.Contains(c.Id))
                 .ToDictionaryAsync(c => c.Id, ct)
                 .ConfigureAwait(false);
@@ -357,6 +359,32 @@ public sealed class CharacterWriteBehindBuffer
                 foreach (var removedTech in entity.Techniques.Where(t => !incomingTechIds.Contains(t.Id)).ToList())
                 {
                     db.PlayerTechniques.Remove(removedTech);
+                }
+
+                // Upsert & prune PlayerSkill rows.
+                var existingSkillById = entity.Skills.ToDictionary(s => s.Id);
+                var incomingSkillIds = new HashSet<Guid>();
+                foreach (var skillSnap in snapshot.Skills)
+                {
+                    incomingSkillIds.Add(skillSnap.Id);
+                    if (existingSkillById.TryGetValue(skillSnap.Id, out var existingSkill))
+                    {
+                        existingSkill.SkillId = skillSnap.SkillId;
+                        existingSkill.Value = skillSnap.Value;
+                        existingSkill.Experience = skillSnap.Experience;
+                        existingSkill.UpdatedAt = skillSnap.UpdatedAt;
+                    }
+                    else
+                    {
+                        var addedSkill = skillSnap.Clone();
+                        addedSkill.CharacterId = entity.Id;
+                        db.PlayerSkills.Add(addedSkill);
+                    }
+                }
+
+                foreach (var removedSkill in entity.Skills.Where(s => !incomingSkillIds.Contains(s.Id)).ToList())
+                {
+                    db.PlayerSkills.Remove(removedSkill);
                 }
 
                 flushedSnapshots.Add(snapshot);

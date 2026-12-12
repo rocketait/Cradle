@@ -125,8 +125,17 @@ Accessible via the **Cycling / Techniques toggle** inside the Character Paper Do
   - **Destruction loot (`ResourceDropRules`):** Any method that breaks a tree/rock/bush/structure still drops salvage. Preferred harvest aspects add `+2` quantity (`Sword`/`Force` on timber, `Earth`/`Force` on stone, `Life`/`Sword` on brush). **Fire** is the exception on woody targets: trees, bushes, and wooden structures drop **Charcoal** instead of Cut Wood / Plant Fiber (rocks still drop Rough Stone).
 
 ### SQL-Backed Live Tuning & Stateful Presets (`GameTuningOptions.cs`, `TuningPreset.cs`)
-- **22 tunable parameters** live in `dbo.ServerConfigs` under `Tuning:*` and apply immediately in `/admin` with `step="any"` decimal inputs.
+- Live tuning knobs live in `dbo.ServerConfigs` under `Tuning:*` and apply immediately in `/admin` with `step="any"` decimal inputs (includes a **Trade Skills & Loot** section: XP flat/percent for primary & parent, curve, speed/yield/quality caps, soft-gate penalty, and global `LootDropRateMultiplier`).
 - **Stateful Presets:** Built-in presets (`Balanced`, `Cradle Steep Tiers`, `Fast Testing`) and custom presets are saved in SQL (`TuningPreset:*`). Editing values while a preset is active updates **that saved preset** so switching presets never wipes your tuning work (built-ins also offer a **Reset Preset** button to restore factory defaults).
+
+### Trade Skills Tree (`SkillCatalog.cs`, `SkillRules.cs`, `PlayerSkills`)
+- Wurm-inspired mundane skills (separate from Sacred Arts hotbar techniques). Tree definitions + action bindings are **data in `SkillCatalog`** — add/rearrange skills there without touching Dig/Mine/Repair call sites (those use `SkillActionKinds` tags).
+- Progress persists per character in `dbo.PlayerSkills` (write-behind with cores/techniques). Levels 1–100 (tunable).
+- **XP:** most to the primary skill for the action; a tunable flat + % share to the parent.
+- **Effects (per skill flags):** Speed (shorter timers), Yield (more loot/dirt), Quality (stronger repairs / tougher builds). Digging has Speed+Yield, not Quality.
+- **Gates:** soft gate slows/weakens under a skill's SoftGateLevel; hard gates hide deep children (e.g. Fine Carpentry until Carpentry 20) so players don't see the far end of long lines.
+- **Sacred Arts mirror:** `Mana Manipulation` gains XP when casting/weaving but does not rewrite cultivation formulas.
+- Client: **Skills (K)** modal with expandable tree.
 
 ---
 

@@ -1,6 +1,7 @@
 using Game.Core.Exceptions;
 using Game.Core.Models;
 using Game.Core.Repositories;
+using Game.Core.Simulation;
 using Game.Persistence.WriteBehind;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -31,6 +32,7 @@ public sealed class PlayerRepository : IPlayerRepository
             .AsNoTracking()
             .Include(c => c.Cores)
             .Include(c => c.Techniques)
+            .Include(c => c.Skills)
             .Where(c => c.AccountId == accountId)
             .OrderByDescending(c => c.CreatedAt)
             .ToListAsync(ct)
@@ -40,6 +42,8 @@ public sealed class PlayerRepository : IPlayerRepository
         {
             row.Cores = row.Cores.OrderBy(c => c.CoreIndex).ToList();
             row.Techniques = row.Techniques.OrderBy(t => t.SlotIndex).ToList();
+            row.Skills ??= [];
+            Game.Core.Simulation.SkillCatalog.EnsurePlayerSkills(row);
             row.EnsureActiveCore();
         }
 
@@ -58,6 +62,7 @@ public sealed class PlayerRepository : IPlayerRepository
             .AsNoTracking()
             .Include(c => c.Cores)
             .Include(c => c.Techniques)
+            .Include(c => c.Skills)
             .FirstOrDefaultAsync(c => c.Id == characterId, ct)
             .ConfigureAwait(false);
 
@@ -68,6 +73,8 @@ public sealed class PlayerRepository : IPlayerRepository
 
         entity.Cores = entity.Cores.OrderBy(c => c.CoreIndex).ToList();
         entity.Techniques = entity.Techniques.OrderBy(t => t.SlotIndex).ToList();
+        entity.Skills ??= [];
+        Game.Core.Simulation.SkillCatalog.EnsurePlayerSkills(entity);
         entity.EnsureActiveCore();
         return _writeBehindBuffer.CacheFromDatabase(entity);
     }
@@ -86,6 +93,7 @@ public sealed class PlayerRepository : IPlayerRepository
             .AsNoTracking()
             .Include(c => c.Cores)
             .Include(c => c.Techniques)
+            .Include(c => c.Skills)
             .FirstOrDefaultAsync(c => c.Name.ToLower() == normalized, ct)
             .ConfigureAwait(false);
 
@@ -96,6 +104,8 @@ public sealed class PlayerRepository : IPlayerRepository
 
         entity.Cores = entity.Cores.OrderBy(c => c.CoreIndex).ToList();
         entity.Techniques = entity.Techniques.OrderBy(t => t.SlotIndex).ToList();
+        entity.Skills ??= [];
+        Game.Core.Simulation.SkillCatalog.EnsurePlayerSkills(entity);
         entity.EnsureActiveCore();
         return _writeBehindBuffer.CacheFromDatabase(entity);
     }
@@ -180,6 +190,7 @@ public sealed class PlayerRepository : IPlayerRepository
             CreatedAt = now,
             LastSeenAt = now
         };
+        SkillCatalog.EnsurePlayerSkills(character);
 
         db.Characters.Add(character);
 

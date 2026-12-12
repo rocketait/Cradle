@@ -21,6 +21,8 @@ public sealed class GameDbContext : DbContext
 
     public DbSet<PlayerTechnique> PlayerTechniques => Set<PlayerTechnique>();
 
+    public DbSet<PlayerSkill> PlayerSkills => Set<PlayerSkill>();
+
     public DbSet<WorldTile> WorldTiles => Set<WorldTile>();
 
     public DbSet<TerrainVertex> TerrainVertices => Set<TerrainVertex>();
@@ -109,6 +111,12 @@ public sealed class GameDbContext : DbContext
                 .HasForeignKey(t => t.CharacterId)
                 .OnDelete(DeleteBehavior.Cascade)
                 .IsRequired();
+
+            entity.HasMany(c => c.Skills)
+                .WithOne()
+                .HasForeignKey(s => s.CharacterId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
         });
 
         modelBuilder.Entity<PlayerCore>(entity =>
@@ -135,6 +143,19 @@ public sealed class GameDbContext : DbContext
                 .HasMaxLength(512);
 
             entity.HasIndex(c => new { c.CharacterId, c.CoreIndex })
+                .IsUnique();
+        });
+
+        modelBuilder.Entity<PlayerSkill>(entity =>
+        {
+            entity.ToTable("PlayerSkills");
+            entity.HasKey(s => s.Id);
+
+            entity.Property(s => s.SkillId)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.HasIndex(s => new { s.CharacterId, s.SkillId })
                 .IsUnique();
         });
 

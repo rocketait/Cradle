@@ -192,6 +192,105 @@ public sealed partial class TickEngine
     }
 
     /// <summary>
+    /// Visible trade-skill tree for the Skills page (hard-gated nodes stay hidden until parent unlocks them).
+    /// </summary>
+    public SkillTreeSnapshot? GetSkillTree(string connectionId)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return null;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return null;
+            }
+
+            return BuildSkillTreeSnapshotLocked(player.Character);
+        }
+    }
+
+    private SkillTreeSnapshot BuildSkillTreeSnapshotLocked(PlayerCharacter character)
+    {
+        SkillCatalog.EnsurePlayerSkills(character);
+        var maxLevel = _tuning.SkillMaxLevel;
+        var nodes = new List<SkillNodeSnapshot>();
+
+        foreach (var def in SkillCatalog.AllDefinitions.OrderBy(d => d.SortOrder).ThenBy(d => d.Name))
+        {
+            if (!SkillRules.IsSkillVisible(character, def))
+            {
+                continue;
+            }
+
+            var level = SkillRules.GetSkillValue(character, def.Id);
+            var progress = SkillRules.ProgressToNext(character, def.Id, _tuning);
+            // Synthetic action kind on the skill itself for display multipliers.
+            var displayKind = SkillCatalog.AllActionBindings
+                .FirstOrDefault(b => string.Equals(b.PrimarySkillId, def.Id, StringComparison.OrdinalIgnoreCase))
+                ?.ActionKind;
+            var mods = displayKind is not null
+                ? SkillRules.ResolveActionModifiers(character, displayKind, _tuning)
+                : new SkillRules.ActionModifiers(1f, 1f, 1f, false);
+
+            // If no binding, still show Speed/Yield/Quality progress from level for skills with those flags.
+            if (displayKind is null)
+            {
+                var progress01 = Math.Clamp((level - 1f) / Math.Max(1f, maxLevel - 1f), 0f, 1f);
+                var speed = def.Effects.HasFlag(SkillEffectFlags.Speed)
+                    ? 1f / (1f + progress01 * _tuning.SkillSpeedBonusAtCap)
+                    : 1f;
+                var yield = def.Effects.HasFlag(SkillEffectFlags.Yield)
+                    ? 1f + progress01 * _tuning.SkillYieldBonusAtCap
+                    : 1f;
+                var quality = def.Effects.HasFlag(SkillEffectFlags.Quality)
+                    ? 1f + progress01 * _tuning.SkillQualityBonusAtCap
+                    : 1f;
+                mods = new SkillRules.ActionModifiers(speed, yield, quality, false);
+            }
+
+            nodes.Add(new SkillNodeSnapshot(
+                SkillId: def.Id,
+                Name: def.Name,
+                ParentId: def.ParentId,
+                Description: def.Description,
+                Level: MathF.Round(level, 2),
+                Progress01: MathF.Round(progress, 3),
+                SpeedMult: MathF.Round(mods.DurationMultiplier, 3),
+                YieldMult: MathF.Round(mods.YieldMultiplier, 3),
+                QualityMult: MathF.Round(mods.QualityMultiplier, 3),
+                IsSacredArtsMirror: def.IsSacredArtsMirror,
+                EffectsMask: (int)def.Effects,
+                SortOrder: def.SortOrder,
+                Depth: ComputeSkillDepth(def.Id)));
+        }
+
+        return new SkillTreeSnapshot(nodes, maxLevel);
+    }
+
+    private static int ComputeSkillDepth(string skillId)
+    {
+        var depth = 0;
+        var guard = 0;
+        var current = skillId;
+        while (guard++ < 16)
+        {
+            var parent = SkillCatalog.GetParentId(current);
+            if (string.IsNullOrWhiteSpace(parent))
+            {
+                break;
+            }
+
+            depth++;
+            current = parent;
+        }
+
+        return depth;
+    }
+
+    /// <summary>
     /// Returns public (non-private) containers for inspecting another player or world container.
     /// Soulspace is STRICTLY excluded so nobody can ever view or steal its contents.
     /// </summary>
@@ -631,7 +730,11 @@ public sealed partial class TickEngine
                     }
                     else if (sculptMode == TerrainSculptModes.Lower)
                     {
-                        dirtGained = ResourceDropRules.DirtPerSculptStep;
+                        dirtGained = SkillRules.ScaleYieldQuantity(
+                            ch,
+                            SkillActionKinds.Dig,
+                            ResourceDropRules.DirtPerSculptStep,
+                            _tuning);
                     }
                     else
                     {
@@ -647,6 +750,14 @@ public sealed partial class TickEngine
                         }
 
                         (dirtGained, dirtNeeded) = ResourceDropRules.FlattenDirtExchange(samples);
+                        if (dirtGained > 0)
+                        {
+                            dirtGained = SkillRules.ScaleYieldQuantity(
+                                ch,
+                                SkillActionKinds.Flatten,
+                                dirtGained,
+                                _tuning);
+                        }
                     }
 
                     if (dirtNeeded > 0 &&
@@ -709,6 +820,13 @@ public sealed partial class TickEngine
                         dirtNote = $" Spent {dirtNeeded} Dirt.";
                     }
 
+                    var digActionKind = action.Kind switch
+                    {
+                        ItemActionKinds.Flatten => SkillActionKinds.Flatten,
+                        ItemActionKinds.Raise => SkillActionKinds.Raise,
+                        _ => SkillActionKinds.Dig
+                    };
+                    SkillRules.TryGrantActionXp(ch, digActionKind, _tuning);
                     message = $"{def.Name}: {action.Label} at ({targetX}, {targetY}).{dirtNote}";
                     break;
                 }
@@ -785,7 +903,26 @@ public sealed partial class TickEngine
                     return false;
             }
 
-            player.ItemActionCooldownRemaining = action.CooldownSeconds;
+            var cooldownKind = action.Kind switch
+            {
+                ItemActionKinds.Mine => SkillActionKinds.Mine,
+                ItemActionKinds.Dig => SkillActionKinds.Dig,
+                ItemActionKinds.Raise => SkillActionKinds.Raise,
+                ItemActionKinds.Flatten => SkillActionKinds.Flatten,
+                _ => null
+            };
+            var cooldown = action.CooldownSeconds;
+            if (cooldownKind is not null)
+            {
+                cooldown = SkillRules.ScaleDuration(ch, cooldownKind, cooldown, _tuning);
+            }
+
+            if (string.Equals(action.Kind, ItemActionKinds.Mine, StringComparison.OrdinalIgnoreCase))
+            {
+                SkillRules.TryGrantActionXp(ch, SkillActionKinds.Mine, _tuning);
+            }
+
+            player.ItemActionCooldownRemaining = cooldown;
             ch.LastSeenAt = now;
             player.IsDirtyForPersistence = true;
 
@@ -2195,6 +2332,11 @@ public sealed partial class TickEngine
             duration = ResourceDropRules.DefaultRepairCastSeconds;
         }
 
+        var repairKind = string.Equals(materialId, ResourceDropRules.RoughStoneId, StringComparison.OrdinalIgnoreCase)
+            ? SkillActionKinds.RepairStone
+            : SkillActionKinds.RepairWood;
+        duration = SkillRules.ScaleDuration(ch, repairKind, duration, _tuning);
+
         var label = tile.TileType;
         player.PendingRepair = new PendingRepairCast
         {
@@ -2370,7 +2512,16 @@ public sealed partial class TickEngine
             stack = found.Value.Item;
         }
 
-        if (!_worldMap.TryRestoreTileHealth(tile.ZoneId, tile.TileX, tile.TileY, tile.Z, ResourceDropRules.RepairHealthPerItem, out repairedTile) ||
+        var repairKind = string.Equals(materialId, ResourceDropRules.RoughStoneId, StringComparison.OrdinalIgnoreCase)
+            ? SkillActionKinds.RepairStone
+            : SkillActionKinds.RepairWood;
+        var healAmount = SkillRules.ScaleQualityAmount(
+            ch,
+            repairKind,
+            ResourceDropRules.RepairHealthPerItem,
+            _tuning);
+
+        if (!_worldMap.TryRestoreTileHealth(tile.ZoneId, tile.TileX, tile.TileY, tile.Z, healAmount, out repairedTile) ||
             repairedTile is null)
         {
             result = new InventoryActionResult(false, "That structure is already in good repair.", BuildInventorySnapshotLocked(player));
@@ -2381,6 +2532,7 @@ public sealed partial class TickEngine
 
         _dirtyUpsertedTiles.Add(repairedTile);
         ConsumeOneLocked(source, stack);
+        SkillRules.TryGrantActionXp(ch, repairKind, _tuning);
         ch.LastSeenAt = DateTime.UtcNow;
         player.IsDirtyForPersistence = true;
 
@@ -2445,20 +2597,40 @@ public sealed partial class TickEngine
         _dirtyContainerIds.Add(container.Id);
     }
 
-    private void SpawnDestructionLootLocked(WorldTile destroyed, string? attackAspect = null)
+    private void SpawnDestructionLootLocked(
+        WorldTile destroyed,
+        string? attackAspect = null,
+        SimulatedPlayer? striker = null)
     {
         var drops = ResourceDropRules.GetDrops(
             destroyed.TileType,
             destroyed.TileX,
             destroyed.TileY,
             attackAspect);
+        var actionKind = SkillRules.DestructionActionKindForTile(destroyed.TileType);
         var offset = 0;
         foreach (var drop in drops)
         {
+            var qty = drop.Quantity;
+            if (striker is not null && actionKind is not null)
+            {
+                qty = SkillRules.ScaleYieldQuantity(striker.Character, actionKind, qty, _tuning);
+            }
+            else if (_tuning.LootDropRateMultiplier is > 0f and not 1f)
+            {
+                qty = Math.Max(1, (int)MathF.Round(qty * _tuning.LootDropRateMultiplier));
+            }
+
             var x = destroyed.TileX + 0.45f + offset * 0.35f;
             var y = destroyed.TileY + 0.55f;
-            SpawnGroundStackLocked(destroyed.ZoneId, x, y, destroyed.Z, drop.ItemId, drop.Quantity);
+            SpawnGroundStackLocked(destroyed.ZoneId, x, y, destroyed.Z, drop.ItemId, qty);
             offset++;
+        }
+
+        if (striker is not null && actionKind is not null)
+        {
+            SkillRules.TryGrantActionXp(striker.Character, actionKind, _tuning);
+            striker.IsDirtyForPersistence = true;
         }
     }
 
@@ -2957,6 +3129,17 @@ public sealed partial class TickEngine
                 return false;
             }
 
+            var buildKind = string.Equals(cost.Value.ItemId, ResourceDropRules.RoughStoneId, StringComparison.OrdinalIgnoreCase)
+                ? SkillActionKinds.BuildStone
+                : SkillActionKinds.BuildWood;
+            var quality = SkillRules.ScaleQualityAmount(ch, buildKind, 1f, _tuning);
+            if (quality > 1.01f && placedTile.MaxHealth > 0f)
+            {
+                placedTile.MaxHealth = MathF.Round(placedTile.MaxHealth * quality, 1);
+                placedTile.Health = placedTile.MaxHealth;
+            }
+
+            SkillRules.TryGrantActionXp(ch, buildKind, _tuning);
             _dirtyUpsertedTiles.Add(placedTile);
             ch.LastSeenAt = DateTime.UtcNow;
             player.IsDirtyForPersistence = true;

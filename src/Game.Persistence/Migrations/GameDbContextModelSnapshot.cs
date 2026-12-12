@@ -429,6 +429,37 @@ namespace Game.Persistence.Migrations
                     b.ToTable("PlayerCores", (string)null);
                 });
 
+            modelBuilder.Entity("Game.Core.Models.PlayerSkill", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<float>("Experience")
+                        .HasColumnType("real");
+
+                    b.Property<string>("SkillId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<float>("Value")
+                        .HasColumnType("real");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CharacterId", "SkillId")
+                        .IsUnique();
+
+                    b.ToTable("PlayerSkills", (string)null);
+                });
+
             modelBuilder.Entity("Game.Core.Models.PlayerTechnique", b =>
                 {
                     b.Property<Guid>("Id")
@@ -699,6 +730,15 @@ namespace Game.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Game.Core.Models.PlayerSkill", b =>
+                {
+                    b.HasOne("Game.Core.Models.PlayerCharacter", null)
+                        .WithMany("Skills")
+                        .HasForeignKey("CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Game.Core.Models.PlayerTechnique", b =>
                 {
                     b.HasOne("Game.Core.Models.PlayerCharacter", null)
@@ -716,6 +756,8 @@ namespace Game.Persistence.Migrations
             modelBuilder.Entity("Game.Core.Models.PlayerCharacter", b =>
                 {
                     b.Navigation("Cores");
+
+                    b.Navigation("Skills");
 
                     b.Navigation("Techniques");
                 });
