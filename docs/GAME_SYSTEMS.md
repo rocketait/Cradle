@@ -72,14 +72,16 @@ Each core selects its active cycling technique inside the Character Paper Doll w
 - **Controls:**
   - **Pressure:** Hold/tap to keep the vertical intensity bar inside the technique's sweet spot (decays when released).
   - **Breath:** Tap on the technique's rhythmic beat ring (different techniques have different breath tempos).
-  - **Rotate:** Toggles clockwise vs. counter-clockwise flow direction.
+  - **Flip (R):** In **Cycling** mode toggles CW ↔ CCW flow. In **Techniques** mode reverses the **drawn path order** (first-made ↔ last-made) so weave starts at the opposite end; mid-weave progress is mirrored. See [SACRED_ARTS_EFFECTS.md](SACRED_ARTS_EFFECTS.md) §6.
   - **Expand / Contract:** Adjusts radial distance from the core (tight contracted circles suit Focusing; expanded-to-contracted paths suit pulling external Vital Aura).
 
 ---
 
 ## 3. Sacred Arts Technique Crafting & Casting
 
-Accessible via the **Cycling / Techniques toggle** inside the Character Paper Doll (`TechniqueCatalog.cs`, `TechniquePathAnalyzer.cs`, `TechniqueWeaver.cs`):
+Accessible via the **Cycling / Techniques toggle** inside the Character Paper Doll (`TechniqueCatalog.cs`, `TechniquePathAnalyzer.cs`, `TechniqueWeaver.cs`, `TechniqueEffectCatalog.cs`).
+
+**Deep dive (effects, fields, haulers, Flip, Condensed Stone, admin split):** [SACRED_ARTS_EFFECTS.md](SACRED_ARTS_EFFECTS.md).
 
 - **4 Sacred Arts Pillars:**
   1. **Striker** — Paths extend down limbs (beams, blasts, flames, slashes). **Life** heals self (with overheal fragility), withers living foes, and nurtures living flora; weak vs non-living matter.
@@ -120,6 +122,7 @@ Accessible via the **Cycling / Techniques toggle** inside the Character Paper Do
 - **In-World Inspect & Admin Builder:**
   - **Inspect mode** works for both normal players (item/tile/entity summary + direct **Pick Up** button on ground items) and Admins (exact `Z` height, tile durability, aura cell density/amount, coordinates).
   - Admins get live in-world **Build Brush** (with explicit Stop Building toggle) and **Terrain Sculpt Brush** (`Raise`, `Lower`, `Flatten`, `Reset`).
+  - **Admin console split:** `/admin` = server tuning / world tools; `/admin/players` = accounts, characters, live sessions (see [SACRED_ARTS_EFFECTS.md](SACRED_ARTS_EFFECTS.md) §7).
 
 ---
 
