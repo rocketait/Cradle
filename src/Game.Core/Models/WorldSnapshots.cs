@@ -106,6 +106,24 @@ public sealed record RulerZoneSnapshot(
     float Progress);
 
 /// <summary>
+/// Ephemeral (or later SQL-promoted) world field: Burn, Puddle, Storm, Portal, etc.
+/// </summary>
+public sealed record WorldFieldEffectSnapshot(
+    Guid FieldId,
+    Guid? OwnerCharacterId,
+    string Kind,
+    string Source,
+    string Aspect,
+    float X,
+    float Y,
+    float Z,
+    float Radius,
+    float Intensity,
+    float RemainingRatio,
+    string ColorHint,
+    bool CanPromoteToPersistent);
+
+/// <summary>
 /// Live server-authoritative state of the Paper Doll technique drawing &amp; weaving system.
 /// </summary>
 public sealed record TechniqueWeaveSnapshot(
@@ -214,7 +232,11 @@ public sealed record ActiveEnforcerBuffSnapshot(
     float TotalSeconds,
     float MoveSpeedBonus,
     float StrikePowerBonus,
-    float StrainReduction);
+    float StrainReduction,
+    float DamageMitigation = 0f,
+    float CarryEncumbranceRelief = 0f,
+    float HealPerSecond = 0f,
+    float VitalOverflow = 0f);
 
 /// <summary>
 /// Player's live manual cycling controls from the Character Paper Doll circulatory system.
@@ -337,6 +359,7 @@ public sealed record WorldStateSnapshot(
     IReadOnlyList<StrikerEffectSnapshot>? ActiveEffects = null,
     IReadOnlyList<ForgedConstructSnapshot>? ForgedConstructs = null,
     IReadOnlyList<RulerZoneSnapshot>? RulerZones = null,
+    IReadOnlyList<WorldFieldEffectSnapshot>? WorldFields = null,
     IReadOnlyList<WorldTileSnapshot>? WorldTiles = null,
     IReadOnlyList<TerrainVertexSnapshot>? TerrainVertices = null,
     IReadOnlyList<DamageEventSnapshot>? DamageEvents = null,

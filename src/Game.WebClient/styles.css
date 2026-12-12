@@ -410,6 +410,19 @@ input[type="text"]:focus {
     gap: 0.5rem;
 }
 
+.admin-subnav {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-right: 0.25rem;
+}
+
+.admin-subnav-active {
+    border-color: var(--accent, #6ea8fe);
+    color: var(--text);
+    background: color-mix(in srgb, var(--accent, #6ea8fe) 18%, transparent);
+}
+
 .roster-grid {
     width: 100%;
     display: grid;
@@ -934,7 +947,7 @@ button:disabled {
 
 @media (max-width: 640px) {
     .panel {
-        padding: 0.9rem;
+        padding: 0.75rem;
     }
 
     .admin-create-form button {
@@ -943,6 +956,43 @@ button:disabled {
 
     .account-bar-actions .btn-link {
         flex: 1 1 auto;
+    }
+
+    .admin-subnav {
+        width: 100%;
+    }
+
+    .admin-subnav .btn-link {
+        flex: 1 1 calc(50% - 0.25rem);
+        text-align: center;
+        justify-content: center;
+    }
+
+    .admin-body-grid,
+    .admin-core-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.3rem;
+    }
+
+    .admin-inline-actions > button,
+    .admin-core-actions > button {
+        flex: 1 1 calc(50% - 0.2rem);
+    }
+
+    .admin-cores-header {
+        gap: 0.35rem;
+    }
+
+    .admin-cores-header > button {
+        flex: 1 1 auto;
+    }
+
+    .list-item .item-actions {
+        width: 100%;
+    }
+
+    .list-item .item-actions > button {
+        flex: 1 1 calc(50% - 0.25rem);
     }
 }
 
@@ -1258,13 +1308,97 @@ button:disabled {
     border-top: 1px solid var(--border);
 }
 
-.compact-select {
-    padding: 0.45rem 0.6rem;
+.admin-char-card {
+    gap: 0.55rem;
+}
+
+.admin-body-grid,
+.admin-core-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.35rem 0.4rem;
+    align-items: end;
+}
+
+.admin-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+    font-size: 0.68rem;
+    color: var(--muted, #9aa7b5);
+}
+
+.admin-field .compact-select,
+.admin-field .compact-input {
+    width: 100%;
+}
+
+.compact-select,
+.compact-input {
+    padding: 0.35rem 0.45rem;
     border-radius: 6px;
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text);
-    font-size: 0.84rem;
+    font-size: 0.8rem;
+    min-height: 2rem;
+}
+
+.btn-compact {
+    padding: 0.35rem 0.55rem;
+    font-size: 0.78rem;
+    line-height: 1.1;
+}
+
+.admin-inline-actions,
+.admin-core-actions,
+.admin-grant-row,
+.admin-cores-header,
+.admin-core-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.admin-cores-header {
+    justify-content: space-between;
+    margin-top: 0.15rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid var(--border);
+}
+
+.admin-cores-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.admin-core-card {
+    padding: 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--bg, #0f1419) 55%, transparent);
+}
+
+.admin-core-card-head {
+    justify-content: space-between;
+    margin-bottom: 0.35rem;
+}
+
+.admin-core-card-head strong {
+    font-size: 0.86rem;
+}
+
+.admin-grant-row {
+    margin-top: 0.15rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid var(--border);
+}
+
+.admin-grant-row .compact-select {
+    flex: 1 1 10rem;
 }
 
 @media (max-width: 640px) {
@@ -1489,22 +1623,26 @@ button:disabled {
 
 /* Character Paper Doll Modal & 6-Input Circulatory Cycling UI */
 .char-modal {
-    position: absolute;
+    position: fixed;
     inset: 0;
     z-index: 30;
     background: rgba(6, 10, 15, 0.78);
     backdrop-filter: blur(5px);
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
     padding: 0.75rem;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
 }
 
 .char-modal-card {
     width: min(940px, 100%);
-    max-height: 94vh;
+    max-height: min(94vh, 94dvh);
     overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 14px;
@@ -1513,6 +1651,18 @@ button:disabled {
     flex-direction: column;
     gap: 0.75rem;
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+    margin: auto 0;
+}
+
+.char-burn-banner {
+    margin: 0;
+    padding: 0.45rem 0.65rem;
+    border-radius: 8px;
+    border: 1px solid rgba(239, 68, 68, 0.55);
+    background: rgba(127, 29, 29, 0.45);
+    color: #fecaca;
+    font-size: 0.78rem;
+    line-height: 1.3;
 }
 
 .char-modal-header {
@@ -1742,7 +1892,13 @@ button.equip-slot:focus-visible {
     display: block;
     border-radius: 8px;
     cursor: pointer;
+    /* Cycling mode: allow the modal to scroll; Techniques mode flips this to none in JS. */
+    touch-action: manipulation;
+}
+
+.paper-doll-canvas.drawing-mode {
     touch-action: none;
+    cursor: crosshair;
 }
 
 /* Vertical Pressure Intensity Bar with Sweet-Spot Band */
@@ -1895,7 +2051,8 @@ button.equip-slot:focus-visible {
     gap: 0.45rem;
     user-select: none;
     -webkit-user-select: none;
-    touch-action: none;
+    /* Keep scroll working on phones; only the hold buttons themselves disable pan. */
+    touch-action: manipulation;
 }
 
 .cycling-pad-row {

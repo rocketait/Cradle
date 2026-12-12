@@ -567,6 +567,12 @@ public sealed partial class TickEngine
                 return TryUseRepairMaterialLocked(player, container, item, def, out result, out modifiedContainer);
             }
 
+            if (string.Equals(def.Id, ResourceDropRules.WoodenBucketId, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(def.Id, ResourceDropRules.WoodenBucketWaterId, StringComparison.OrdinalIgnoreCase))
+            {
+                return TryUseWoodenBucketLocked(player, container, item, def, out result, out modifiedContainer);
+            }
+
             if (def.HealHealth <= 0f && def.RestoreMadra <= 0f)
             {
                 result = new InventoryActionResult(false, $"{def.Name} is not a consumable item.", BuildInventorySnapshotLocked(player));
@@ -613,6 +619,121 @@ public sealed partial class TickEngine
                 BuildInventorySnapshotLocked(player));
             return true;
         }
+    }
+
+    private bool TryUseWoodenBucketLocked(
+        SimulatedPlayer player,
+        InventoryContainer container,
+        InventoryItem item,
+        ItemDefinition def,
+        out InventoryActionResult result,
+        out InventoryContainer? modifiedContainer)
+    {
+        var ch = player.Character;
+        var now = DateTime.UtcNow;
+
+        if (string.Equals(def.Id, ResourceDropRules.WoodenBucketId, StringComparison.OrdinalIgnoreCase))
+        {
+            // Fill from a nearby Water puddle.
+            ActiveWorldFieldEffect? puddle = null;
+            var best = float.MaxValue;
+            foreach (var field in _worldFields)
+            {
+                if (!string.Equals(field.Kind, WorldFieldKinds.Puddle, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(field.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+                    MathF.Abs(field.Z - ch.Z) > 0.9f)
+                {
+                    continue;
+                }
+
+                var dx = field.X - ch.X;
+                var dy = field.Y - ch.Y;
+                var d2 = dx * dx + dy * dy;
+                var reach = field.Radius + 1.6f;
+                if (d2 <= reach * reach && d2 < best)
+                {
+                    best = d2;
+                    puddle = field;
+                }
+            }
+
+            if (puddle is null)
+            {
+                result = new InventoryActionResult(
+                    false,
+                    "No Water puddle in reach to fill the bucket.",
+                    BuildInventorySnapshotLocked(player));
+                modifiedContainer = null;
+                return false;
+            }
+
+            // Scooping thins the puddle.
+            puddle.Intensity = MathF.Max(0f, puddle.Intensity - 0.35f);
+            if (puddle.Intensity <= 0.08f)
+            {
+                _worldFields.Remove(puddle);
+            }
+
+            item.Quantity -= 1;
+            if (item.Quantity <= 0)
+            {
+                container.Items.Remove(item);
+                ReindexSlots(container);
+            }
+
+            if (_itemCatalog.TryGetValue(ResourceDropRules.WoodenBucketWaterId, out var waterDef))
+            {
+                AddItemToContainerLocked(container, waterDef, 1);
+            }
+
+            container.UpdatedAt = now;
+            ch.LastSeenAt = now;
+            player.IsDirtyForPersistence = true;
+            _dirtyContainerIds.Add(container.Id);
+            modifiedContainer = container.Clone();
+            result = new InventoryActionResult(true, "Filled the wooden bucket from a nearby puddle.", BuildInventorySnapshotLocked(player));
+            return true;
+        }
+
+        // Water bucket: douse nearby burns.
+        var doused = ExtinguishBurnsInRadiusLocked(
+            ch.ZoneId,
+            ch.X,
+            ch.Y,
+            ch.Z,
+            WorldFieldEffectCatalog.BucketExtinguishRadius);
+        if (doused <= 0)
+        {
+            result = new InventoryActionResult(
+                false,
+                "No burning ground in reach to douse.",
+                BuildInventorySnapshotLocked(player));
+            modifiedContainer = null;
+            return false;
+        }
+
+        item.Quantity -= 1;
+        if (item.Quantity <= 0)
+        {
+            container.Items.Remove(item);
+            ReindexSlots(container);
+        }
+
+        if (_itemCatalog.TryGetValue(ResourceDropRules.WoodenBucketId, out var emptyDef))
+        {
+            AddItemToContainerLocked(container, emptyDef, 1);
+        }
+
+        container.UpdatedAt = now;
+        ch.LastSeenAt = now;
+        player.IsDirtyForPersistence = true;
+        _dirtyContainerIds.Add(container.Id);
+        modifiedContainer = container.Clone();
+        result = new InventoryActionResult(
+            true,
+            $"Doused {doused} burn{(doused == 1 ? "" : "s")} with the bucket.",
+            BuildInventorySnapshotLocked(player));
+        return true;
     }
 
     /// <summary>
@@ -1794,17 +1915,18 @@ public sealed partial class TickEngine
                 continue;
             }
 
-            // Carts & Pack Animals cannot climb elevated stairs/upper building floors (wait outside!).
+            var mobility = HaulerMobility.Resolve(container);
+
+            // Default Cart/Mule wait outside elevated floors; ClimbingRam / Phantom Hands may follow upstairs.
             var ownerGroundZ = _worldMap.GetTerrainHeight(ch.ZoneId, ch.X, ch.Y);
-            if (MathF.Abs(ch.Z - ownerGroundZ) > 0.45f && dist <= 4.5f)
+            if (!mobility.CanFollowOntoElevatedSurfaces &&
+                MathF.Abs(ch.Z - ownerGroundZ) > mobility.MaxOwnerElevationGap &&
+                dist <= 4.5f)
             {
                 continue;
             }
 
-            var baseSpeed = string.Equals(container.ContainerType, ContainerTypes.PackAnimal, StringComparison.OrdinalIgnoreCase)
-                ? 4.0f
-                : 3.4f;
-            var stepDist = MathF.Min(dist - 1.55f, baseSpeed * _tuning.MoveSpeedMultiplier * dt);
+            var stepDist = MathF.Min(dist - 1.55f, mobility.FollowSpeed * _tuning.MoveSpeedMultiplier * dt);
             if (stepDist <= 0.001f)
             {
                 continue;
@@ -1820,9 +1942,12 @@ public sealed partial class TickEngine
                 targetX,
                 targetY);
 
-            // Prevent Carts/Pack Animals from climbing stairs or elevated floors.
             var resolvedGroundZ = _worldMap.GetTerrainHeight(container.ZoneId!, resolvedX, resolvedY);
-            if (MathF.Abs(resolvedZ - resolvedGroundZ) > 0.35f)
+            var elevatedStep = MathF.Abs(resolvedZ - resolvedGroundZ) > 0.35f;
+            // Today elevated == stairs/upper floors. Profiles with CanFollowOntoElevatedSurfaces
+            // (Phantom Hands, future Climbing Ram) may follow; Cart/Mule wait outside.
+            // CanUseStairs / CanUseRamps are reserved for finer surface filters later.
+            if (elevatedStep && !mobility.CanFollowOntoElevatedSurfaces)
             {
                 continue;
             }
@@ -1853,7 +1978,25 @@ public sealed partial class TickEngine
         }
 
         var weight = InventoryRules.ComputeTotalWeight(hands, _itemCatalog);
-        return InventoryRules.ComputeHandsEncumbranceMultiplier(weight);
+        var enc = InventoryRules.ComputeHandsEncumbranceMultiplier(weight);
+
+        SimulatedPlayer? owner = null;
+        foreach (var p in _players.Values)
+        {
+            if (p.Character.Id == characterId)
+            {
+                owner = p;
+                break;
+            }
+        }
+
+        if (owner?.ActiveEnforcer is { RemainingSeconds: > 0f, CarryEncumbranceRelief: > 0.01f } enf)
+        {
+            // Relief pulls encumbrance back toward 1.0 (full speed).
+            enc = 1f - (1f - enc) * (1f - Math.Clamp(enf.CarryEncumbranceRelief, 0f, 0.95f));
+        }
+
+        return enc;
     }
 
     private IReadOnlyList<WorldContainerSnapshot> GetVisibleWorldContainersLocked(SimulatedPlayer viewer, int chunkRadius)

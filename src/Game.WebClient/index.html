@@ -410,6 +410,10 @@
                     </div>
                 </div>
 
+                <p id="char-burn-banner" class="char-burn-banner hidden" role="status" aria-live="polite">
+                    Channel Burn lockout — cycling, casting, and core switches are frozen until Strain cools.
+                </p>
+
                 <div class="char-modal-body">
                     <!-- Primary Column: Paper Doll + Equipment Slots + Cycling Controls right underneath -->
                     <div class="paper-doll-column">
@@ -472,9 +476,9 @@
                                     <strong>Expand</strong>
                                     <small>E &bull; Outward</small>
                                 </button>
-                                <button type="button" id="cyc-btn-toggle-dir" class="cyc-btn cyc-btn-dir">
-                                    <strong id="cyc-dir-label">Dir: CW ↻</strong>
-                                    <small>R &bull; Flip</small>
+                                <button type="button" id="cyc-btn-toggle-dir" class="cyc-btn cyc-btn-dir" title="Flip flow ordering (R)">
+                                    <strong>Flip</strong>
+                                    <small id="cyc-dir-label">R &bull; CW ↻</small>
                                 </button>
                             </div>
 

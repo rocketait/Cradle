@@ -81,11 +81,13 @@ Each core selects its active cycling technique inside the Character Paper Doll w
 Accessible via the **Cycling / Techniques toggle** inside the Character Paper Doll (`TechniqueCatalog.cs`, `TechniquePathAnalyzer.cs`, `TechniqueWeaver.cs`):
 
 - **4 Sacred Arts Pillars:**
-  1. **Striker** — Paths extend down limbs (beams, blasts, flames, slashes).
-  2. **Enforcer** — Loops around reinforced body parts (legs for speed, arms for strikes, torso for full-body buff).
-  3. **Forger** — Paths extend off the body to form physical Madra constructs/shapes.
-  4. **Ruler** — Intricate patterns that manipulate ambient Vital Aura; **fails if matching Vital Aura is not present** in the area.
-- **31 Distinct Aspect Blueprints & Personalization:**
+  1. **Striker** — Paths extend down limbs (beams, blasts, flames, slashes). **Life** heals self (with overheal fragility) and withers living foes; weak vs non-living matter.
+  2. **Enforcer** — Aspect-flavored body buffs via `TechniqueEffectCatalog` (legs speed, arms strike, full-body mitigation / carry relief / Life HoT). Blink/leap hooks come later.
+  3. **Forger** — Off-body constructs. Earth shield/orb also yields **Condensed Stone** (forged material, not Rough Stone). Force **Phantom Hands** orb spawns a timed PackAnimal hauler that dumps cargo on expire.
+  4. **Ruler** — Intricate patterns that manipulate ambient Vital Aura; **fails if matching Vital Aura is not present**. Life Ruler is a healing sanctuary (no terrain crush). Fire/Water rulers also seed lingering world fields.
+- **World field effects** (`WorldFieldEffectCatalog` / `_worldFields`): ephemeral Burn & Puddle patches with TTL, per-zone caps, evaporate/DoT/slow, merge + optional slow Burn spread. Burns deal DoT to **everyone in the footprint, including the creator**. Fire on resisted surfaces (stone/bare terrain) spawns with a shorter fuse and quenches faster each tick; wood/fuel surfaces linger longer. Water techniques / **Wooden Bucket (Water)** extinguish Burns; empty bucket fills from puddles. Storm/Portal kinds are reserved with `CanPromoteToPersistent` for a later hybrid SQL promote path (spell-marked areas, system weather, portals).
+- **Hauler mobility profiles** (`HaulerMobility`): Cart/PackMule stay ground-bound; Phantom Hands (and future Climbing Ram) may follow onto elevated stairs/floors via shared follow code + options.
+- **32+ Aspect Blueprints & Personalization:**
   - Every character has a `PersonalPathSignature` seed so each player's optimal path subtly differs (built for deeper path uniqueness later).
   - Drawn strokes are **arc-length resampled** so dense pointer trails compare cleanly against long intricate Ruler patterns.
 - **Per-Core Binding:**

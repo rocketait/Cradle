@@ -66,6 +66,13 @@ namespace Game.Persistence.Migrations
                     b.Property<bool>("IsEquipped")
                         .HasColumnType("bit");
 
+                    b.Property<DateTime?>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("HaulerProfile")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
                     b.Property<bool>("IsFollowing")
                         .HasColumnType("bit");
 

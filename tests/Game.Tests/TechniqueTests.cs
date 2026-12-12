@@ -436,7 +436,7 @@ public sealed class TechniqueTests
     }
 
     [Fact]
-    public void TechniqueCatalog_All31BlueprintsClassifyAccurately_AndEveryAspectHasDistinctPaths()
+    public void TechniqueCatalog_AllBlueprintsClassifyAccurately_AndEveryAspectHasDistinctPaths()
     {
         var seeds = new[] { 42, 777, 12345 };
         foreach (var seed in seeds)

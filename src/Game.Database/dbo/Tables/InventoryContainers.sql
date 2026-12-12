@@ -11,6 +11,8 @@ CREATE TABLE [dbo].[InventoryContainers]
     [IsPrivate]        BIT              NOT NULL,
     [IsEquipped]       BIT              NOT NULL,
     [IsFollowing]      BIT              NOT NULL,
+    [HaulerProfile]    NVARCHAR(32)     NULL,
+    [ExpiresAtUtc]     DATETIME2(7)     NULL,
     [ZoneId]           NVARCHAR(64)     NULL,
     [X]                REAL             NOT NULL,
     [Y]                REAL             NOT NULL,

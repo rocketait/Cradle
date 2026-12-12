@@ -597,34 +597,92 @@ public static class TechniquePathAnalyzer
             (AuraAspects.Force, TechniqueTypes.Enforcer, _, _) => "Inertia Cloak",
             (AuraAspects.Force, TechniqueTypes.Forger, _, ForgerShapes.Blade) => "Vector Spear",
             (AuraAspects.Force, TechniqueTypes.Forger, _, ForgerShapes.Shield) => "Aegis Prism",
+            (AuraAspects.Force, TechniqueTypes.Forger, _, ForgerShapes.Orb) => "Phantom Hands",
             (AuraAspects.Force, TechniqueTypes.Forger, _, _) => "Pulse Beacon",
             (AuraAspects.Force, TechniqueTypes.Ruler, _, _) => "Gravity Crush",
 
             _ => $"{aspect} {type}"
         };
 
-    private static string BuildEffectSummary(string aspect, string type, string enforcerTarget, string forgerShape, bool requiresAura) =>
-        type switch
+    private static string BuildEffectSummary(string aspect, string type, string enforcerTarget, string forgerShape, bool requiresAura)
+    {
+        if (type == TechniqueTypes.Striker)
         {
-            TechniqueTypes.Striker => $"Projects focused {aspect} Madra down the limb as a ranged strike.",
-            TechniqueTypes.Enforcer when enforcerTarget == EnforcerTargets.Legs =>
-                $"Enforces the legs with {aspect} Madra (+42% movement speed for 12s).",
-            TechniqueTypes.Enforcer when enforcerTarget == EnforcerTargets.Arms =>
-                $"Enforces the arms with {aspect} Madra (+45% strike range/power & faster cast for 12s).",
-            TechniqueTypes.Enforcer =>
-                $"Wraps the whole body in a {aspect} Cloak (+18% speed & -35% Channel Strain for 14s).",
-            TechniqueTypes.Forger when forgerShape == ForgerShapes.Blade =>
-                $"Forges a solid {aspect} Blade construct in the world (persists 16s).",
-            TechniqueTypes.Forger when forgerShape == ForgerShapes.Shield =>
-                $"Forges a protective {aspect} Barrier ring in the world (persists 18s).",
-            TechniqueTypes.Forger =>
-                $"Forges a lingering {aspect} Madra Orb construct in the world (persists 18s).",
-            TechniqueTypes.Ruler =>
-                requiresAura
-                    ? $"Commands ambient {aspect} Vital Aura into a massive AoE Ruler domain (fails without matching aura!)."
-                    : $"Ruler aura domain ({aspect}).",
-            _ => $"{aspect} technique"
-        };
+            return string.Equals(aspect, AuraAspects.Life, StringComparison.OrdinalIgnoreCase)
+                ? "Channels Life Madra: heals you (with risky overheal), withers living foes (slow + fragile), weak vs stone/wood."
+                : $"Projects focused {aspect} Madra down the limb as a ranged strike.";
+        }
+
+        if (type == TechniqueTypes.Enforcer)
+        {
+            var spec = TechniqueEffectCatalog.ResolveEnforcer(aspect, enforcerTarget, power: 1f);
+            if (enforcerTarget == EnforcerTargets.Legs)
+            {
+                return $"Enforces the legs with {aspect} Madra (+{spec.MoveSpeedBonus * 100f:0}% speed for {spec.DurationSeconds:0}s).";
+            }
+
+            if (enforcerTarget == EnforcerTargets.Arms)
+            {
+                return $"Enforces the arms with {aspect} Madra (+{spec.StrikePowerBonus * 100f:0}% strike power for {spec.DurationSeconds:0}s).";
+            }
+
+            var bits = new List<string>
+            {
+                $"+{spec.MoveSpeedBonus * 100f:0}% speed",
+                $"-{spec.StrainReduction * 100f:0}% strain",
+                $"{spec.DamageMitigation * 100f:0}% mitigation"
+            };
+            if (spec.CarryEncumbranceRelief > 0.01f)
+            {
+                bits.Add($"lighter carry ({spec.CarryEncumbranceRelief * 100f:0}%)");
+            }
+
+            if (spec.HealPerSecond > 0.01f)
+            {
+                bits.Add($"+{spec.HealPerSecond:0.#} HP/s (overheal risk)");
+            }
+
+            return $"Wraps the body in a {aspect} Cloak ({string.Join(", ", bits)} for {spec.DurationSeconds:0}s).";
+        }
+
+        if (type == TechniqueTypes.Forger)
+        {
+            if (TechniqueEffectCatalog.IsPhantomHandsForger(aspect, forgerShape))
+            {
+                return "Forges Phantom Hands: temporary pack-animal hauler that follows, then drops cargo when it fades.";
+            }
+
+            if (TechniqueEffectCatalog.CreatesCondensedStone(aspect, forgerShape))
+            {
+                return forgerShape == ForgerShapes.Shield
+                    ? "Forges an Earth barrier and condenses surplus Madra into Condensed Stone."
+                    : "Forges an Earth orb and condenses surplus Madra into Condensed Stone.";
+            }
+
+            return forgerShape switch
+            {
+                ForgerShapes.Blade => $"Forges a solid {aspect} Blade construct in the world (persists 16s).",
+                ForgerShapes.Shield => $"Forges a protective {aspect} Barrier (mitigation while near it, 18s).",
+                _ => $"Forges a lingering {aspect} Madra Orb construct in the world (persists 18s)."
+            };
+        }
+
+        if (type == TechniqueTypes.Ruler)
+        {
+            if (string.Equals(aspect, AuraAspects.Life, StringComparison.OrdinalIgnoreCase))
+            {
+                return requiresAura
+                    ? "Commands Life Vital Aura into a healing sanctuary (restores allies; no terrain crush)."
+                    : "Life sanctuary domain.";
+            }
+
+            return requiresAura
+                ? $"Commands ambient {aspect} Vital Aura into a massive AoE Ruler domain (fails without matching aura!)."
+                : $"Ruler aura domain ({aspect}).";
+        }
+
+        return $"{aspect} technique";
+    }
 
     private static TechniquePathAnalysis Invalid(string message) => new(
         IsValid: false,
