@@ -123,7 +123,14 @@ Stable strings used by simulation. Prefer new tags + catalog bindings over hard-
 | `break-bush` | Woodcutting | Destroy bush |
 | `build-wood` / `build-stone` | Carpentry / Masonry | Hammer build cast |
 | `repair-wood` / `repair-stone` | Repairing | Hammer repair cast |
+| `process-wood` / `craft-wood` | Carpentry | Mundane craft book (planks, wood combines) |
+| `process-stone` / `craft-stone` | Stone Cutting / Masonry | Reserved for stone craft recipes |
+| `process-metal` / `craft-metal` | Blacksmithing | Mundane metal combines (not Soulsmithing) |
 | `cast-technique` / `weave-technique` | Mana Manipulation (mirror) | Sacred Arts (display XP only) |
+
+Mundane crafting recipes live in `CraftRecipeCatalog` (`combine` / `process`). Soft skill gates + item-aware Craft book listing; `RequiresDiscovery` stays hidden. Most recipes hard-require a world station (`Workbench` / `Sawmill` / `Forge` container types); `AllowsHandCraft` opts into walking crafts with optional station speed/quality bonus. Execution: `TryCraftRecipe` / hub `CraftRecipe` → pending Craft cast → `IInventoryAccess` spend/deposit. UI: Craft (R). Condensed Stone is never a mundane input.
+
+V1 starter recipes: **Saw Planks** (Sawmill), **Assemble Wooden Bucket** (Workbench), **Forge Iron Hammer** (Forge), **Twist Cordage** (hand-craft OK; Workbench bonus), **Fine Weapon Haft** (Workbench, discovery-hidden). Valley Supply Chest seeds Cut Wood / Plant Fiber / Scrap Metal / Wood Planks for playtesting (plus one-shot `StarterCraftPlaytestMatsSeeded` backfill on existing DBs). Canvas draws distinct station icons; Inspect labels Workbench / Sawmill / Forge with “Use: Craft (R)”.
 
 Helpers:
 

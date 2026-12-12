@@ -3613,3 +3613,115 @@ body.build-mode-active .hud-inspect-card {
         max-height: 12rem;
     }
 }
+
+/* Mundane Craft book */
+.craft-modal {
+    z-index: 46;
+}
+
+.craft-modal-card {
+    width: min(36rem, 100%);
+    max-height: min(90dvh, 40rem);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.craft-list {
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding-bottom: 0.5rem;
+    -webkit-overflow-scrolling: touch;
+}
+
+.craft-card {
+    border: 1px solid var(--border, #2a3544);
+    border-radius: 0.65rem;
+    padding: 0.75rem 0.85rem;
+    background: rgba(15, 20, 25, 0.55);
+}
+
+.craft-card-focus {
+    border-color: rgba(251, 191, 36, 0.55);
+    background: rgba(251, 191, 36, 0.08);
+}
+
+.craft-chip-focus {
+    background: rgba(251, 191, 36, 0.22);
+    color: #fde68a;
+}
+
+.craft-card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.craft-name {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.craft-kind {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted, #94a3b8);
+}
+
+.craft-desc {
+    margin: 0.35rem 0 0.45rem;
+    font-size: 0.85rem;
+    color: var(--muted, #94a3b8);
+}
+
+.craft-io {
+    margin: 0.15rem 0;
+    font-size: 0.88rem;
+}
+
+.craft-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin: 0.45rem 0 0.55rem;
+}
+
+.craft-chip {
+    font-size: 0.72rem;
+    padding: 0.15rem 0.45rem;
+    border-radius: 0.35rem;
+    background: rgba(148, 163, 184, 0.15);
+    color: var(--muted, #94a3b8);
+}
+
+.craft-blocked {
+    margin: 0 0 0.45rem;
+    font-size: 0.8rem;
+    color: #fbbf24;
+}
+
+.craft-attempt-btn {
+    width: 100%;
+    min-height: 2.5rem;
+}
+
+.craft-attempt-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+@media (max-width: 720px) {
+    .craft-modal {
+        padding: 0.4rem;
+    }
+
+    .craft-modal-card {
+        max-height: 100dvh;
+        border-radius: 0.75rem;
+    }
+}

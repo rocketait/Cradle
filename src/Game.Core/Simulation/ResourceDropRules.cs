@@ -9,11 +9,12 @@ public static class ResourceDropRules
 {
     public const string CutWoodId = "cut-wood";
     public const string RoughStoneId = "rough-stone";
-    /// <summary>Forged Earth Madra stone — looks like quarry stone but excluded from default build/repair spends.</summary>
+    /// <summary>Forged Earth Madra stone — looks like quarry stone but excluded from default build/repair spends and mundane craft inputs.</summary>
     public const string CondensedStoneId = "condensed-stone";
     public const string PlantFiberId = "plant-fiber";
     public const string DirtId = "dirt";
     public const string CharcoalId = "charcoal";
+    /// <summary>Empty wooden bucket (mundane craft output; water-fill uses <see cref="WoodenBucketWaterId"/>).</summary>
     public const string WoodenBucketId = "wooden-bucket";
     public const string WoodenBucketWaterId = "wooden-bucket-water";
 

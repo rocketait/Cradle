@@ -19,6 +19,7 @@ import {
     PlayerCharacterDto,
     ServerStatusSnapshot,
     SkillTreeSnapshot,
+    CraftBookSnapshot,
     TechniqueBlueprint,
     TechniquePathAnalysis,
     WorldStateSnapshot
@@ -27,6 +28,7 @@ import { CharacterPaperDollWindow } from "./characterWindow.js";
 import { EquipmentPanel } from "./equipmentPanel.js";
 import { InventoryWindow } from "./inventoryWindow.js";
 import { SkillsWindow } from "./skillsWindow.js";
+import { CraftWindow } from "./craftWindow.js";
 import { WorldCanvasRenderer } from "./worldCanvas.js";
 
 type ClientScreen = "login" | "character-select" | "character-create" | "world";
@@ -845,7 +847,9 @@ const characterWindow = new CharacterPaperDollWindow(
     fetchTechniqueBlueprints,
     deleteTechnique,
     (isOpen) => {
-        worldCanvas.setInputPaused(isOpen || inventoryWindow.opened || skillsWindow.opened);
+        worldCanvas.setInputPaused(
+            isOpen || inventoryWindow.opened || skillsWindow.opened || craftWindow.opened
+        );
         if (isOpen) {
             void equipmentPanel.refresh();
         } else {
@@ -1036,7 +1040,10 @@ const inventoryWindow = new InventoryWindow(
         pickupGroundItem: pickupWorldItem,
         toggleEquip: toggleContainerEquip,
         toggleFollow: toggleContainerFollow,
-        onOpenChanged: (isOpen) => worldCanvas.setInputPaused(isOpen || characterWindow.opened || skillsWindow.opened)
+        onOpenChanged: (isOpen) =>
+            worldCanvas.setInputPaused(
+                isOpen || characterWindow.opened || skillsWindow.opened || craftWindow.opened
+            )
     }
 );
 
@@ -1051,7 +1058,30 @@ async function fetchSkillTree(): Promise<SkillTreeSnapshot | null> {
     }
 }
 
+async function fetchCraftBook(): Promise<CraftBookSnapshot | null> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return null;
+    }
+    try {
+        return await hubConnection.invoke<CraftBookSnapshot | null>("GetCraftBook");
+    } catch {
+        return null;
+    }
+}
+
+async function craftRecipe(recipeId: string): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        return await hubConnection.invoke<InventoryActionResult>("CraftRecipe", recipeId);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
 const openSkillsButton = byId<HTMLButtonElement>("btn-open-skills");
+const openCraftButton = byId<HTMLButtonElement>("btn-open-craft");
 
 const skillsWindow = new SkillsWindow(
     {
@@ -1063,9 +1093,45 @@ const skillsWindow = new SkillsWindow(
     },
     {
         fetchSkillTree,
-        onOpenChanged: (isOpen) => worldCanvas.setInputPaused(isOpen || characterWindow.opened || inventoryWindow.opened)
+        onOpenChanged: (isOpen) =>
+            worldCanvas.setInputPaused(
+                isOpen || characterWindow.opened || inventoryWindow.opened || craftWindow.opened
+            )
     }
 );
+
+const craftWindow = new CraftWindow(
+    {
+        modal: byId<HTMLElement>("craft-modal"),
+        title: byId<HTMLElement>("craft-modal-title"),
+        subtitle: byId<HTMLElement>("craft-modal-subtitle"),
+        closeButton: byId<HTMLButtonElement>("btn-close-craft"),
+        refreshButton: byId<HTMLButtonElement>("btn-refresh-craft"),
+        listRoot: byId<HTMLElement>("craft-list"),
+        feedback: byId<HTMLParagraphElement>("craft-feedback")
+    },
+    {
+        fetchCraftBook,
+        craftRecipe,
+        onOpenChanged: (isOpen) =>
+            worldCanvas.setInputPaused(
+                isOpen || characterWindow.opened || inventoryWindow.opened || skillsWindow.opened
+            )
+    }
+);
+
+function openCraftFromStation(station: { containerId: string; containerType: string; name: string }): void {
+    if (characterWindow.opened) {
+        characterWindow.close();
+    }
+    if (inventoryWindow.opened) {
+        inventoryWindow.close();
+    }
+    if (skillsWindow.opened) {
+        skillsWindow.close();
+    }
+    void craftWindow.openAtStation(station.containerType, station.name);
+}
 
 worldCanvas.setOpenInventoryHandler((containerId) => {
     if (characterWindow.opened) {
@@ -1074,8 +1140,13 @@ worldCanvas.setOpenInventoryHandler((containerId) => {
     if (skillsWindow.opened) {
         skillsWindow.close();
     }
+    if (craftWindow.opened) {
+        craftWindow.close();
+    }
     void inventoryWindow.open(containerId);
 });
+
+worldCanvas.setOpenCraftStationHandler(openCraftFromStation);
 
 const equipmentPanel = new EquipmentPanel(
     {
@@ -1571,6 +1642,9 @@ openCharacterButton.addEventListener("click", () => {
     if (skillsWindow.opened) {
         skillsWindow.close();
     }
+    if (craftWindow.opened) {
+        craftWindow.close();
+    }
     characterWindow.toggle();
 });
 
@@ -1580,6 +1654,9 @@ openInventoryButton.addEventListener("click", () => {
     }
     if (skillsWindow.opened) {
         skillsWindow.close();
+    }
+    if (craftWindow.opened) {
+        craftWindow.close();
     }
     inventoryWindow.toggle();
 });
@@ -1591,7 +1668,23 @@ openSkillsButton.addEventListener("click", () => {
     if (inventoryWindow.opened) {
         inventoryWindow.close();
     }
+    if (craftWindow.opened) {
+        craftWindow.close();
+    }
     skillsWindow.toggle();
+});
+
+openCraftButton.addEventListener("click", () => {
+    if (characterWindow.opened) {
+        characterWindow.close();
+    }
+    if (inventoryWindow.opened) {
+        inventoryWindow.close();
+    }
+    if (skillsWindow.opened) {
+        skillsWindow.close();
+    }
+    craftWindow.toggle();
 });
 
 retryConnectionButton.addEventListener("click", () => {
@@ -1602,7 +1695,7 @@ window.addEventListener("keydown", (event) => {
     if (state.screen !== "world") {
         return;
     }
-    if (event.key === "Escape" && (inventoryWindow.opened || skillsWindow.opened)) {
+    if (event.key === "Escape" && (inventoryWindow.opened || skillsWindow.opened || craftWindow.opened)) {
         event.preventDefault();
         if (inventoryWindow.opened) {
             inventoryWindow.close();
@@ -1610,12 +1703,19 @@ window.addEventListener("keydown", (event) => {
         if (skillsWindow.opened) {
             skillsWindow.close();
         }
+        if (craftWindow.opened) {
+            craftWindow.close();
+        }
         return;
     }
-    if (characterWindow.opened || skillsWindow.opened) {
+    if (characterWindow.opened || skillsWindow.opened || craftWindow.opened) {
         if (skillsWindow.opened && event.key.toLowerCase() === "k" && !event.repeat) {
             event.preventDefault();
             skillsWindow.close();
+        }
+        if (craftWindow.opened && event.key.toLowerCase() === "r" && !event.repeat) {
+            event.preventDefault();
+            craftWindow.close();
         }
         if (characterWindow.opened) {
             return;
@@ -1634,11 +1734,17 @@ window.addEventListener("keydown", (event) => {
         if (skillsWindow.opened) {
             skillsWindow.close();
         }
+        if (craftWindow.opened) {
+            craftWindow.close();
+        }
         characterWindow.open();
     } else if (key === "i" && !event.repeat) {
         event.preventDefault();
         if (skillsWindow.opened) {
             skillsWindow.close();
+        }
+        if (craftWindow.opened) {
+            craftWindow.close();
         }
         inventoryWindow.toggle();
     } else if (key === "k" && !event.repeat) {
@@ -1649,7 +1755,22 @@ window.addEventListener("keydown", (event) => {
         if (inventoryWindow.opened) {
             inventoryWindow.close();
         }
+        if (craftWindow.opened) {
+            craftWindow.close();
+        }
         skillsWindow.toggle();
+    } else if (key === "r" && !event.repeat) {
+        event.preventDefault();
+        if (characterWindow.opened) {
+            characterWindow.close();
+        }
+        if (inventoryWindow.opened) {
+            inventoryWindow.close();
+        }
+        if (skillsWindow.opened) {
+            skillsWindow.close();
+        }
+        craftWindow.toggle();
     }
 });
 

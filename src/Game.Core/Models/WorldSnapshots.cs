@@ -206,6 +206,42 @@ public sealed record SkillTreeSnapshot(
     float MaxLevel);
 
 /// <summary>
+/// One ingredient line on a craft recipe card.
+/// </summary>
+public sealed record CraftIngredientSnapshot(
+    string ItemDefinitionId,
+    string DisplayName,
+    int Quantity);
+
+/// <summary>
+/// One visible mundane craft recipe for the Craft book UI.
+/// </summary>
+public sealed record CraftRecipeSnapshot(
+    string RecipeId,
+    string Name,
+    string Description,
+    string Kind,
+    string SkillActionKind,
+    string? PrimarySkillId,
+    string RequiredStationKind,
+    bool AllowsHandCraft,
+    bool StationInReach,
+    float SoftGateSkillLevel,
+    float DefaultCastSeconds,
+    bool CanAttempt,
+    string? BlockedReason,
+    IReadOnlyList<CraftIngredientSnapshot> Inputs,
+    IReadOnlyList<CraftIngredientSnapshot> Outputs,
+    int SortOrder);
+
+/// <summary>
+/// Filtered craft book for the logged-in character (soft gates + discovery).
+/// </summary>
+public sealed record CraftBookSnapshot(
+    IReadOnlyList<CraftRecipeSnapshot> Recipes,
+    bool CraftExecutionEnabled);
+
+/// <summary>
 /// One action from an equipped weapon/tool, surfaced on the 1–8 ability hotbar after bound techniques.
 /// </summary>
 public sealed record EquippedItemActionSnapshot(

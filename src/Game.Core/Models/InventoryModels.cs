@@ -27,6 +27,9 @@ public static class ContainerTypes
     public const string Cart = "Cart";
     public const string PackAnimal = "PackAnimal";
     public const string GroundItem = "GroundItem";
+    public const string Workbench = "Workbench";
+    public const string Sawmill = "Sawmill";
+    public const string Forge = "Forge";
 
     public static readonly IReadOnlyList<string> PersonalTypes =
     [
@@ -46,6 +49,13 @@ public static class ContainerTypes
         Soulspace
     ];
 
+    public static readonly IReadOnlyList<string> CraftStationTypes =
+    [
+        Workbench,
+        Sawmill,
+        Forge
+    ];
+
     public static bool IsEquipment(string? type) =>
         string.Equals(type, Equipment, StringComparison.OrdinalIgnoreCase);
 
@@ -54,11 +64,17 @@ public static class ContainerTypes
         WorldChest,
         Cart,
         PackAnimal,
-        GroundItem
+        GroundItem,
+        Workbench,
+        Sawmill,
+        Forge
     ];
 
     public static bool IsWorldContainer(string? type) =>
-        type is WorldChest or Cart or PackAnimal or GroundItem;
+        type is WorldChest or Cart or PackAnimal or GroundItem or Workbench or Sawmill or Forge;
+
+    public static bool IsCraftStation(string? type) =>
+        type is Workbench or Sawmill or Forge;
 
     public static bool IsGroundItem(string? type) =>
         string.Equals(type, GroundItem, StringComparison.OrdinalIgnoreCase);
@@ -78,6 +94,10 @@ public static class ContainerTypes
             Cart => ("Hand Cart", 20, 450f, 30, true, false),
             PackAnimal => ("Pack Mule", 14, 180f, 20, true, false),
             GroundItem => ("Placed Item", 1, 500f, 30, true, false),
+            // Craft stations: tiny storage so they show as world props without becoming free chests.
+            Workbench => ("Carpenter's Workbench", 4, 40f, 10, false, false),
+            Sawmill => ("Valley Sawmill", 4, 40f, 10, false, false),
+            Forge => ("Valley Forge", 4, 60f, 12, false, false),
             _ => ("Container", 12, 30f, 10, true, false)
         };
 }

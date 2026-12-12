@@ -202,6 +202,86 @@ public static class InventoryRules
             IconGlyph = "◆",
             ColorHex = "#292524"
         },
+        new ItemDefinition
+        {
+            Id = CraftRecipeCatalog.WoodPlankId,
+            Name = "Wood Plank",
+            Description = "Sawed boards from Cut Wood. Used for buckets, hafts, and early carpentry combines.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.9f,
+            MaxStack = 25,
+            IconGlyph = "=",
+            ColorHex = "#c2410c"
+        },
+        new ItemDefinition
+        {
+            Id = CraftRecipeCatalog.ScrapMetalId,
+            Name = "Scrap Metal",
+            Description = "Bent iron fragments. Placeholder feedstock for mundane Blacksmithing until ore smelting lands.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 1.8f,
+            MaxStack = 20,
+            IconGlyph = "≡",
+            ColorHex = "#64748b"
+        },
+        new ItemDefinition
+        {
+            Id = "cordage",
+            Name = "Cordage",
+            Description = "Twisted plant-fiber rope for binding planks and tool hafts.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.15f,
+            MaxStack = 30,
+            IconGlyph = "~",
+            ColorHex = "#a3e635"
+        },
+        new ItemDefinition
+        {
+            Id = "weapon-haft",
+            Name = "Weapon Haft",
+            Description = "Seasoned haft blank for later tool and weapon assembly.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 4,
+            Weight = 1.1f,
+            MaxStack = 5,
+            IconGlyph = "/",
+            ColorHex = "#92400e"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.WoodenBucketId,
+            Name = "Wooden Bucket",
+            Description = "Empty wooden bucket assembled from planks and cordage fiber.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 4,
+            Weight = 1.6f,
+            MaxStack = 1,
+            IconGlyph = "⊔",
+            ColorHex = "#b45309"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.CondensedStoneId,
+            Name = "Condensed Stone",
+            Description = "Earth Madra packed into stone-like mass. Looks like Rough Stone, but crafting/build recipes can exclude it until refined.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 2.5f,
+            MaxStack = 20,
+            EmittedAuraAspect = AuraAspects.Earth,
+            EmittedAuraStrength = 0.08f,
+            IconGlyph = "◆",
+            ColorHex = "#78716c"
+        },
 
         // --- Medium (ideal for Backpack & Soulspace!) ---
         new ItemDefinition
@@ -566,7 +646,12 @@ public static class InventoryRules
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "iron-spear", Quantity = 1, SlotIndex = 6, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "quarry-pickaxe", Quantity = 1, SlotIndex = 7, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.IronHammerId, Quantity = 1, SlotIndex = 8, UpdatedAt = now },
-            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.WoodenBucketId, Quantity = 1, SlotIndex = 9, UpdatedAt = now }
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.WoodenBucketId, Quantity = 1, SlotIndex = 9, UpdatedAt = now },
+            // Mundane craft playtest feedstock (sawmill / workbench / forge recipes).
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.CutWoodId, Quantity = 12, SlotIndex = 10, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.PlantFiberId, Quantity = 10, SlotIndex = 11, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = CraftRecipeCatalog.ScrapMetalId, Quantity = 6, SlotIndex = 12, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = CraftRecipeCatalog.WoodPlankId, Quantity = 4, SlotIndex = 13, UpdatedAt = now }
         ]);
 
         var cartDef = ContainerTypes.GetDefaults(ContainerTypes.Cart);
@@ -623,6 +708,46 @@ public static class InventoryRules
         ]);
 
         return [chest, cart, mule];
+    }
+
+    /// <summary>
+    /// Starter craft stations for the valley (Workbench, Sawmill, Forge). Seeded once via
+    /// <c>StarterCraftStationsSeeded</c> — separate from chest/cart seed so existing DBs still get them.
+    /// </summary>
+    public static IReadOnlyList<InventoryContainer> BuildStarterCraftStations(string zoneId = "StartingValley_Center")
+    {
+        var now = DateTime.UtcNow;
+
+        InventoryContainer Station(string type, string name, float x, float y)
+        {
+            var def = ContainerTypes.GetDefaults(type);
+            return new InventoryContainer
+            {
+                Id = Guid.NewGuid(),
+                OwnerCharacterId = null,
+                ContainerType = type,
+                Name = name,
+                MaxSlots = def.MaxSlots,
+                MaxWeight = def.MaxWeight,
+                MaxItemBulk = def.MaxItemBulk,
+                IsStealable = def.IsStealable,
+                IsPrivate = def.IsPrivate,
+                IsEquipped = false,
+                IsFollowing = false,
+                ZoneId = zoneId,
+                X = x,
+                Y = y,
+                Z = 0f,
+                UpdatedAt = now
+            };
+        }
+
+        return
+        [
+            Station(ContainerTypes.Workbench, "Carpenter's Workbench", 4.5f, 1.5f),
+            Station(ContainerTypes.Sawmill, "Valley Sawmill", 5.5f, -1.0f),
+            Station(ContainerTypes.Forge, "Valley Forge", 1.0f, 5.0f)
+        ];
     }
 
     /// <summary>

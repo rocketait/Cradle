@@ -185,11 +185,31 @@ await using (var scope = app.Services.CreateAsyncScope())
             InventoryRules.BuildStarterWorldContainers(gameSettings.StartingZoneId));
         await configRepository.SetValueAsync("StarterWorldContainersSeeded", "true");
     }
+
+    var craftStationsFlag = await configRepository.GetValueAsync("StarterCraftStationsSeeded");
+    var seededCraftStations = 0;
+    if (!string.Equals(craftStationsFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        seededCraftStations = await inventoryRepository.SeedMissingCraftStationsAsync(
+            gameSettings.StartingZoneId,
+            InventoryRules.BuildStarterCraftStations(gameSettings.StartingZoneId));
+        await configRepository.SetValueAsync("StarterCraftStationsSeeded", "true");
+    }
+
+    var craftMatsFlag = await configRepository.GetValueAsync("StarterCraftPlaytestMatsSeeded");
+    var seededCraftMats = 0;
+    if (!string.Equals(craftMatsFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        seededCraftMats = await inventoryRepository.SeedCraftPlaytestMatsIfNeededAsync(
+            gameSettings.StartingZoneId);
+        await configRepository.SetValueAsync("StarterCraftPlaytestMatsSeeded", "true");
+    }
+
     var allWorldContainers = await inventoryRepository.GetWorldContainersAsync();
     tickEngine.LoadWorldContainers(allWorldContainers);
 
     app.Logger.LogInformation(
-        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded resource nodes: {SeededResourceNodes}, seeded auras: {SeededAuras}, seeded containers: {SeededContainers}).",
+        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded resource nodes: {SeededResourceNodes}, seeded auras: {SeededAuras}, seeded containers: {SeededContainers}, seeded craft stations: {SeededCraftStations}, seeded craft mats: {SeededCraftMats}).",
         allWorldTiles.Count,
         allTerrainVertices.Count,
         allAuraSources.Count,
@@ -198,7 +218,9 @@ await using (var scope = app.Services.CreateAsyncScope())
         seededTiles,
         seededResourceNodes,
         seededAuras,
-        seededContainers);
+        seededContainers,
+        seededCraftStations,
+        seededCraftMats);
 }
 
 // Graceful shutdown hook to checkpoint active positions and flush dirty character state before host exit.

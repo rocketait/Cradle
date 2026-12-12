@@ -4674,7 +4674,8 @@ public sealed partial class TickEngine
         Dig,
         Raise,
         Flatten,
-        Build
+        Build,
+        Craft
     }
 
     private sealed class PendingWorldAction
@@ -4697,6 +4698,9 @@ public sealed partial class TickEngine
         public string? BuildTileType { get; init; }
         public int DirtNeeded { get; init; }
         public int BaseDirtGain { get; init; }
+        public string? CraftRecipeId { get; init; }
+        public bool CraftUsedStation { get; init; }
+        public float CraftQualityBonus { get; init; }
     }
 
     private sealed class ActiveForgedConstruct(

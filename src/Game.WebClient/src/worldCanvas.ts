@@ -199,6 +199,7 @@ export class WorldCanvasRenderer {
     private worldFields: WorldFieldEffectSnapshot[] = [];
     private worldContainers: WorldContainerSnapshot[] = [];
     private onOpenInventoryContainer: ((containerId: string) => void) | null = null;
+    private onOpenCraftStation: ((station: { containerId: string; containerType: string; name: string }) => void) | null = null;
     private onPickupWorldItem: ((containerId: string) => Promise<void>) | null = null;
     private onToggleContainerFollow: ((containerId: string) => Promise<{ success: boolean; message: string }>) | null = null;
     private onUseEquippedAction: UseEquippedActionCallback | null = null;
@@ -308,6 +309,12 @@ export class WorldCanvasRenderer {
 
     public setOpenInventoryHandler(handler: (containerId: string) => void): void {
         this.onOpenInventoryContainer = handler;
+    }
+
+    public setOpenCraftStationHandler(
+        handler: (station: { containerId: string; containerType: string; name: string }) => void
+    ): void {
+        this.onOpenCraftStation = handler;
     }
 
     public setPickupWorldItemHandler(handler: (containerId: string) => Promise<void>): void {
@@ -1540,11 +1547,21 @@ export class WorldCanvasRenderer {
                     ? "Chest"
                     : wc.containerType === "PackAnimal"
                         ? "Pack Animal"
-                        : "Cart";
+                        : wc.containerType === "Workbench"
+                            ? "Workbench"
+                            : wc.containerType === "Sawmill"
+                                ? "Sawmill"
+                                : wc.containerType === "Forge"
+                                    ? "Forge"
+                                    : "Cart";
             this.hud.inspectBadge.textContent = wc.isFollowing ? `${typeLabel} • Following` : typeLabel;
             this.hud.inspectBadge.className = inReach ? "badge badge-ok" : "badge badge-warn";
 
             const isHauler = wc.containerType === "Cart" || wc.containerType === "PackAnimal";
+            const isCraftStation =
+                wc.containerType === "Workbench" ||
+                wc.containerType === "Sawmill" ||
+                wc.containerType === "Forge";
             const rows: [string, string][] = isGround
                 ? [
                       ["Quantity", `${wc.quantity ?? 1}`],
@@ -1556,6 +1573,9 @@ export class WorldCanvasRenderer {
                       ["Storage", `${wc.itemCount} / ${wc.maxSlots} slots used`],
                       ...(isHauler
                           ? [["Status", wc.isFollowing ? "Pulling / following you" : "Parked"] as [string, string]]
+                          : []),
+                      ...(isCraftStation
+                          ? [["Use", inReach ? "Craft here, or Craft (R)" : "Move within 3.5m, then Craft"] as [string, string]]
                           : []),
                       ["Reach", inReach ? `In reach (${dist.toFixed(1)}m)` : `Too far (${dist.toFixed(1)}m — move within 3.5m)`],
                       ["Elevation", `Z ${(wc.z ?? 0).toFixed(2)}`]
@@ -1584,6 +1604,24 @@ export class WorldCanvasRenderer {
                 });
                 actionBar.appendChild(pickBtn);
             }
+            if (isCraftStation && this.onOpenCraftStation) {
+                const craftBtn = document.createElement("button");
+                craftBtn.type = "button";
+                craftBtn.className = "btn-primary btn-compact";
+                craftBtn.textContent = "Craft";
+                craftBtn.disabled = !inReach;
+                craftBtn.title = inReach
+                    ? `Open craft recipes for this ${typeLabel.toLowerCase()}.`
+                    : "Move within 3.5m to craft at this station.";
+                craftBtn.addEventListener("click", () => {
+                    this.onOpenCraftStation?.({
+                        containerId: wc.containerId,
+                        containerType: wc.containerType,
+                        name: wc.name
+                    });
+                });
+                actionBar.appendChild(craftBtn);
+            }
             if (isHauler && this.onToggleContainerFollow) {
                 const followBtn = document.createElement("button");
                 followBtn.type = "button";
@@ -1610,7 +1648,7 @@ export class WorldCanvasRenderer {
             }
             const openBtn = document.createElement("button");
             openBtn.type = "button";
-            openBtn.className = isGround || isHauler ? "btn-secondary btn-compact" : "btn-primary btn-compact";
+            openBtn.className = isCraftStation || isGround || isHauler ? "btn-secondary btn-compact" : "btn-primary btn-compact";
             openBtn.textContent = inReach ? "Open in Inventory" : "View in Inventory";
             openBtn.addEventListener("click", () => {
                 this.onOpenInventoryContainer?.(wc.containerId);
@@ -4706,6 +4744,103 @@ export class WorldCanvasRenderer {
                 ctx.fillText(wc.iconGlyph || "◆", sx, sy - 1.5);
                 ctx.textBaseline = "alphabetic";
             }
+        } else if (wc.containerType === "Workbench") {
+            // Carpenter's bench: plank top, legs, and upright tools.
+            ctx.fillStyle = "#7c4a21";
+            ctx.strokeStyle = "#3b210e";
+            ctx.lineWidth = 1.6;
+            ctx.fillRect(sx - 16, sy - 6, 32, 10);
+            ctx.strokeRect(sx - 16, sy - 6, 32, 10);
+            ctx.fillStyle = "#9a5d2a";
+            ctx.fillRect(sx - 16, sy - 8, 32, 4);
+            ctx.strokeRect(sx - 16, sy - 8, 32, 4);
+            // Legs
+            ctx.fillStyle = "#5c3416";
+            ctx.fillRect(sx - 14, sy + 3, 3, 7);
+            ctx.fillRect(sx + 11, sy + 3, 3, 7);
+            // Saw + mallet on top
+            ctx.strokeStyle = "#cbd5e1";
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(sx - 10, sy - 10);
+            ctx.lineTo(sx - 2, sy - 16);
+            ctx.stroke();
+            ctx.fillStyle = "#b45309";
+            ctx.fillRect(sx + 4, sy - 18, 3, 12);
+            ctx.fillStyle = "#78716c";
+            ctx.fillRect(sx + 2, sy - 20, 7, 3);
+        } else if (wc.containerType === "Sawmill") {
+            // Log cradle + circular blade (spinning highlight).
+            const spin = this.animTime * 6;
+            ctx.fillStyle = "#6b3e1b";
+            ctx.strokeStyle = "#2f1a0a";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.ellipse(sx - 4, sy + 2, 14, 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Timber log
+            ctx.fillStyle = "#a16207";
+            ctx.beginPath();
+            ctx.ellipse(sx - 6, sy - 2, 12, 5, -0.15, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#d6c7b2";
+            ctx.beginPath();
+            ctx.ellipse(sx + 5, sy - 4, 3.5, 4.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Circular saw blade
+            ctx.save();
+            ctx.translate(sx + 10, sy - 8);
+            ctx.rotate(spin);
+            ctx.fillStyle = "#e2e8f0";
+            ctx.strokeStyle = "#64748b";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(0, 0, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * Math.PI * 2;
+                ctx.beginPath();
+                ctx.moveTo(Math.cos(a) * 5, Math.sin(a) * 5);
+                ctx.lineTo(Math.cos(a) * 9.5, Math.sin(a) * 9.5);
+                ctx.stroke();
+            }
+            ctx.restore();
+        } else if (wc.containerType === "Forge") {
+            // Stone hearth + glowing coals + anvil.
+            const flicker = Math.sin(this.animTime * 8 + sx) * 1.8;
+            ctx.fillStyle = "#57534e";
+            ctx.strokeStyle = "#292524";
+            ctx.lineWidth = 1.5;
+            ctx.fillRect(sx - 15, sy - 4, 22, 12);
+            ctx.strokeRect(sx - 15, sy - 4, 22, 12);
+            ctx.fillStyle = "#78716c";
+            ctx.fillRect(sx - 15, sy - 7, 22, 4);
+            // Coals / fire
+            ctx.fillStyle = "rgba(249, 115, 22, 0.35)";
+            ctx.beginPath();
+            ctx.arc(sx - 4, sy - 2, 8 + flicker * 0.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#f97316";
+            ctx.beginPath();
+            ctx.arc(sx - 5, sy - 1, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#fde047";
+            ctx.beginPath();
+            ctx.arc(sx - 4, sy - 2, 1.8, 0, Math.PI * 2);
+            ctx.fill();
+            // Anvil
+            ctx.fillStyle = "#334155";
+            ctx.strokeStyle = "#0f172a";
+            ctx.fillRect(sx + 6, sy - 2, 12, 6);
+            ctx.fillRect(sx + 8, sy + 3, 8, 5);
+            ctx.strokeRect(sx + 6, sy - 2, 12, 6);
+            ctx.fillStyle = "#94a3b8";
+            ctx.fillRect(sx + 5, sy - 5, 14, 4);
+            ctx.strokeRect(sx + 5, sy - 5, 14, 4);
         } else {
             // Pack Animal (Pack Mule with saddlebags!)
             ctx.fillStyle = "#8d6e63";

@@ -186,6 +186,36 @@ export interface SkillTreeSnapshot {
     maxLevel: number;
 }
 
+export interface CraftIngredientSnapshot {
+    itemDefinitionId: string;
+    displayName: string;
+    quantity: number;
+}
+
+export interface CraftRecipeSnapshot {
+    recipeId: string;
+    name: string;
+    description: string;
+    kind: string;
+    skillActionKind: string;
+    primarySkillId: string | null;
+    requiredStationKind: string;
+    allowsHandCraft: boolean;
+    stationInReach: boolean;
+    softGateSkillLevel: number;
+    defaultCastSeconds: number;
+    canAttempt: boolean;
+    blockedReason: string | null;
+    inputs: CraftIngredientSnapshot[];
+    outputs: CraftIngredientSnapshot[];
+    sortOrder: number;
+}
+
+export interface CraftBookSnapshot {
+    recipes: CraftRecipeSnapshot[];
+    craftExecutionEnabled: boolean;
+}
+
 export interface CelebrationNotice {
     kind: string;
     title: string;

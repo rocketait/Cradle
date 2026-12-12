@@ -41,6 +41,10 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
    - Admin Per-Skill Tuning (`SkillTune:*`); HUD celebrations for skill level-ups / technique mastery / breakthrough; Dig/Flatten/Raise/Build use the same reach-cancel cast bar as Repair (skill-scaled). Extension guide: `docs/ITEMS_AND_SKILLS.md`.
 14. **Generic Inventory Access façade:**
    - `IInventoryAccess` (`Count` / `Has` / `FindStack` / `TrySpend` / `TryDeposit`) with bags → hitching hauler → reach piles; repair/dig/build/loot hooked up. Guide: `docs/INVENTORY_ACCESS.md`.
+15. **Mundane Crafting (v1 stations + Craft book):**
+   - `CraftRecipeCatalog` combine/process recipes with soft skill gates, item-aware visibility, and `RequiresDiscovery` hiding.
+   - World `Workbench` / `Sawmill` / `Forge` stations (seeded once); most recipes hard-require a station; cordage is the hand-craft exception with station bonuses.
+   - Hub `CraftRecipe` → pending Craft cast → `IInventoryAccess` spend/deposit + Carpentry/Blacksmithing XP. UI: Craft (R). Condensed Stone never a mundane input. Playtest feedstock (Cut Wood / Fiber / Scrap / Planks) in the Valley Supply Chest.
 
 ---
 

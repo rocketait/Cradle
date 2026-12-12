@@ -29,6 +29,12 @@ public static class SkillActionKinds
     public const string RepairStone = "repair-stone";
     public const string BuildWood = "build-wood";
     public const string BuildStone = "build-stone";
+    public const string ProcessWood = "process-wood";
+    public const string CraftWood = "craft-wood";
+    public const string ProcessStone = "process-stone";
+    public const string CraftStone = "craft-stone";
+    public const string ProcessMetal = "process-metal";
+    public const string CraftMetal = "craft-metal";
     public const string CastTechnique = "cast-technique";
     public const string WeaveTechnique = "weave-technique";
 }
