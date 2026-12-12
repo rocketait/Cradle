@@ -790,6 +790,7 @@ const characterWindow = new CharacterPaperDollWindow(
         closeButton: byId<HTMLButtonElement>("btn-close-character"),
         btnModeCycling: byId<HTMLButtonElement>("btn-mode-cycling"),
         btnModeTechniques: byId<HTMLButtonElement>("btn-mode-techniques"),
+        burnBanner: byId<HTMLElement>("char-burn-banner"),
         cyclingModePanel: byId<HTMLElement>("cycling-mode-panel"),
         techniqueModePanel: byId<HTMLElement>("technique-mode-panel"),
         paperDollTip: byId<HTMLElement>("paper-doll-tip"),

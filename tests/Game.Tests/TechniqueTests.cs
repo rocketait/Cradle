@@ -436,7 +436,7 @@ public sealed class TechniqueTests
     }
 
     [Fact]
-    public void TechniqueCatalog_All31BlueprintsClassifyAccurately_AndEveryAspectHasDistinctPaths()
+    public void TechniqueCatalog_AllBlueprintsClassifyAccurately_AndEveryAspectHasDistinctPaths()
     {
         var seeds = new[] { 42, 777, 12345 };
         foreach (var seed in seeds)
@@ -576,5 +576,43 @@ public sealed class TechniqueTests
         Assert.Single(bound);
         Assert.Equal(AuraAspects.Sword, bound[0].Aspect);
         Assert.Equal("Rippling Sword", bound[0].Name);
+    }
+
+    [Fact]
+    public void TechniqueWeaver_FlipPathOrder_ReversesFirstMadeToLastMade_AndMirrorsProgress()
+    {
+        var sig = PersonalPathSignature.FromSeed(19);
+        var weaver = new TechniqueWeaver(sig);
+        weaver.SetMode(true);
+
+        var bp = TechniqueCatalog.All.First(b => b.Id == "fire-dragons-breath");
+        var analysis = weaver.SetDrawnPath(bp.CanonicalPoints, AuraAspects.Fire, "Dragon's Breath");
+        Assert.True(analysis.IsValid);
+        Assert.True(weaver.DrawnPath.Count >= 2);
+
+        var firstMade = weaver.DrawnPath[0];
+        var lastMade = weaver.DrawnPath[^1];
+
+        // Simulate partial weave so Flip must mirror progress instead of wiping it.
+        for (var i = 0; i < 40; i++)
+        {
+            weaver.SetControl(new CyclingControlInput(true, 1, 0));
+            weaver.Step(0.05f, compatibleAuraAvailable: true, availableMadra: 50f);
+            if (i % 8 == 0)
+            {
+                weaver.TriggerBreathPulse(compatibleAuraAvailable: true);
+            }
+        }
+
+        var progressBefore = weaver.WeaveProgress;
+        Assert.True(progressBefore > 0.05f, "Expected partial weave progress before Flip.");
+
+        weaver.FlipPathOrder(AuraAspects.Fire, "Dragon's Breath");
+
+        Assert.Equal(firstMade.X, weaver.DrawnPath[^1].X, 3);
+        Assert.Equal(firstMade.Y, weaver.DrawnPath[^1].Y, 3);
+        Assert.Equal(lastMade.X, weaver.DrawnPath[0].X, 3);
+        Assert.Equal(lastMade.Y, weaver.DrawnPath[0].Y, 3);
+        Assert.Equal(MathF.Round(1f - progressBefore, 3), MathF.Round(weaver.WeaveProgress, 3));
     }
 }

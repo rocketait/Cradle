@@ -120,6 +120,47 @@ public static class InventoryRules
         },
         new ItemDefinition
         {
+            Id = ResourceDropRules.CondensedStoneId,
+            Name = "Condensed Stone",
+            Description = "Earth Madra packed into stone-like mass. Looks like Rough Stone, but crafting/build recipes can exclude it until refined.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 2.5f,
+            MaxStack = 20,
+            EmittedAuraAspect = AuraAspects.Earth,
+            EmittedAuraStrength = 0.08f,
+            IconGlyph = "◆",
+            ColorHex = "#78716c"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.WoodenBucketId,
+            Name = "Wooden Bucket",
+            Description = "Empty wooden bucket. Use near a Water puddle to fill it, or keep one ready for forge fires.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 4,
+            Weight = 1.6f,
+            MaxStack = 1,
+            IconGlyph = "⊔",
+            ColorHex = "#b45309"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.WoodenBucketWaterId,
+            Name = "Wooden Bucket (Water)",
+            Description = "Bucket of water. Use near Burning ground to douse it (returns an empty bucket).",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 5,
+            Weight = 4.2f,
+            MaxStack = 1,
+            IconGlyph = "⊔",
+            ColorHex = "#0284c7"
+        },
+        new ItemDefinition
+        {
             Id = ResourceDropRules.PlantFiberId,
             Name = "Plant Fiber",
             Description = "Tough vines and bark strips pulled from valley bushes.",
@@ -604,7 +645,8 @@ public static class InventoryRules
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "orus-fruit", Quantity = 4, SlotIndex = 5, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "iron-spear", Quantity = 1, SlotIndex = 6, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "quarry-pickaxe", Quantity = 1, SlotIndex = 7, UpdatedAt = now },
-            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.IronHammerId, Quantity = 1, SlotIndex = 8, UpdatedAt = now }
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.IronHammerId, Quantity = 1, SlotIndex = 8, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.WoodenBucketId, Quantity = 1, SlotIndex = 9, UpdatedAt = now }
         ]);
 
         var cartDef = ContainerTypes.GetDefaults(ContainerTypes.Cart);

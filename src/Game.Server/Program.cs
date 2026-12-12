@@ -248,6 +248,14 @@ app.MapGet("/admin", (IWebHostEnvironment env) =>
         : Results.NotFound("Admin UI has not been built yet.");
 });
 
+app.MapGet("/admin/players", (IWebHostEnvironment env) =>
+{
+    var playersPagePath = Path.Combine(env.WebRootPath, "admin-players.html");
+    return File.Exists(playersPagePath)
+        ? Results.File(playersPagePath, "text/html; charset=utf-8")
+        : Results.NotFound("Admin Players UI has not been built yet.");
+});
+
 // -------------------------------------------------------------------------
 // Player Auth & Character Endpoints (never expose other players' accounts)
 // -------------------------------------------------------------------------
@@ -817,9 +825,23 @@ adminGroup.MapPut("/characters/{characterId:guid}/cultivation", async (
         character.Stage = normalizedStage.Equals("Copper", StringComparison.OrdinalIgnoreCase)
             ? "Copper"
             : "Foundation";
+        character.MaxHealth = CombatRules.GetStageMaxHealth(character.Stage);
+        if (!request.Health.HasValue && !request.FillHealth)
+        {
+            character.Health = character.MaxHealth;
+        }
     }
 
-    var activeCore = character.EnsureActiveCore();
+    PlayerCore targetCore;
+    if (request.CoreId.HasValue && request.CoreId.Value != Guid.Empty)
+    {
+        targetCore = character.Cores.FirstOrDefault(c => c.Id == request.CoreId.Value)
+                     ?? character.EnsureActiveCore();
+    }
+    else
+    {
+        targetCore = character.EnsureActiveCore();
+    }
 
     if (!string.IsNullOrWhiteSpace(request.CoreAspect))
     {
@@ -828,18 +850,99 @@ adminGroup.MapPut("/characters/{characterId:guid}/cultivation", async (
             return Results.BadRequest(new { error = $"Unknown CoreAspect '{request.CoreAspect}'." });
         }
 
-        activeCore.AspectCompositionJson = CoreAspectMix.SingleAspectJson(request.CoreAspect);
+        if (!string.IsNullOrWhiteSpace(request.SecondaryAspect))
+        {
+            if (!AuraAspects.IsValid(request.SecondaryAspect))
+            {
+                return Results.BadRequest(new { error = $"Unknown SecondaryAspect '{request.SecondaryAspect}'." });
+            }
+
+            if (string.Equals(request.CoreAspect, request.SecondaryAspect, StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.BadRequest(new { error = "SecondaryAspect must differ from CoreAspect." });
+            }
+
+            var secondary = Math.Clamp(request.SecondaryWeight ?? 0.40f, 0.15f, 0.50f);
+            targetCore.AspectCompositionJson = CoreAspectMix.Serialize(new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase)
+            {
+                [AuraAspects.Normalize(request.CoreAspect)] = 1f - secondary,
+                [AuraAspects.Normalize(request.SecondaryAspect)] = secondary
+            });
+        }
+        else
+        {
+            targetCore.AspectCompositionJson = CoreAspectMix.SingleAspectJson(request.CoreAspect);
+        }
+
         character.AttunementAspect = null;
         character.AttunementProgress = 0f;
     }
 
     if (request.CoreDensity.HasValue)
     {
-        activeCore.CoreDensity = CoreDensityScale.AlignToStage(character.Stage, request.CoreDensity.Value);
+        targetCore.CoreDensity = CoreDensityScale.AlignToStage(character.Stage, request.CoreDensity.Value);
     }
     else if (!string.IsNullOrWhiteSpace(request.Stage))
     {
-        activeCore.CoreDensity = CoreDensityScale.AlignToStage(character.Stage, activeCore.CoreDensity);
+        targetCore.CoreDensity = CoreDensityScale.AlignToStage(character.Stage, targetCore.CoreDensity);
+    }
+
+    if (request.MadraMax.HasValue && request.MadraMax.Value > 0f)
+    {
+        targetCore.MadraMax = MathF.Round(request.MadraMax.Value, 1);
+    }
+
+    if (request.FillMadra)
+    {
+        targetCore.MadraCurrent = targetCore.MadraMax;
+    }
+    else if (request.MadraCurrent.HasValue)
+    {
+        var floor = -targetCore.MadraMax * targetCore.UnderchargeLimitRatio;
+        targetCore.MadraCurrent = Math.Clamp(
+            request.MadraCurrent.Value,
+            floor,
+            targetCore.MadraMax * targetCore.OverchargeLimitRatio);
+    }
+
+    if (request.FillHealth)
+    {
+        character.Health = character.MaxHealth;
+    }
+    else if (request.Health.HasValue)
+    {
+        character.Health = Math.Clamp(request.Health.Value, 0f, character.MaxHealth);
+    }
+
+    if (request.ChannelHeat.HasValue)
+    {
+        character.ChannelHeat = Math.Clamp(request.ChannelHeat.Value, 0f, 100f);
+    }
+
+    if (request.X.HasValue)
+    {
+        character.X = request.X.Value;
+    }
+
+    if (request.Y.HasValue)
+    {
+        character.Y = request.Y.Value;
+    }
+
+    if (request.Z.HasValue)
+    {
+        character.Z = request.Z.Value;
+    }
+
+    if (request.ActivateCore && request.CoreId.HasValue && request.CoreId.Value != Guid.Empty)
+    {
+        var activate = character.Cores.FirstOrDefault(c => c.Id == request.CoreId.Value);
+        if (activate is not null)
+        {
+            character.ActiveCoreId = activate.Id;
+            character.AttunementAspect = null;
+            character.AttunementProgress = 0f;
+        }
     }
 
     character.SyncMirrorsFromActiveCore();
@@ -852,10 +955,64 @@ adminGroup.MapPut("/characters/{characterId:guid}/cultivation", async (
     tickEngine.ApplyAdminCultivationUpdate(
         character.Id,
         character.Stage,
-        character.CoreAspect,
-        character.CoreDensity);
+        request.CoreAspect,
+        request.CoreDensity,
+        request.CoreId,
+        request.SecondaryAspect,
+        request.SecondaryWeight,
+        request.MadraCurrent,
+        request.MadraMax,
+        request.FillMadra,
+        request.Health,
+        request.FillHealth,
+        request.ChannelHeat,
+        request.ClearChannelBurn,
+        request.X,
+        request.Y,
+        request.Z,
+        request.ActivateCore);
 
     return Results.Ok(character);
+});
+
+adminGroup.MapPost("/characters/{characterId:guid}/cores/split", async (
+    Guid characterId,
+    IPlayerRepository players,
+    TickEngine tickEngine,
+    CancellationToken ct) =>
+{
+    var character = await players.GetByIdAsync(characterId, ct);
+    if (character is null)
+    {
+        return Results.NotFound(new { error = "Character not found." });
+    }
+
+    // Prefer live sim when the character is in-world so both halves appear immediately.
+    if (tickEngine.ApplyAdminForceSplitCore(characterId, out var liveUpdated, out var liveMessage))
+    {
+        if (liveUpdated is null)
+        {
+            return Results.BadRequest(new { error = liveMessage });
+        }
+
+        players.MarkStateUpdated(liveUpdated);
+        await players.FlushCharacterAsync(liveUpdated.Id, ct);
+        return Results.Ok(new { message = liveMessage, character = liveUpdated });
+    }
+
+    if (!string.Equals(liveMessage, "Character is not currently in-world.", StringComparison.Ordinal))
+    {
+        return Results.BadRequest(new { error = liveMessage });
+    }
+
+    if (!CoreSplitRules.TryForceAdminSplit(character, out _, out var message))
+    {
+        return Results.BadRequest(new { error = message });
+    }
+
+    players.MarkStateUpdated(character);
+    await players.FlushCharacterAsync(character.Id, ct);
+    return Results.Ok(new { message, character });
 });
 
 adminGroup.MapGet("/aura/sources", async (

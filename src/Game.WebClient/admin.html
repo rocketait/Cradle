@@ -11,7 +11,7 @@
     <header class="status-bar">
         <div class="brand">
             <h1>Cradle RPG &mdash; Admin</h1>
-            <span class="subtitle">Server Telemetry, Accounts &amp; Permissions</span>
+            <span class="subtitle">Server Settings &amp; Live Tuning</span>
         </div>
 
         <div class="metrics">
@@ -87,6 +87,10 @@
             </div>
 
             <div class="account-bar-actions">
+                <nav class="admin-subnav" aria-label="Admin pages">
+                    <a href="/admin" class="btn-link btn-secondary admin-subnav-active">Server Settings</a>
+                    <a href="/admin/players" class="btn-link btn-secondary">Accounts &amp; Players</a>
+                </nav>
                 <button type="button" id="admin-refresh-all-btn" class="btn-secondary">Refresh All</button>
                 <a href="/" class="btn-link btn-secondary">Open Player Client</a>
                 <button type="button" id="admin-sign-out-btn" class="btn-danger-outline">Sign Out</button>
@@ -528,59 +532,14 @@
             <ul id="admin-aura-sources-list" class="item-list"></ul>
         </section>
 
-        <!-- Active World Sessions Panel -->
         <section class="panel admin-panel-full">
             <div class="panel-header-row">
-                <h2>Live World Sessions (<span id="session-count-label">0</span>)</h2>
-                <button type="button" id="refresh-sessions-btn" class="btn-secondary">Refresh Sessions</button>
+                <h2>Accounts, Characters &amp; Live Sessions</h2>
             </div>
-            <ul id="admin-sessions-list" class="item-list"></ul>
-        </section>
-
-        <!-- Accounts Manager & Character Inspector -->
-        <section class="admin-grid">
-            <div class="panel">
-                <div class="panel-header-row">
-                    <h2>Accounts &amp; Permissions (<span id="account-count-label">0</span>)</h2>
-                </div>
-
-                <form id="admin-create-account-form" class="admin-create-form">
-                    <input
-                        id="admin-new-account-input"
-                        type="text"
-                        maxlength="64"
-                        placeholder="Create new account..."
-                        autocomplete="off"
-                        required
-                    />
-                    <label class="checkbox-field">
-                        <input id="admin-new-account-isadmin" type="checkbox" />
-                        <span>Admin</span>
-                    </label>
-                    <button type="submit" class="btn-primary">Create</button>
-                </form>
-
-                <input
-                    id="admin-account-search"
-                    type="text"
-                    class="search-input"
-                    placeholder="Filter accounts by name..."
-                    autocomplete="off"
-                />
-
-                <p id="admin-accounts-message" class="feedback"></p>
-                <ul id="admin-accounts-list" class="item-list"></ul>
-            </div>
-
-            <div class="panel">
-                <div class="panel-header-row">
-                    <h2>Character Inspector &mdash; <span id="inspected-account-label">None Selected</span></h2>
-                </div>
-                <p id="admin-characters-message" class="feedback"></p>
-                <ul id="admin-characters-list" class="item-list">
-                    <li class="empty-item">Select an account on the left to inspect or manage its characters.</li>
-                </ul>
-            </div>
+            <p class="tuning-hint">
+                Player/account tools (stage, cores, density, affinity mix, HP/Madra, grants, live sessions) moved to the
+                dedicated <a href="/admin/players">Accounts &amp; Players</a> page so this console stays focused on server-wide settings.
+            </p>
         </section>
     </main>
 

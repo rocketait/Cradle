@@ -9,9 +9,13 @@ public static class ResourceDropRules
 {
     public const string CutWoodId = "cut-wood";
     public const string RoughStoneId = "rough-stone";
+    /// <summary>Forged Earth Madra stone — looks like quarry stone but excluded from default build/repair spends.</summary>
+    public const string CondensedStoneId = "condensed-stone";
     public const string PlantFiberId = "plant-fiber";
     public const string DirtId = "dirt";
     public const string CharcoalId = "charcoal";
+    public const string WoodenBucketId = "wooden-bucket";
+    public const string WoodenBucketWaterId = "wooden-bucket-water";
 
     /// <summary>Extra units when destroying a node with a preferred harvest aspect (Sword/Force vs trees, Earth/Force vs stone).</summary>
     public const int PreferredHarvestBonus = 2;

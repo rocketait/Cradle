@@ -44,9 +44,9 @@ public sealed partial class TickEngine
     private const float StrikerEffectDurationSeconds = 0.45f;
 
     // Multi-core splitting & rapid-switch constants
-    public const int MaxCoresPerCharacter = 3;
+    public const int MaxCoresPerCharacter = CoreSplitRules.MaxCoresPerCharacter;
     public const int MaxTechniquesPerCharacter = 8;
-    public const float MinMadraMaxToSplit = 60f;
+    public const float MinMadraMaxToSplit = CoreSplitRules.MinMadraMaxToSplit;
     private const float CoreSwitchWindowSeconds = 3.5f;       // Rapid-switch strain decays across this window
     private const float CoreSplitStrainCost = 25f;
     private const float PurifyProgressPerSecond = 0.032f;     // Core purification rate when using Refining Filter
@@ -57,7 +57,9 @@ public sealed partial class TickEngine
     private readonly List<ActiveStrikerEffect> _activeEffects = new();
     private readonly List<ActiveForgedConstruct> _forgedConstructs = new();
     private readonly List<ActiveRulerZone> _rulerZones = new();
+    private readonly List<ActiveWorldFieldEffect> _worldFields = new();
     private readonly List<ActiveDamageEvent> _damageEvents = new();
+    private readonly Random _fieldRng = new(91001);
     private readonly List<WorldTile> _dirtyUpsertedTiles = new();
     private readonly List<(string ZoneId, int TileX, int TileY, float Z)> _dirtyDeletedTiles = new();
     private readonly List<TerrainVertex> _dirtyTerrainVertices = new();
@@ -466,6 +468,7 @@ public sealed partial class TickEngine
 
             StepActiveEffects(dt);
             StepFollowingContainersLocked(dt);
+            StepExpiringHaulersLocked(now);
             _auraField.StepRegeneration(dt * _tuning.AuraRegenMultiplier);
         }
 
@@ -808,7 +811,8 @@ public sealed partial class TickEngine
     }
 
     /// <summary>
-    /// Flips the persistent circulatory/weaving flow direction between Clockwise (+1) and Counter-Clockwise (-1).
+    /// Flips circulatory CW/CCW in Cycling mode, or reverses drawn-path weave order
+    /// (first-made ↔ last-made) in Technique mode.
     /// </summary>
     public CyclingFlowSnapshot? ToggleCyclingDirection(string connectionId)
     {
@@ -833,7 +837,12 @@ public sealed partial class TickEngine
 
             if (player.Weaver.IsTechniqueMode)
             {
-                player.Weaver.ToggleFlowDirection();
+                var core = player.Character.EnsureActiveCore();
+                var ownedAspects = GetOwnedCoreAspects(core);
+                player.Weaver.FlipPathOrder(
+                    core.GetDominantAspect(),
+                    player.PendingCustomTechniqueName,
+                    ownedAspects);
             }
             else
             {
@@ -1070,96 +1079,174 @@ public sealed partial class TickEngine
                     Range: MathF.Round(range, 2),
                     DurationSeconds: StrikerEffectDurationSeconds));
 
-                ApplyRaySkillDamageLocked(
-                    player,
-                    core,
-                    castAspect,
-                    baseDamage: 13.72f,
-                    powerMultiplier: power * armBoost,
-                    aspectPotency: aspectPotency,
-                    dirX: dirX,
-                    dirY: dirY,
-                    clippedRange: range,
-                    hitTile: hitTile,
-                    hitTerrain: hitTerrain,
-                    impactX: impactX,
-                    impactY: impactY,
-                    now: DateTime.UtcNow);
+                if (string.Equals(castAspect, AuraAspects.Life, StringComparison.OrdinalIgnoreCase))
+                {
+                    var life = TechniqueEffectCatalog.ResolveLifeStrike(power * armBoost);
+                    ApplyLifeHealLocked(player, life.HealAmount, life.OverhealFraction);
+                    ApplyRayLifeWitherLocked(
+                        player,
+                        core,
+                        life,
+                        aspectPotency,
+                        dirX,
+                        dirY,
+                        range,
+                        hitTile,
+                        hitTerrain,
+                        impactX,
+                        impactY,
+                        DateTime.UtcNow);
+                    message = $"Cast Striker: {technique.Name} (Life heal/wither, Mastery {technique.BindingMastery:F0}%).";
+                }
+                else
+                {
+                    ApplyRaySkillDamageLocked(
+                        player,
+                        core,
+                        castAspect,
+                        baseDamage: 13.72f,
+                        powerMultiplier: power * armBoost,
+                        aspectPotency: aspectPotency,
+                        dirX: dirX,
+                        dirY: dirY,
+                        clippedRange: range,
+                        hitTile: hitTile,
+                        hitTerrain: hitTerrain,
+                        impactX: impactX,
+                        impactY: impactY,
+                        now: DateTime.UtcNow);
+
+                    var fieldNote = string.Empty;
+                    if (string.Equals(castAspect, AuraAspects.Fire, StringComparison.OrdinalIgnoreCase))
+                    {
+                        SpawnOrReinforceWorldFieldLocked(
+                            WorldFieldKinds.Burn,
+                            WorldFieldSources.Technique,
+                            AuraAspects.Fire,
+                            ch.ZoneId,
+                            impactX,
+                            impactY,
+                            ch.Z,
+                            intensity: Math.Clamp(0.85f * power * armBoost, 0.55f, 1.6f),
+                            radiusScale: 0.85f + 0.15f * power,
+                            durationScale: 0.9f + 0.2f * power,
+                            ownerCharacterId: ch.Id);
+                        fieldNote = ", lingering burn";
+                    }
+                    else if (string.Equals(castAspect, AuraAspects.Water, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var doused = ExtinguishBurnsInRadiusLocked(
+                            ch.ZoneId,
+                            impactX,
+                            impactY,
+                            ch.Z,
+                            radius: 1.6f + WorldFieldEffectCatalog.WaterTechniqueExtinguishBonusRadius * power);
+                        SpawnOrReinforceWorldFieldLocked(
+                            WorldFieldKinds.Puddle,
+                            WorldFieldSources.Technique,
+                            AuraAspects.Water,
+                            ch.ZoneId,
+                            impactX,
+                            impactY,
+                            ch.Z,
+                            intensity: Math.Clamp(0.90f * power * armBoost, 0.50f, 1.5f),
+                            radiusScale: 0.95f + 0.2f * power,
+                            durationScale: 1.0f + 0.25f * power,
+                            ownerCharacterId: ch.Id);
+                        fieldNote = doused > 0
+                            ? $", puddle (doused {doused})"
+                            : ", puddle";
+                    }
+
+                    message = $"Cast Striker: {technique.Name} ({castAspect}{fieldNote}, Mastery {technique.BindingMastery:F0}%).";
+                }
 
                 _auraField.ReleaseAura(ch.ZoneId, ch.X + dirX * 3.0f, ch.Y + dirY * 3.0f, castAspect, madraCost * 0.45f, castAuraDensity, GetAuraRelativeZ(ch));
-                message = $"Cast Striker: {technique.Name} ({castAspect}, Mastery {technique.BindingMastery:F0}%).";
             }
             else if (string.Equals(technique.TechniqueType, TechniqueTypes.Enforcer, StringComparison.OrdinalIgnoreCase))
             {
-                var (duration, speedBonus, strikeBonus, strainRed) = technique.EnforcerTarget switch
-                {
-                    EnforcerTargets.Legs => (12f, 0.42f * power, 0f, 0.10f),
-                    EnforcerTargets.Arms => (12f, 0.08f * power, 0.45f * power, 0.10f),
-                    _ => (14f, 0.18f * power, 0.16f * power, Math.Clamp(0.35f * power, 0.20f, 0.50f))
-                };
-
+                var enf = TechniqueEffectCatalog.ResolveEnforcer(castAspect, technique.EnforcerTarget, power);
                 player.ActiveEnforcer = new ActiveEnforcerState
                 {
                     Name = technique.Name,
                     Aspect = castAspect,
                     Target = technique.EnforcerTarget,
-                    RemainingSeconds = duration,
-                    TotalSeconds = duration,
-                    MoveSpeedBonus = speedBonus,
-                    StrikePowerBonus = strikeBonus,
-                    StrainReduction = strainRed
+                    RemainingSeconds = enf.DurationSeconds,
+                    TotalSeconds = enf.DurationSeconds,
+                    MoveSpeedBonus = enf.MoveSpeedBonus,
+                    StrikePowerBonus = enf.StrikePowerBonus,
+                    StrainReduction = enf.StrainReduction,
+                    DamageMitigation = enf.DamageMitigation,
+                    CarryEncumbranceRelief = enf.CarryEncumbranceRelief,
+                    HealPerSecond = enf.HealPerSecond,
+                    OverhealCapacity = enf.OverhealCapacity
                 };
 
-                message = $"Activated Enforcer: {technique.Name} ({technique.EnforcerTarget}, {duration:F0}s).";
+                message = $"Activated Enforcer: {technique.Name} ({technique.EnforcerTarget}, {enf.DurationSeconds:F0}s).";
             }
             else if (string.Equals(technique.TechniqueType, TechniqueTypes.Forger, StringComparison.OrdinalIgnoreCase))
             {
-                var duration = technique.ForgerShape == ForgerShapes.Blade ? 16f : 18f;
-                var radius = technique.ForgerShape == ForgerShapes.Shield ? 1.55f : technique.ForgerShape == ForgerShapes.Orb ? 0.95f : 1.15f;
-                var spawnX = ch.X + dirX * 2.2f;
-                var spawnY = ch.Y + dirY * 2.2f;
-
-                var construct = new ActiveForgedConstruct(
-                    ConstructId: Guid.NewGuid(),
-                    OwnerCharacterId: ch.Id,
-                    ZoneId: ch.ZoneId,
-                    Chunk: ChunkCoord.FromPosition(spawnX, spawnY),
-                    Name: technique.Name,
-                    Aspect: castAspect,
-                    Shape: technique.ForgerShape,
-                    X: spawnX,
-                    Y: spawnY,
-                    Z: ch.Z,
-                    DirX: dirX,
-                    DirY: dirY,
-                    Radius: radius,
-                    DurationSeconds: duration,
-                    CasterCoreDensity: core.CoreDensity,
-                    PowerMultiplier: power,
-                    AspectPotency: aspectPotency);
-                _forgedConstructs.Add(construct);
-
-                if (!string.Equals(technique.ForgerShape, ForgerShapes.Shield, StringComparison.OrdinalIgnoreCase))
+                if (TechniqueEffectCatalog.IsPhantomHandsForger(castAspect, technique.ForgerShape))
                 {
-                    ApplyAreaSkillDamageLocked(
-                        ch.Id,
-                        ch.ZoneId,
-                        spawnX,
-                        spawnY,
-                        ch.Z,
-                        radius + 0.35f,
-                        castAspect,
-                        baseDamage: 8.82f,
-                        casterCoreDensity: core.CoreDensity,
-                        powerMultiplier: power,
-                        aspectPotency: aspectPotency,
-                        damageTerrain: string.Equals(castAspect, AuraAspects.Earth, StringComparison.OrdinalIgnoreCase) ||
-                                       string.Equals(castAspect, AuraAspects.Force, StringComparison.OrdinalIgnoreCase),
-                        now: DateTime.UtcNow);
+                    SpawnPhantomHandsLocked(player, power);
+                    _auraField.ReleaseAura(ch.ZoneId, ch.X + dirX * 2.0f, ch.Y + dirY * 2.0f, castAspect, madraCost * 0.30f, castAuraDensity, GetAuraRelativeZ(ch));
+                    message = $"Forged Phantom Hands (follow pack, {TechniqueEffectCatalog.PhantomHandsDurationSeconds / 60f:0.#} min).";
                 }
+                else
+                {
+                    var duration = technique.ForgerShape == ForgerShapes.Blade ? 16f : 18f;
+                    var radius = technique.ForgerShape == ForgerShapes.Shield ? 1.55f : technique.ForgerShape == ForgerShapes.Orb ? 0.95f : 1.15f;
+                    var spawnX = ch.X + dirX * 2.2f;
+                    var spawnY = ch.Y + dirY * 2.2f;
 
-                _auraField.ReleaseAura(ch.ZoneId, spawnX, spawnY, castAspect, madraCost * 0.30f, castAuraDensity, GetAuraRelativeZ(ch));
-                message = $"Forged {technique.Name} ({castAspect} {technique.ForgerShape}).";
+                    var construct = new ActiveForgedConstruct(
+                        ConstructId: Guid.NewGuid(),
+                        OwnerCharacterId: ch.Id,
+                        ZoneId: ch.ZoneId,
+                        Chunk: ChunkCoord.FromPosition(spawnX, spawnY),
+                        Name: technique.Name,
+                        Aspect: castAspect,
+                        Shape: technique.ForgerShape,
+                        X: spawnX,
+                        Y: spawnY,
+                        Z: ch.Z,
+                        DirX: dirX,
+                        DirY: dirY,
+                        Radius: radius,
+                        DurationSeconds: duration,
+                        CasterCoreDensity: core.CoreDensity,
+                        PowerMultiplier: power,
+                        AspectPotency: aspectPotency);
+                    _forgedConstructs.Add(construct);
+
+                    if (!string.Equals(technique.ForgerShape, ForgerShapes.Shield, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ApplyAreaSkillDamageLocked(
+                            ch.Id,
+                            ch.ZoneId,
+                            spawnX,
+                            spawnY,
+                            ch.Z,
+                            radius + 0.35f,
+                            castAspect,
+                            baseDamage: 8.82f,
+                            casterCoreDensity: core.CoreDensity,
+                            powerMultiplier: power,
+                            aspectPotency: aspectPotency,
+                            damageTerrain: string.Equals(castAspect, AuraAspects.Earth, StringComparison.OrdinalIgnoreCase) ||
+                                           string.Equals(castAspect, AuraAspects.Force, StringComparison.OrdinalIgnoreCase),
+                            now: DateTime.UtcNow);
+                    }
+
+                    if (TechniqueEffectCatalog.CreatesCondensedStone(castAspect, technique.ForgerShape))
+                    {
+                        var qty = TechniqueEffectCatalog.CondensedStoneQuantity(technique.ForgerShape, power);
+                        InventoryForLocked(player).TryDeposit(ResourceDropRules.CondensedStoneId, qty, spawnX, spawnY, ch.Z);
+                    }
+
+                    _auraField.ReleaseAura(ch.ZoneId, spawnX, spawnY, castAspect, madraCost * 0.30f, castAuraDensity, GetAuraRelativeZ(ch));
+                    message = $"Forged {technique.Name} ({castAspect} {technique.ForgerShape}).";
+                }
             }
             else
             {
@@ -1167,6 +1254,7 @@ public sealed partial class TickEngine
             var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, RulerAuraConsumeAmount, GetAuraRelativeZ(ch));
             var rulerAspect = requiredAspect;
             var zoneRadius = MathF.Round(5.5f + Math.Clamp(drawn.Density, 0.4f, 2.5f) * 1.2f * power, 2);
+            var isLifeSanctuary = string.Equals(rulerAspect, AuraAspects.Life, StringComparison.OrdinalIgnoreCase);
 
                 _rulerZones.Add(new ActiveRulerZone(
                     ZoneEffectId: Guid.NewGuid(),
@@ -1179,25 +1267,66 @@ public sealed partial class TickEngine
                     CenterY: ch.Y,
                     CenterZ: ch.Z,
                     Radius: zoneRadius,
-                    DurationSeconds: 3.2f,
+                    DurationSeconds: isLifeSanctuary ? 4.5f : 3.2f,
                     CasterCoreDensity: core.CoreDensity,
                     PowerMultiplier: power,
-                    AspectPotency: aspectPotency));
+                    AspectPotency: aspectPotency,
+                    IsHealingDomain: isLifeSanctuary));
 
-                ApplyAreaSkillDamageLocked(
-                    ch.Id,
-                    ch.ZoneId,
-                    ch.X,
-                    ch.Y,
-                    ch.Z,
-                    zoneRadius,
-                    rulerAspect,
-                    baseDamage: 11.76f,
-                    casterCoreDensity: core.CoreDensity,
-                    powerMultiplier: power,
-                    aspectPotency: aspectPotency,
-                    damageTerrain: true,
-                    now: DateTime.UtcNow);
+                if (isLifeSanctuary)
+                {
+                    ApplyAreaLifeHealLocked(ch.Id, ch.ZoneId, ch.X, ch.Y, ch.Z, zoneRadius, healAmount: 14f * power, overhealFraction: 0.35f);
+                }
+                else
+                {
+                    ApplyAreaSkillDamageLocked(
+                        ch.Id,
+                        ch.ZoneId,
+                        ch.X,
+                        ch.Y,
+                        ch.Z,
+                        zoneRadius,
+                        rulerAspect,
+                        baseDamage: 11.76f,
+                        casterCoreDensity: core.CoreDensity,
+                        powerMultiplier: power,
+                        aspectPotency: aspectPotency,
+                        damageTerrain: true,
+                        now: DateTime.UtcNow);
+                }
+
+                if (string.Equals(rulerAspect, AuraAspects.Fire, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Seed several burn patches across the domain (capped by MaxPerZone).
+                    SeedWorldFieldsInDiskLocked(
+                        WorldFieldKinds.Burn,
+                        WorldFieldSources.Technique,
+                        AuraAspects.Fire,
+                        ch.ZoneId,
+                        ch.X,
+                        ch.Y,
+                        ch.Z,
+                        zoneRadius * 0.85f,
+                        count: Math.Clamp((int)MathF.Round(3f + power * 2f), 3, 7),
+                        intensity: Math.Clamp(1.05f * power, 0.7f, 1.8f),
+                        ownerCharacterId: ch.Id);
+                }
+                else if (string.Equals(rulerAspect, AuraAspects.Water, StringComparison.OrdinalIgnoreCase))
+                {
+                    ExtinguishBurnsInRadiusLocked(ch.ZoneId, ch.X, ch.Y, ch.Z, zoneRadius + 0.5f);
+                    SeedWorldFieldsInDiskLocked(
+                        WorldFieldKinds.Puddle,
+                        WorldFieldSources.Technique,
+                        AuraAspects.Water,
+                        ch.ZoneId,
+                        ch.X,
+                        ch.Y,
+                        ch.Z,
+                        zoneRadius * 0.90f,
+                        count: Math.Clamp((int)MathF.Round(4f + power * 2f), 4, 8),
+                        intensity: Math.Clamp(1.0f * power, 0.65f, 1.6f),
+                        ownerCharacterId: ch.Id);
+                }
 
                 message = $"Commanded Ruler Domain: {technique.Name} ({rulerAspect} Vital Aura, r={zoneRadius:F1}).";
             }
@@ -1739,7 +1868,21 @@ public sealed partial class TickEngine
         Guid characterId,
         string? stage,
         string? coreAspect,
-        float? coreDensity)
+        float? coreDensity,
+        Guid? coreId = null,
+        string? secondaryAspect = null,
+        float? secondaryWeight = null,
+        float? madraCurrent = null,
+        float? madraMax = null,
+        bool fillMadra = false,
+        float? health = null,
+        bool fillHealth = false,
+        float? channelHeat = null,
+        bool clearChannelBurn = false,
+        float? x = null,
+        float? y = null,
+        float? z = null,
+        bool activateCore = false)
     {
         lock (_simLock)
         {
@@ -1751,29 +1894,94 @@ public sealed partial class TickEngine
                 }
 
                 var ch = player.Character;
-                var core = ch.EnsureActiveCore();
+                var core = ResolveAdminTargetCoreLocked(ch, coreId);
 
                 if (!string.IsNullOrWhiteSpace(stage))
                 {
                     ch.Stage = stage.Trim();
                     ch.MaxHealth = CombatRules.GetStageMaxHealth(ch.Stage, _tuning.PlayerHealthMultiplier);
-                    ch.Health = ch.MaxHealth;
+                    if (!health.HasValue && !fillHealth)
+                    {
+                        ch.Health = ch.MaxHealth;
+                    }
+
                     if (!coreDensity.HasValue)
                     {
                         core.CoreDensity = CoreDensityScale.AlignToStage(ch.Stage, core.CoreDensity);
                     }
                 }
 
-                if (!string.IsNullOrWhiteSpace(coreAspect))
-                {
-                    core.AspectCompositionJson = CoreAspectMix.SingleAspectJson(coreAspect);
-                    ch.AttunementAspect = null;
-                    ch.AttunementProgress = 0f;
-                }
+                ApplyAdminCoreMixLocked(core, coreAspect, secondaryAspect, secondaryWeight, ch);
 
                 if (coreDensity.HasValue)
                 {
                     core.CoreDensity = CoreDensityScale.AlignToStage(ch.Stage, coreDensity.Value);
+                }
+
+                if (madraMax.HasValue && madraMax.Value > 0f)
+                {
+                    core.MadraMax = MathF.Round(madraMax.Value, 1);
+                }
+
+                if (fillMadra)
+                {
+                    core.MadraCurrent = core.MadraMax;
+                }
+                else if (madraCurrent.HasValue)
+                {
+                    var floor = -core.MadraMax * core.UnderchargeLimitRatio;
+                    core.MadraCurrent = Math.Clamp(madraCurrent.Value, floor, core.MadraMax * core.OverchargeLimitRatio);
+                }
+
+                if (fillHealth)
+                {
+                    ch.Health = ch.MaxHealth;
+                }
+                else if (health.HasValue)
+                {
+                    ch.Health = Math.Clamp(health.Value, 0f, ch.MaxHealth);
+                }
+
+                if (channelHeat.HasValue)
+                {
+                    ch.ChannelHeat = Math.Clamp(channelHeat.Value, 0f, 100f);
+                }
+
+                if (clearChannelBurn)
+                {
+                    player.BurnSecondsRemaining = 0f;
+                }
+
+                if (x.HasValue || y.HasValue || z.HasValue)
+                {
+                    var nextX = x ?? ch.X;
+                    var nextY = y ?? ch.Y;
+                    var nextZ = z ?? ch.Z;
+                    var (rx, ry, rz) = _worldMap.ResolveMovement(ch.ZoneId, ch.X, ch.Y, ch.Z, nextX, nextY);
+                    ch.X = rx;
+                    ch.Y = ry;
+                    ch.Z = z.HasValue ? MathF.Round(z.Value, 3) : rz;
+                    var newChunk = ChunkCoord.FromPosition(ch.X, ch.Y);
+                    if (!newChunk.Equals(player.CurrentChunk))
+                    {
+                        _spatialGrid.Remove(ch.ZoneId, player.CurrentChunk, player.Session.ConnectionId);
+                        player.CurrentChunk = newChunk;
+                        _spatialGrid.Add(ch.ZoneId, player.CurrentChunk, player.Session.ConnectionId);
+                    }
+                }
+
+                if (activateCore && coreId.HasValue && coreId.Value != Guid.Empty)
+                {
+                    var activate = ch.Cores.FirstOrDefault(c => c.Id == coreId.Value);
+                    if (activate is not null)
+                    {
+                        ch.ActiveCoreId = activate.Id;
+                        ch.AttunementAspect = null;
+                        ch.AttunementProgress = 0f;
+                        player.Circulator.SelectPreferredPattern(activate.ActiveCyclingTechnique);
+                        player.Weaver.ClearPath();
+                        player.PendingCustomTechniqueName = null;
+                    }
                 }
 
                 ch.SyncMirrorsFromActiveCore();
@@ -1783,6 +1991,92 @@ public sealed partial class TickEngine
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Admin-only core split for an in-world character (bypasses burn/Madra gates).
+    /// </summary>
+    public bool ApplyAdminForceSplitCore(
+        Guid characterId,
+        out PlayerCharacter? updatedCharacter,
+        out string message)
+    {
+        lock (_simLock)
+        {
+            foreach (var player in _players.Values)
+            {
+                if (player.Character.Id != characterId)
+                {
+                    continue;
+                }
+
+                if (!CoreSplitRules.TryForceAdminSplit(player.Character, out _, out message))
+                {
+                    updatedCharacter = null;
+                    return false;
+                }
+
+                player.IsDirtyForPersistence = true;
+                updatedCharacter = player.Character.Clone();
+                return true;
+            }
+        }
+
+        updatedCharacter = null;
+        message = "Character is not currently in-world.";
+        return false;
+    }
+
+    private static PlayerCore ResolveAdminTargetCoreLocked(PlayerCharacter ch, Guid? coreId)
+    {
+        if (coreId.HasValue && coreId.Value != Guid.Empty)
+        {
+            var match = ch.Cores.FirstOrDefault(c => c.Id == coreId.Value);
+            if (match is not null)
+            {
+                return match;
+            }
+        }
+
+        return ch.EnsureActiveCore();
+    }
+
+    private static void ApplyAdminCoreMixLocked(
+        PlayerCore core,
+        string? coreAspect,
+        string? secondaryAspect,
+        float? secondaryWeight,
+        PlayerCharacter ch)
+    {
+        if (string.IsNullOrWhiteSpace(coreAspect))
+        {
+            return;
+        }
+
+        if (!AuraAspects.IsValid(coreAspect))
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(secondaryAspect) &&
+            AuraAspects.IsValid(secondaryAspect) &&
+            !string.Equals(coreAspect, secondaryAspect, StringComparison.OrdinalIgnoreCase))
+        {
+            var secondary = Math.Clamp(secondaryWeight ?? 0.40f, 0.15f, 0.50f);
+            var primary = 1f - secondary;
+            core.AspectCompositionJson = CoreAspectMix.Serialize(new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase)
+            {
+                [AuraAspects.Normalize(coreAspect)] = primary,
+                [AuraAspects.Normalize(secondaryAspect)] = secondary
+            });
+        }
+        else
+        {
+            core.AspectCompositionJson = CoreAspectMix.SingleAspectJson(coreAspect);
+        }
+
+        ch.AttunementAspect = null;
+        ch.AttunementProgress = 0f;
     }
 
     /// <summary>
@@ -2009,6 +2303,18 @@ public sealed partial class TickEngine
         {
             speedMultiplier *= 1f + enforcer.MoveSpeedBonus;
         }
+
+        if (player.WitherRemainingSeconds > 0f)
+        {
+            speedMultiplier *= Math.Clamp(1f - player.WitherMovePenalty, 0.45f, 1f);
+        }
+
+        var puddleSlow = GetWorldFieldMovePenaltyLocked(player);
+        if (puddleSlow > 0.01f)
+        {
+            speedMultiplier *= Math.Clamp(1f - puddleSlow, 0.40f, 1f);
+        }
+
         var speed = ruleSet.BaseMoveSpeed * speedMultiplier * _tuning.MoveSpeedMultiplier * GetHandsEncumbranceMultiplierLocked(player.Character.Id);
 
         var targetX = player.Character.X + player.Input.MoveX * speed * dt;
@@ -2074,10 +2380,35 @@ public sealed partial class TickEngine
         if (player.ActiveEnforcer is not null)
         {
             player.ActiveEnforcer.RemainingSeconds = MathF.Max(0f, player.ActiveEnforcer.RemainingSeconds - dt);
+            if (player.ActiveEnforcer.HealPerSecond > 0.01f && player.RespawnSecondsRemaining <= 0f)
+            {
+                ApplyLifeHealLocked(
+                    player,
+                    player.ActiveEnforcer.HealPerSecond * dt,
+                    overhealFraction: 0.40f,
+                    overhealCapOverride: player.ActiveEnforcer.OverhealCapacity);
+            }
+
             if (player.ActiveEnforcer.RemainingSeconds <= 0f)
             {
                 player.ActiveEnforcer = null;
             }
+        }
+
+        if (player.WitherRemainingSeconds > 0f)
+        {
+            player.WitherRemainingSeconds = MathF.Max(0f, player.WitherRemainingSeconds - dt);
+            if (player.WitherRemainingSeconds <= 0f)
+            {
+                player.WitherMovePenalty = 0f;
+                player.WitherDamageTakenAmp = 0f;
+            }
+        }
+
+        if (player.VitalOverflow > 0f)
+        {
+            // Overflow bleeds off; while present it makes the body fragile (see ApplyDamageToPlayerLocked).
+            player.VitalOverflow = MathF.Max(0f, player.VitalOverflow - 3.5f * dt);
         }
 
         var (loopCompleted, turbulenceStrain) = player.Circulator.Step(dt);
@@ -2739,20 +3070,35 @@ public sealed partial class TickEngine
             if (zone.PulseTimer >= 0.80f)
             {
                 zone.PulseTimer = 0f;
-                ApplyAreaSkillDamageLocked(
-                    zone.OwnerCharacterId,
-                    zone.ZoneId,
-                    zone.CenterX,
-                    zone.CenterY,
-                    zone.CenterZ,
-                    zone.Radius,
-                    zone.Aspect,
-                    baseDamage: 6.86f,
-                    casterCoreDensity: zone.CasterCoreDensity,
-                    powerMultiplier: zone.PowerMultiplier,
-                    aspectPotency: zone.AspectPotency,
-                    damageTerrain: true,
-                    now: now);
+                if (zone.IsHealingDomain)
+                {
+                    ApplyAreaLifeHealLocked(
+                        zone.OwnerCharacterId,
+                        zone.ZoneId,
+                        zone.CenterX,
+                        zone.CenterY,
+                        zone.CenterZ,
+                        zone.Radius,
+                        healAmount: 7.5f * zone.PowerMultiplier,
+                        overhealFraction: 0.30f);
+                }
+                else
+                {
+                    ApplyAreaSkillDamageLocked(
+                        zone.OwnerCharacterId,
+                        zone.ZoneId,
+                        zone.CenterX,
+                        zone.CenterY,
+                        zone.CenterZ,
+                        zone.Radius,
+                        zone.Aspect,
+                        baseDamage: 6.86f,
+                        casterCoreDensity: zone.CasterCoreDensity,
+                        powerMultiplier: zone.PowerMultiplier,
+                        aspectPotency: zone.AspectPotency,
+                        damageTerrain: true,
+                        now: now);
+                }
             }
             if (zone.AgeSeconds >= zone.DurationSeconds)
             {
@@ -2768,6 +3114,510 @@ public sealed partial class TickEngine
             {
                 _damageEvents.RemoveAt(i);
             }
+        }
+
+        StepWorldFieldsLocked(dt, now);
+    }
+
+    private float GetWorldFieldMovePenaltyLocked(SimulatedPlayer player)
+    {
+        var ch = player.Character;
+        float penalty = 0f;
+        foreach (var field in _worldFields)
+        {
+            if (!string.Equals(field.Kind, WorldFieldKinds.Puddle, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(field.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(field.Z - ch.Z) > 0.85f)
+            {
+                continue;
+            }
+
+            var dx = ch.X - field.X;
+            var dy = ch.Y - field.Y;
+            var r = field.Radius;
+            if (dx * dx + dy * dy <= r * r)
+            {
+                penalty = MathF.Max(penalty, field.Rules.MoveSpeedPenalty * Math.Clamp(field.Intensity, 0.4f, 1.5f));
+            }
+        }
+
+        return penalty;
+    }
+
+    private void SpawnOrReinforceWorldFieldLocked(
+        string kind,
+        string source,
+        string aspect,
+        string zoneId,
+        float x,
+        float y,
+        float z,
+        float intensity,
+        float radiusScale,
+        float durationScale,
+        Guid? ownerCharacterId)
+    {
+        var rules = WorldFieldEffectCatalog.Resolve(kind);
+        var mergeR = WorldFieldEffectCatalog.MergeRadius;
+        var mergeR2 = mergeR * mergeR;
+
+        foreach (var existing in _worldFields)
+        {
+            if (!string.Equals(existing.Kind, rules.Kind, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(existing.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(existing.Z - z) > 0.6f)
+            {
+                continue;
+            }
+
+            var dx = existing.X - x;
+            var dy = existing.Y - y;
+            if (dx * dx + dy * dy > mergeR2)
+            {
+                continue;
+            }
+
+            existing.Intensity = MathF.Min(2.2f, existing.Intensity + intensity * 0.35f);
+            existing.DurationSeconds = MathF.Max(
+                existing.DurationSeconds,
+                rules.DefaultDurationSeconds * Math.Clamp(durationScale, 0.5f, 2.0f));
+            existing.AgeSeconds = MathF.Min(existing.AgeSeconds, existing.DurationSeconds * 0.35f);
+            existing.Radius = MathF.Max(existing.Radius, rules.DefaultRadius * Math.Clamp(radiusScale, 0.6f, 1.8f));
+            return;
+        }
+
+        EnforceWorldFieldCapLocked(zoneId, rules.Kind, rules.MaxPerZone);
+
+        var spawnDurationScale = Math.Clamp(durationScale, 0.5f, 2.0f);
+        // Fire (etc.) that lands on a resisting surface starts with a shorter fuse.
+        if (string.Equals(rules.Kind, WorldFieldKinds.Burn, StringComparison.OrdinalIgnoreCase))
+        {
+            var material = ResolveSurfaceMaterialLocked(zoneId, x, y, z);
+            var (mult, _) = CombatRules.EvaluateElementalMultiplier(
+                aspect,
+                material,
+                defenderCoreAspect: null,
+                weaknessMultiplierScale: _tuning.WeaknessMultiplierScale);
+            if (mult <= WorldFieldEffectCatalog.ResistQuenchThreshold)
+            {
+                var resistStrength = Math.Clamp(1f - mult, 0.05f, 0.9f);
+                spawnDurationScale *= Math.Clamp(1f - 0.55f * resistStrength, 0.35f, 1f);
+            }
+            else if (mult >= WorldFieldEffectCatalog.FuelMultiplierThreshold)
+            {
+                spawnDurationScale *= Math.Clamp(1f + 0.25f * (mult - 1f), 1f, 1.45f);
+            }
+        }
+
+        _worldFields.Add(new ActiveWorldFieldEffect(
+            FieldId: Guid.NewGuid(),
+            OwnerCharacterId: ownerCharacterId,
+            ZoneId: zoneId,
+            Chunk: ChunkCoord.FromPosition(x, y),
+            Kind: rules.Kind,
+            Source: source,
+            Aspect: aspect,
+            X: MathF.Round(x, 2),
+            Y: MathF.Round(y, 2),
+            Z: MathF.Round(z, 2),
+            Radius: MathF.Round(rules.DefaultRadius * Math.Clamp(radiusScale, 0.6f, 1.8f), 2),
+            Intensity: Math.Clamp(intensity, 0.35f, 2.2f),
+            DurationSeconds: rules.DefaultDurationSeconds * spawnDurationScale,
+            Rules: rules));
+    }
+
+    private void SeedWorldFieldsInDiskLocked(
+        string kind,
+        string source,
+        string aspect,
+        string zoneId,
+        float centerX,
+        float centerY,
+        float centerZ,
+        float diskRadius,
+        int count,
+        float intensity,
+        Guid? ownerCharacterId)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var angle = (float)(_fieldRng.NextDouble() * Math.PI * 2.0);
+            var dist = (float)(_fieldRng.NextDouble()) * diskRadius;
+            var x = centerX + MathF.Cos(angle) * dist;
+            var y = centerY + MathF.Sin(angle) * dist;
+            SpawnOrReinforceWorldFieldLocked(
+                kind,
+                source,
+                aspect,
+                zoneId,
+                x,
+                y,
+                centerZ,
+                intensity: intensity * (0.85f + 0.3f * (float)_fieldRng.NextDouble()),
+                radiusScale: 0.9f + 0.25f * (float)_fieldRng.NextDouble(),
+                durationScale: 0.95f + 0.2f * (float)_fieldRng.NextDouble(),
+                ownerCharacterId: ownerCharacterId);
+        }
+    }
+
+    private void EnforceWorldFieldCapLocked(string zoneId, string kind, int maxPerZone)
+    {
+        if (maxPerZone <= 0)
+        {
+            return;
+        }
+
+        var matching = _worldFields
+            .Where(f =>
+                string.Equals(f.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(f.Kind, kind, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(f => f.AgeSeconds)
+            .ToList();
+
+        while (matching.Count >= maxPerZone)
+        {
+            var oldest = matching[0];
+            matching.RemoveAt(0);
+            _worldFields.Remove(oldest);
+        }
+    }
+
+    private int ExtinguishBurnsInRadiusLocked(string zoneId, float x, float y, float z, float radius)
+    {
+        var radiusSq = radius * radius;
+        var removed = 0;
+        for (var i = _worldFields.Count - 1; i >= 0; i--)
+        {
+            var field = _worldFields[i];
+            if (!string.Equals(field.Kind, WorldFieldKinds.Burn, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(field.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(field.Z - z) > 0.9f)
+            {
+                continue;
+            }
+
+            var dx = field.X - x;
+            var dy = field.Y - y;
+            if (dx * dx + dy * dy > radiusSq)
+            {
+                continue;
+            }
+
+            _worldFields.RemoveAt(i);
+            removed++;
+        }
+
+        return removed;
+    }
+
+    private void StepWorldFieldsLocked(float dt, DateTime now)
+    {
+        for (var i = _worldFields.Count - 1; i >= 0; i--)
+        {
+            var field = _worldFields[i];
+            field.AgeSeconds += dt;
+            field.PulseTimer += dt;
+
+            if (field.Rules.EvaporatePerSecond > 0f)
+            {
+                field.Intensity = MathF.Max(0f, field.Intensity - field.Rules.EvaporatePerSecond * dt);
+                if (field.Intensity <= 0.08f)
+                {
+                    _worldFields.RemoveAt(i);
+                    continue;
+                }
+            }
+
+            // Resisted surfaces (Fire on stone/terrain) quench every tick; fuel surfaces linger.
+            ApplyWorldFieldSurfaceQuenchLocked(field, dt);
+            if (field.Intensity <= 0.08f || field.AgeSeconds >= field.DurationSeconds)
+            {
+                _worldFields.RemoveAt(i);
+                continue;
+            }
+
+            if (field.PulseTimer < field.Rules.PulseIntervalSeconds)
+            {
+                continue;
+            }
+
+            field.PulseTimer = 0f;
+
+            if (field.Rules.DamagePerPulse > 0.01f)
+            {
+                ApplyAreaSkillDamageLocked(
+                    field.OwnerCharacterId ?? Guid.Empty,
+                    field.ZoneId,
+                    field.X,
+                    field.Y,
+                    field.Z,
+                    field.Radius,
+                    field.Aspect,
+                    baseDamage: field.Rules.DamagePerPulse * Math.Clamp(field.Intensity, 0.4f, 1.8f),
+                    casterCoreDensity: 80f,
+                    powerMultiplier: Math.Clamp(field.Intensity, 0.5f, 1.6f),
+                    aspectPotency: 1f,
+                    damageTerrain: string.Equals(field.Kind, WorldFieldKinds.Burn, StringComparison.OrdinalIgnoreCase),
+                    now: now,
+                    // Environment hazards hurt everyone in the footprint — including the creator.
+                    damageCaster: true);
+            }
+
+            if (field.Rules.SpreadsSlowly &&
+                field.Rules.SpreadChancePerPulse > 0f &&
+                _fieldRng.NextDouble() < field.Rules.SpreadChancePerPulse * Math.Clamp(field.Intensity, 0.5f, 1.5f))
+            {
+                var angle = (float)(_fieldRng.NextDouble() * Math.PI * 2.0);
+                var dist = field.Radius * (1.1f + 0.4f * (float)_fieldRng.NextDouble());
+                SpawnOrReinforceWorldFieldLocked(
+                    field.Kind,
+                    field.Source,
+                    field.Aspect,
+                    field.ZoneId,
+                    field.X + MathF.Cos(angle) * dist,
+                    field.Y + MathF.Sin(angle) * dist,
+                    field.Z,
+                    intensity: field.Intensity * 0.65f,
+                    radiusScale: 0.85f,
+                    durationScale: 0.7f,
+                    ownerCharacterId: field.OwnerCharacterId);
+            }
+        }
+    }
+
+    private void ApplyLifeHealLocked(
+        SimulatedPlayer target,
+        float healAmount,
+        float overhealFraction,
+        float? overhealCapOverride = null)
+    {
+        if (healAmount <= 0.01f || target.RespawnSecondsRemaining > 0f)
+        {
+            return;
+        }
+
+        var ch = target.Character;
+        var room = MathF.Max(0f, ch.MaxHealth - ch.Health);
+        var toHealth = MathF.Min(room, healAmount);
+        ch.Health = MathF.Min(ch.MaxHealth, MathF.Round(ch.Health + toHealth, 1));
+
+        var leftover = MathF.Max(0f, healAmount - toHealth);
+        if (leftover > 0.05f && overhealFraction > 0f)
+        {
+            var cap = overhealCapOverride ?? MathF.Max(12f, ch.MaxHealth * 0.35f);
+            var gained = leftover * Math.Clamp(overhealFraction, 0f, 1f);
+            target.VitalOverflow = MathF.Min(cap, MathF.Round(target.VitalOverflow + gained, 1));
+        }
+
+        target.IsDirtyForPersistence = true;
+    }
+
+    private void ApplyAreaLifeHealLocked(
+        Guid casterCharacterId,
+        string zoneId,
+        float centerX,
+        float centerY,
+        float centerZ,
+        float radius,
+        float healAmount,
+        float overhealFraction)
+    {
+        var radiusSq = radius * radius;
+        foreach (var target in _players.Values)
+        {
+            if (target.RespawnSecondsRemaining > 0f ||
+                !string.Equals(target.Character.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(target.Character.Z - centerZ) > 0.95f)
+            {
+                continue;
+            }
+
+            // Sanctuary heals the caster and anyone in radius (friendly-fire free for Life).
+            var dx = target.Character.X - centerX;
+            var dy = target.Character.Y - centerY;
+            if (dx * dx + dy * dy > radiusSq)
+            {
+                continue;
+            }
+
+            var scale = target.Character.Id == casterCharacterId ? 1f : 0.85f;
+            ApplyLifeHealLocked(target, healAmount * scale, overhealFraction);
+        }
+    }
+
+    private void ApplyRayLifeWitherLocked(
+        SimulatedPlayer caster,
+        PlayerCore casterCore,
+        LifeStrikeEffectSpec life,
+        float aspectPotency,
+        float dirX,
+        float dirY,
+        float clippedRange,
+        WorldTile? hitTile,
+        bool hitTerrain,
+        float impactX,
+        float impactY,
+        DateTime now)
+    {
+        var ch = caster.Character;
+        var hitLiving = false;
+
+        foreach (var target in _players.Values)
+        {
+            if (target.Character.Id == ch.Id ||
+                target.RespawnSecondsRemaining > 0f ||
+                !string.Equals(target.Character.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(target.Character.Z - ch.Z) > 0.85f)
+            {
+                continue;
+            }
+
+            var toX = target.Character.X - ch.X;
+            var toY = target.Character.Y - ch.Y;
+            var proj = toX * dirX + toY * dirY;
+            if (proj < 0.1f || proj > clippedRange + 0.35f)
+            {
+                continue;
+            }
+
+            var perpX = toX - dirX * proj;
+            var perpY = toY - dirY * proj;
+            if (perpX * perpX + perpY * perpY > 0.65f * 0.65f)
+            {
+                continue;
+            }
+
+            hitLiving = true;
+            target.WitherRemainingSeconds = MathF.Max(target.WitherRemainingSeconds, life.WitherDurationSeconds);
+            target.WitherMovePenalty = MathF.Max(target.WitherMovePenalty, life.WitherMovePenalty);
+            target.WitherDamageTakenAmp = MathF.Max(target.WitherDamageTakenAmp, life.WitherDamageTakenAmp);
+
+            ApplyDamageToPlayerLocked(
+                target,
+                AuraAspects.Life,
+                baseDamage: 13.72f * life.BaseDamageScale,
+                casterCoreDensity: casterCore.CoreDensity,
+                powerMultiplier: 1f,
+                aspectPotency: aspectPotency,
+                now: now);
+        }
+
+        // Life is intentionally weak vs non-living; still allow a soft scrape so the ray feels present.
+        if (!hitLiving && hitTile is not null)
+        {
+            ApplyDamageToTileLocked(
+                hitTile,
+                AuraAspects.Life,
+                baseDamage: 13.72f * life.BaseDamageScale,
+                casterCoreDensity: casterCore.CoreDensity,
+                powerMultiplier: 1f,
+                aspectPotency: aspectPotency,
+                caster);
+        }
+        else if (!hitLiving && hitTerrain)
+        {
+            ApplyDamageToTerrainVertexLocked(
+                ch.ZoneId,
+                (int)MathF.Round(impactX),
+                (int)MathF.Round(impactY),
+                AuraAspects.Life,
+                baseDamage: 13.72f * life.BaseDamageScale,
+                casterCoreDensity: casterCore.CoreDensity,
+                powerMultiplier: 1f,
+                aspectPotency: aspectPotency);
+        }
+    }
+
+    private void SpawnPhantomHandsLocked(SimulatedPlayer player, float power)
+    {
+        var ch = player.Character;
+        // Replace any existing Phantom Hands owned by this character.
+        foreach (var existing in _worldContainers.Values.ToList())
+        {
+            if (existing.OwnerCharacterId == ch.Id &&
+                string.Equals(existing.HaulerProfile, HaulerMobilityProfiles.PhantomHands, StringComparison.OrdinalIgnoreCase))
+            {
+                ExpireHaulerLocked(existing, dumpCargo: true);
+            }
+        }
+
+        var defaults = ContainerTypes.GetDefaults(ContainerTypes.PackAnimal);
+        var id = Guid.NewGuid();
+        var duration = TechniqueEffectCatalog.PhantomHandsDurationSeconds;
+        var capacityScale = Math.Clamp(0.85f + 0.25f * power, 0.85f, 1.35f);
+        var hands = new InventoryContainer
+        {
+            Id = id,
+            OwnerCharacterId = ch.Id,
+            ContainerType = ContainerTypes.PackAnimal,
+            Name = "Phantom Hands",
+            MaxSlots = defaults.MaxSlots,
+            MaxWeight = MathF.Round(defaults.MaxWeight * capacityScale, 0),
+            MaxItemBulk = defaults.MaxItemBulk,
+            IsStealable = true,
+            IsPrivate = false,
+            IsEquipped = false,
+            IsFollowing = true,
+            HaulerProfile = HaulerMobilityProfiles.PhantomHands,
+            ExpiresAtUtc = DateTime.UtcNow.AddSeconds(duration),
+            ZoneId = ch.ZoneId,
+            X = MathF.Round(ch.X - player.FacingX * 1.2f, 2),
+            Y = MathF.Round(ch.Y - player.FacingY * 1.2f, 2),
+            Z = ch.Z,
+            UpdatedAt = DateTime.UtcNow
+        };
+
+        _worldContainers[id] = hands;
+        _dirtyContainerIds.Add(id);
+    }
+
+    private void StepExpiringHaulersLocked(DateTime now)
+    {
+        List<InventoryContainer>? expired = null;
+        foreach (var container in _worldContainers.Values)
+        {
+            if (container.ExpiresAtUtc is DateTime expiry && expiry <= now)
+            {
+                expired ??= new List<InventoryContainer>();
+                expired.Add(container);
+            }
+        }
+
+        if (expired is null)
+        {
+            return;
+        }
+
+        foreach (var container in expired)
+        {
+            ExpireHaulerLocked(container, dumpCargo: true);
+        }
+    }
+
+    private void ExpireHaulerLocked(InventoryContainer container, bool dumpCargo)
+    {
+        if (dumpCargo && container.Items.Count > 0 && !string.IsNullOrWhiteSpace(container.ZoneId))
+        {
+            foreach (var item in container.Items.ToList())
+            {
+                SpawnGroundStackLocked(
+                    container.ZoneId!,
+                    container.X,
+                    container.Y,
+                    container.Z,
+                    item.ItemDefinitionId,
+                    item.Quantity);
+            }
+
+            container.Items.Clear();
+        }
+
+        _worldContainers.Remove(container.Id);
+        _dirtyContainerIds.Remove(container.Id);
+        _pendingDeletedContainerIds.Add(container.Id);
+        if (ContainerTypes.IsGroundItem(container.ContainerType))
+        {
+            _auraField.RemoveSource(container.Id);
         }
     }
 
@@ -2856,6 +3706,79 @@ public sealed partial class TickEngine
         }
     }
 
+    private void ApplyWorldFieldSurfaceQuenchLocked(ActiveWorldFieldEffect field, float dt)
+    {
+        if (dt <= 0f)
+        {
+            return;
+        }
+
+        // Only burns (and similarly aspected damaging fields) care about fuel vs resist surfaces.
+        if (!string.Equals(field.Kind, WorldFieldKinds.Burn, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var material = ResolveSurfaceMaterialLocked(field.ZoneId, field.X, field.Y, field.Z);
+        var (mult, _) = CombatRules.EvaluateElementalMultiplier(
+            field.Aspect,
+            material,
+            defenderCoreAspect: null,
+            weaknessMultiplierScale: _tuning.WeaknessMultiplierScale);
+
+        if (mult <= WorldFieldEffectCatalog.ResistQuenchThreshold)
+        {
+            // Stronger resist → faster quench (Fire×Stone ≈ 0.65 → ~0.35 resist strength).
+            var resistStrength = Math.Clamp(1f - mult, 0.05f, 0.9f);
+            field.Intensity = MathF.Max(
+                0f,
+                field.Intensity - WorldFieldEffectCatalog.ResistIntensityDrainPerSecond * resistStrength * dt);
+            field.AgeSeconds += WorldFieldEffectCatalog.ResistAgeAcceleration * resistStrength * dt;
+        }
+        else if (mult >= WorldFieldEffectCatalog.FuelMultiplierThreshold)
+        {
+            // Fuel (Fire on wood): age more slowly so the burn lasts.
+            var fuel = Math.Clamp(mult - 1f, 0.1f, 1.5f);
+            var slow = Math.Clamp(
+                1f - WorldFieldEffectCatalog.FuelAgeSlowdown * Math.Clamp(fuel / 1.2f, 0f, 1f),
+                0.35f,
+                1f);
+            // We already added dt to AgeSeconds before this call — claw back the fuel portion.
+            field.AgeSeconds -= dt * (1f - slow);
+            field.AgeSeconds = MathF.Max(0f, field.AgeSeconds);
+        }
+    }
+
+    private DamageTargetMaterial ResolveSurfaceMaterialLocked(string zoneId, float x, float y, float z)
+    {
+        // Prefer a prop/structure underfoot; otherwise treat bare ground as Terrain (Fire-resistant dirt).
+        var tiles = _worldMap.GetTilesInRadius(zoneId, x, y, z, 0.85f);
+        WorldTile? best = null;
+        var bestDistSq = float.MaxValue;
+        foreach (var tile in tiles)
+        {
+            if (!WorldTileTypes.IsNaturalProp(tile.TileType) &&
+                !WorldTileTypes.BlocksMovement(tile.TileType) &&
+                !WorldTileTypes.IsFloor(tile.TileType))
+            {
+                continue;
+            }
+
+            var dx = (tile.TileX + 0.5f) - x;
+            var dy = (tile.TileY + 0.5f) - y;
+            var distSq = dx * dx + dy * dy;
+            if (distSq < bestDistSq)
+            {
+                bestDistSq = distSq;
+                best = tile;
+            }
+        }
+
+        return best is null
+            ? DamageTargetMaterial.Terrain
+            : CombatRules.GetTileMaterial(best.TileType);
+    }
+
     private void ApplyAreaSkillDamageLocked(
         Guid casterCharacterId,
         string zoneId,
@@ -2869,14 +3792,15 @@ public sealed partial class TickEngine
         float powerMultiplier,
         float aspectPotency,
         bool damageTerrain,
-        DateTime now)
+        DateTime now,
+        bool damageCaster = false)
     {
         var radiusSq = radius * radius;
 
-        // 1. Damage enemy players inside the area
+        // 1. Damage players inside the area (environment hazards may include the creator).
         foreach (var target in _players.Values)
         {
-            if (target.Character.Id == casterCharacterId ||
+            if ((!damageCaster && target.Character.Id == casterCharacterId) ||
                 target.RespawnSecondsRemaining > 0f ||
                 !string.Equals(target.Character.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase) ||
                 MathF.Abs(target.Character.Z - centerZ) > 0.95f)
@@ -2968,11 +3892,17 @@ public sealed partial class TickEngine
         var defCore = ch.EnsureActiveCore();
         var defAspect = defCore.GetDominantAspect();
 
-        // FullBody Enforcer + nearby own Forged Shield reduce incoming damage!
+        // Explicit Enforcer mitigation + nearby own Forged Shield reduce incoming damage.
         float mitigation = 0f;
-        if (target.ActiveEnforcer is { Target: EnforcerTargets.FullBody, RemainingSeconds: > 0f } enf)
+        if (target.ActiveEnforcer is { RemainingSeconds: > 0f } enf)
         {
-            mitigation += Math.Clamp(enf.StrainReduction, 0.15f, 0.40f);
+            mitigation += Math.Clamp(enf.DamageMitigation > 0.01f ? enf.DamageMitigation : 0f, 0f, 0.50f);
+            // Legacy FullBody fallback if an older buff lacks DamageMitigation.
+            if (enf.DamageMitigation <= 0.01f &&
+                string.Equals(enf.Target, EnforcerTargets.FullBody, StringComparison.OrdinalIgnoreCase))
+            {
+                mitigation += Math.Clamp(enf.StrainReduction, 0.15f, 0.40f);
+            }
         }
         foreach (var shield in _forgedConstructs)
         {
@@ -2987,6 +3917,17 @@ public sealed partial class TickEngine
                     break;
                 }
             }
+        }
+
+        // Life overheal fragility + Wither amplify incoming damage (negative mitigation).
+        if (target.VitalOverflow > 0.5f)
+        {
+            mitigation -= Math.Clamp(0.08f + target.VitalOverflow / 80f, 0.08f, 0.22f);
+        }
+
+        if (target.WitherRemainingSeconds > 0f)
+        {
+            mitigation -= Math.Clamp(target.WitherDamageTakenAmp, 0.05f, 0.35f);
         }
 
         var (damage, effTag) = CombatRules.ComputeDamage(
@@ -3436,7 +4377,11 @@ public sealed partial class TickEngine
                 TotalSeconds: enf.TotalSeconds,
                 MoveSpeedBonus: MathF.Round(enf.MoveSpeedBonus, 2),
                 StrikePowerBonus: MathF.Round(enf.StrikePowerBonus, 2),
-                StrainReduction: MathF.Round(enf.StrainReduction, 2))
+                StrainReduction: MathF.Round(enf.StrainReduction, 2),
+                DamageMitigation: MathF.Round(enf.DamageMitigation, 2),
+                CarryEncumbranceRelief: MathF.Round(enf.CarryEncumbranceRelief, 2),
+                HealPerSecond: MathF.Round(enf.HealPerSecond, 2),
+                VitalOverflow: MathF.Round(viewer.VitalOverflow, 1))
             : null;
 
         var rulerAuraOk = HasCompatibleRulerAuraLocked(viewer);
@@ -3534,6 +4479,17 @@ public sealed partial class TickEngine
             }
         }
 
+        List<WorldFieldEffectSnapshot>? visibleWorldFields = null;
+        foreach (var field in _worldFields)
+        {
+            if (string.Equals(field.ZoneId, ch.ZoneId, StringComparison.Ordinal) &&
+                field.Chunk.IsWithinNeighborhood(viewer.CurrentChunk, ruleSet.PerceptionChunkRadius))
+            {
+                visibleWorldFields ??= new List<WorldFieldEffectSnapshot>();
+                visibleWorldFields.Add(field.ToSnapshot());
+            }
+        }
+
         var visibleTiles = _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
         var visibleTerrain = _worldMap.GetTerrainVerticesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
 
@@ -3562,6 +4518,7 @@ public sealed partial class TickEngine
             ActiveEffects: visibleEffects,
             ForgedConstructs: visibleConstructs,
             RulerZones: visibleRulerZones,
+            WorldFields: visibleWorldFields,
             WorldTiles: visibleTiles,
             TerrainVertices: visibleTerrain.Count > 0 ? visibleTerrain : null,
             DamageEvents: visibleDamageEvents,
@@ -3621,6 +4578,11 @@ public sealed partial class TickEngine
         public string? LastAmbientSecondaryAspect { get; set; }
         public float LastAmbientDensity { get; set; }
         public float LastAmbientAmount { get; set; }
+        /// <summary>Temporary Life overheal pool — decays and amplifies incoming damage while present.</summary>
+        public float VitalOverflow { get; set; }
+        public float WitherRemainingSeconds { get; set; }
+        public float WitherMovePenalty { get; set; }
+        public float WitherDamageTakenAmp { get; set; }
         public float FacingX { get; set; }
         public float FacingY { get; set; } = 1f;
         public float SecondsSinceDamaged { get; set; } = 10f;
@@ -3700,6 +4662,10 @@ public sealed partial class TickEngine
         public float MoveSpeedBonus { get; init; }
         public float StrikePowerBonus { get; init; }
         public float StrainReduction { get; init; }
+        public float DamageMitigation { get; init; }
+        public float CarryEncumbranceRelief { get; init; }
+        public float HealPerSecond { get; init; }
+        public float OverhealCapacity { get; init; }
     }
 
     private enum PendingActionKind
@@ -3792,6 +4758,56 @@ public sealed partial class TickEngine
                 RemainingRatio: Math.Clamp(1f - AgeSeconds / DurationSeconds, 0f, 1f));
     }
 
+    private sealed class ActiveWorldFieldEffect(
+        Guid FieldId,
+        Guid? OwnerCharacterId,
+        string ZoneId,
+        ChunkCoord Chunk,
+        string Kind,
+        string Source,
+        string Aspect,
+        float X,
+        float Y,
+        float Z,
+        float Radius,
+        float Intensity,
+        float DurationSeconds,
+        WorldFieldKindRules Rules)
+    {
+        public Guid FieldId { get; } = FieldId;
+        public Guid? OwnerCharacterId { get; } = OwnerCharacterId;
+        public string ZoneId { get; } = ZoneId;
+        public ChunkCoord Chunk { get; } = Chunk;
+        public string Kind { get; } = Kind;
+        public string Source { get; } = Source;
+        public string Aspect { get; } = Aspect;
+        public float X { get; } = X;
+        public float Y { get; } = Y;
+        public float Z { get; } = Z;
+        public float Radius { get; set; } = Radius;
+        public float Intensity { get; set; } = Intensity;
+        public float DurationSeconds { get; set; } = DurationSeconds;
+        public WorldFieldKindRules Rules { get; } = Rules;
+        public float AgeSeconds { get; set; }
+        public float PulseTimer { get; set; }
+
+        public WorldFieldEffectSnapshot ToSnapshot() =>
+            new(
+                FieldId: FieldId,
+                OwnerCharacterId: OwnerCharacterId,
+                Kind: Kind,
+                Source: Source,
+                Aspect: Aspect,
+                X: X,
+                Y: Y,
+                Z: Z,
+                Radius: Radius,
+                Intensity: MathF.Round(Intensity, 2),
+                RemainingRatio: Math.Clamp(1f - AgeSeconds / MathF.Max(0.01f, DurationSeconds), 0f, 1f),
+                ColorHint: Rules.ColorHint,
+                CanPromoteToPersistent: WorldFieldEffectCatalog.CanPromoteToPersistent(Kind));
+    }
+
     private sealed class ActiveRulerZone(
         Guid ZoneEffectId,
         Guid OwnerCharacterId,
@@ -3806,7 +4822,8 @@ public sealed partial class TickEngine
         float DurationSeconds,
         float CasterCoreDensity = 0f,
         float PowerMultiplier = 1f,
-        float AspectPotency = 1f)
+        float AspectPotency = 1f,
+        bool IsHealingDomain = false)
     {
         public Guid ZoneEffectId { get; } = ZoneEffectId;
         public Guid OwnerCharacterId { get; } = OwnerCharacterId;
@@ -3822,6 +4839,7 @@ public sealed partial class TickEngine
         public float CasterCoreDensity { get; } = CasterCoreDensity;
         public float PowerMultiplier { get; } = PowerMultiplier;
         public float AspectPotency { get; } = AspectPotency;
+        public bool IsHealingDomain { get; } = IsHealingDomain;
         public float AgeSeconds { get; set; }
         public float PulseTimer { get; set; }
 

@@ -114,6 +114,49 @@ public sealed class TechniqueWeaver
         return _flowDirection;
     }
 
+    /// <summary>
+    /// Flips which end of the drawn path is the weave start: first-made ↔ last-made.
+    /// Madra then moves along the reversed record; mid-weave progress is mirrored so the orb stays put.
+    /// </summary>
+    public TechniquePathAnalysis FlipPathOrder(
+        string coreAspect,
+        string? preferredName = null,
+        IReadOnlyList<string>? ownedCoreAspects = null)
+    {
+        if (_drawnPath.Count < 2)
+        {
+            ToggleFlowDirection();
+            return _analysis ?? TechniquePathAnalyzer.Analyze(
+                Array.Empty<PathPoint>(),
+                coreAspect,
+                _signature,
+                preferredName,
+                ownedCoreAspects);
+        }
+
+        var preservedProgress = Math.Clamp(1f - _weaveProgress, 0f, 1f);
+        var preservedQuality = _weaveQualityAccum;
+        var preservedSample = _weaveSampleTime;
+        var preservedBreath = _breathPhase;
+        var preservedSync = _breathSyncScore;
+        var preservedPressure = _pressureLevel;
+
+        _drawnPath.Reverse();
+        var analysis = SetDrawnPath(_drawnPath, coreAspect, preferredName, ownedCoreAspects);
+
+        _weaveProgress = preservedProgress;
+        _weaveQualityAccum = preservedQuality;
+        _weaveSampleTime = preservedSample;
+        _breathPhase = preservedBreath;
+        _breathSyncScore = preservedSync;
+        _pressureLevel = preservedPressure;
+        _statusMessage = analysis.IsValid
+            ? $"Flipped — weaving {analysis.ResolvedAspect} {analysis.TechniqueType} from the other end."
+            : analysis.ValidationMessage ?? "Path flipped.";
+
+        return analysis;
+    }
+
     public void ResetControls()
     {
         _input = new CyclingControlInput(false, _flowDirection, 0);

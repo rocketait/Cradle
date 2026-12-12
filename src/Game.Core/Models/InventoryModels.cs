@@ -236,6 +236,18 @@ public sealed class InventoryContainer
     /// </summary>
     public bool IsFollowing { get; set; }
 
+    /// <summary>
+    /// Optional mobility profile key (Cart, PackMule, PhantomHands, ClimbingRam).
+    /// Null falls back to defaults for <see cref="ContainerType"/> (Cart vs Pack Mule).
+    /// </summary>
+    public string? HaulerProfile { get; set; }
+
+    /// <summary>
+    /// When set, the container despawns at this UTC time (Phantom Hands, timed summons).
+    /// Contents dump to a ground pile on expire.
+    /// </summary>
+    public DateTime? ExpiresAtUtc { get; set; }
+
     public string? ZoneId { get; set; }
 
     public float X { get; set; }
@@ -261,6 +273,8 @@ public sealed class InventoryContainer
         IsPrivate = IsPrivate,
         IsEquipped = IsEquipped,
         IsFollowing = IsFollowing,
+        HaulerProfile = HaulerProfile,
+        ExpiresAtUtc = ExpiresAtUtc,
         ZoneId = ZoneId,
         X = X,
         Y = Y,

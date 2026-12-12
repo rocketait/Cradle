@@ -1,22 +1,14 @@
 import {
     adminActivateTuningPreset,
-    adminCreateAccount,
     adminCreateTuningPreset,
-    adminDeleteAccount,
     adminDeleteAuraSource,
-    adminDeleteCharacter,
     adminDeleteTuningPreset,
-    adminGetAccounts,
     adminGetAuraSources,
-    adminGetCharacters,
-    adminGetSessions,
     adminGetSettings,
     adminGetSkillTuning,
     adminGetTuning,
     adminResetTuningPreset,
-    adminSetAdminStatus,
     adminSpawnAuraField,
-    adminUpdateCultivation,
     adminUpdateSkillTuning,
     adminUpdateTickRate,
     adminUpdateTuning,
@@ -25,9 +17,7 @@ import {
 } from "./api.js";
 import {
     AccountDto,
-    ActiveSessionDto,
     GameTuningDto,
-    PlayerCharacterDto,
     ServerStatusSnapshot,
     SkillDefinitionView,
     SkillTuningEntryDto,
@@ -41,8 +31,6 @@ const SESSION_ACCOUNT_KEY = "cradleRpg.accountId";
 
 interface AdminState {
     adminAccount: AccountDto | null;
-    accounts: AccountDto[];
-    sessions: ActiveSessionDto[];
     auraSources: WorldAuraSourceDto[];
     tuningPresets: TuningPresetDto[];
     activePresetId: string;
@@ -50,27 +38,17 @@ interface AdminState {
     skillCatalog: SkillDefinitionView[];
     skillEntries: SkillTuningEntryDto[];
     selectedSkillId: string | null;
-    inspectedAccountId: string | null;
-    inspectedCharacters: PlayerCharacterDto[];
-    searchQuery: string;
-    lastActivePlayerCount: number;
 }
 
 const state: AdminState = {
     adminAccount: null,
-    accounts: [],
-    sessions: [],
     auraSources: [],
     tuningPresets: [],
     activePresetId: "balanced",
     tuningDirty: false,
     skillCatalog: [],
     skillEntries: [],
-    selectedSkillId: null,
-    inspectedAccountId: null,
-    inspectedCharacters: [],
-    searchQuery: "",
-    lastActivePlayerCount: -1
+    selectedSkillId: null
 };
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -103,11 +81,6 @@ const adminIdentityName = byId<HTMLElement>("admin-identity-name");
 const adminRefreshAllBtn = byId<HTMLButtonElement>("admin-refresh-all-btn");
 const adminSignOutBtn = byId<HTMLButtonElement>("admin-sign-out-btn");
 const adminGlobalMessage = byId<HTMLParagraphElement>("admin-global-message");
-
-// Sessions elements
-const sessionCountLabel = byId<HTMLSpanElement>("session-count-label");
-const refreshSessionsBtn = byId<HTMLButtonElement>("refresh-sessions-btn");
-const adminSessionsList = byId<HTMLUListElement>("admin-sessions-list");
 
 // Server Settings elements
 const adminTickRateForm = byId<HTMLFormElement>("admin-tick-rate-form");
@@ -241,20 +214,6 @@ const auraSourceCountLabel = byId<HTMLSpanElement>("aura-source-count-label");
 const refreshAuraSourcesBtn = byId<HTMLButtonElement>("refresh-aura-sources-btn");
 const adminAuraSourcesList = byId<HTMLUListElement>("admin-aura-sources-list");
 
-// Accounts elements
-const accountCountLabel = byId<HTMLSpanElement>("account-count-label");
-const adminCreateAccountForm = byId<HTMLFormElement>("admin-create-account-form");
-const adminNewAccountInput = byId<HTMLInputElement>("admin-new-account-input");
-const adminNewAccountIsAdmin = byId<HTMLInputElement>("admin-new-account-isadmin");
-const adminAccountSearch = byId<HTMLInputElement>("admin-account-search");
-const adminAccountsMessage = byId<HTMLParagraphElement>("admin-accounts-message");
-const adminAccountsList = byId<HTMLUListElement>("admin-accounts-list");
-
-// Character inspector elements
-const inspectedAccountLabel = byId<HTMLSpanElement>("inspected-account-label");
-const adminCharactersMessage = byId<HTMLParagraphElement>("admin-characters-message");
-const adminCharactersList = byId<HTMLUListElement>("admin-characters-list");
-
 function escapeHtml(text: string): string {
     return text
         .replace(/&/g, "&amp;")
@@ -280,19 +239,6 @@ function formatUptime(totalSeconds: number): string {
     const mins = Math.floor((seconds % 3600) / 60);
     const secs = seconds % 60;
     return `${hrs.toString().padStart(2, "0")}:${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-}
-
-function formatTimestamp(iso: string): string {
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) {
-        return iso;
-    }
-    return date.toLocaleString(undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit"
-    });
 }
 
 function showAdminLogin(message = "", isError = false): void {
@@ -327,13 +273,8 @@ async function refreshAll(): Promise<void> {
         refreshSettings(),
         refreshTuning(),
         refreshSkillTuning(),
-        refreshSessions(),
-        refreshAccounts(),
         refreshAuraSources()
     ]);
-    if (state.inspectedAccountId) {
-        await inspectAccount(state.inspectedAccountId);
-    }
 }
 
 function applySkillTuningState(snapshot: SkillTuningStateDto): void {
@@ -725,342 +666,6 @@ async function applyTickRate(newRate: number): Promise<void> {
     }
 }
 
-async function refreshSessions(): Promise<void> {
-    if (!state.adminAccount) {
-        return;
-    }
-
-    try {
-        state.sessions = await adminGetSessions(state.adminAccount.id);
-        renderSessions();
-    } catch (error) {
-        setFeedback(adminGlobalMessage, (error as Error).message, true);
-    }
-}
-
-function renderSessions(): void {
-    sessionCountLabel.textContent = state.sessions.length.toString();
-    adminSessionsList.innerHTML = "";
-
-    if (state.sessions.length === 0) {
-        adminSessionsList.innerHTML = `<li class="empty-item">No players are currently in-world.</li>`;
-        return;
-    }
-
-    for (const session of state.sessions) {
-        const li = document.createElement("li");
-        li.className = "list-item";
-        li.innerHTML = `
-            <div class="item-main">
-                <strong>${escapeHtml(session.characterName)}</strong>
-                <span class="meta">
-                    Zone: ${escapeHtml(session.zoneId)} &bull;
-                    Pos: (${session.x.toFixed(1)}, ${session.y.toFixed(1)}) &bull;
-                    Entered: ${escapeHtml(formatTimestamp(session.enteredAtUtc))}
-                </span>
-            </div>
-            <div class="item-actions">
-                <button type="button" class="btn-secondary" data-action="target-aura">Target Aura</button>
-                <button type="button" class="btn-secondary" data-action="inspect-owner">Inspect Account</button>
-            </div>
-        `;
-
-        li.querySelector<HTMLButtonElement>('[data-action="target-aura"]')?.addEventListener("click", () => {
-            auraZoneInput.value = session.zoneId;
-            auraXInput.value = session.x.toFixed(1);
-            auraYInput.value = session.y.toFixed(1);
-            setFeedback(
-                adminAuraMessage,
-                `Targeted ${session.characterName}'s live position (${session.x.toFixed(1)}, ${session.y.toFixed(1)}) in ${session.zoneId}.`
-            );
-        });
-
-        li.querySelector<HTMLButtonElement>('[data-action="inspect-owner"]')?.addEventListener("click", () => {
-            void inspectAccount(session.accountId);
-        });
-
-        adminSessionsList.appendChild(li);
-    }
-}
-
-async function refreshAccounts(): Promise<void> {
-    if (!state.adminAccount) {
-        return;
-    }
-
-    try {
-        state.accounts = await adminGetAccounts(state.adminAccount.id);
-        renderAccounts();
-    } catch (error) {
-        setFeedback(adminAccountsMessage, (error as Error).message, true);
-    }
-}
-
-function renderAccounts(): void {
-    const query = state.searchQuery.trim().toLowerCase();
-    const filtered = query
-        ? state.accounts.filter((a) => a.displayName.toLowerCase().includes(query))
-        : state.accounts;
-
-    accountCountLabel.textContent = state.accounts.length.toString();
-    adminAccountsList.innerHTML = "";
-
-    if (filtered.length === 0) {
-        adminAccountsList.innerHTML = `<li class="empty-item">No matching accounts found.</li>`;
-        return;
-    }
-
-    for (const account of filtered) {
-        const isSelf = state.adminAccount?.id === account.id;
-        const isSelected = state.inspectedAccountId === account.id;
-        const roleBadge = account.isAdmin
-            ? `<span class="badge badge-admin">Admin</span>`
-            : `<span class="badge badge-muted">Player</span>`;
-
-        const li = document.createElement("li");
-        li.className = isSelected ? "list-item selected" : "list-item";
-        li.innerHTML = `
-            <div class="item-main">
-                <div class="row-title">
-                    <strong>${escapeHtml(account.displayName)}</strong>
-                    ${roleBadge}
-                    ${isSelf ? `<span class="badge badge-ok">You</span>` : ""}
-                </div>
-                <span class="meta">
-                    Legacy: ${escapeHtml(account.highestStageReached)} &bull;
-                    Created: ${escapeHtml(formatTimestamp(account.createdAt))}
-                </span>
-            </div>
-            <div class="item-actions">
-                <button type="button" class="btn-secondary" data-action="inspect">Characters</button>
-                <button
-                    type="button"
-                    class="${account.isAdmin ? "btn-secondary" : "btn-primary"}"
-                    data-action="toggle-admin"
-                    ${isSelf ? 'disabled title="Cannot revoke your own admin permissions"' : ""}
-                >
-                    ${account.isAdmin ? "Revoke Admin" : "Make Admin"}
-                </button>
-                <button
-                    type="button"
-                    class="btn-danger-outline"
-                    data-action="delete"
-                    ${isSelf ? 'disabled title="Cannot delete your currently signed-in admin account"' : ""}
-                >
-                    Delete
-                </button>
-            </div>
-        `;
-
-        li.addEventListener("click", () => {
-            void inspectAccount(account.id);
-        });
-
-        li.querySelector<HTMLButtonElement>('[data-action="inspect"]')?.addEventListener("click", (event) => {
-            event.stopPropagation();
-            void inspectAccount(account.id);
-        });
-
-        li.querySelector<HTMLButtonElement>('[data-action="toggle-admin"]')?.addEventListener("click", (event) => {
-            event.stopPropagation();
-            void handleToggleAdmin(account);
-        });
-
-        li.querySelector<HTMLButtonElement>('[data-action="delete"]')?.addEventListener("click", (event) => {
-            event.stopPropagation();
-            void handleDeleteAccount(account);
-        });
-
-        adminAccountsList.appendChild(li);
-    }
-}
-
-async function inspectAccount(accountId: string): Promise<void> {
-    if (!state.adminAccount) {
-        return;
-    }
-
-    state.inspectedAccountId = accountId;
-    renderAccounts();
-
-    const account = state.accounts.find((a) => a.id === accountId);
-    inspectedAccountLabel.textContent = account ? account.displayName : accountId;
-    setFeedback(adminCharactersMessage, "");
-
-    try {
-        state.inspectedCharacters = await adminGetCharacters(state.adminAccount.id, accountId);
-        renderInspectedCharacters();
-    } catch (error) {
-        setFeedback(adminCharactersMessage, (error as Error).message, true);
-    }
-}
-
-const AURA_ASPECTS = ["Pure", "Fire", "Earth", "Wind", "Water", "Force", "Life", "Sword"] as const;
-
-function renderInspectedCharacters(): void {
-    adminCharactersList.innerHTML = "";
-
-    if (!state.inspectedAccountId) {
-        adminCharactersList.innerHTML =
-            `<li class="empty-item">Select an account on the left to inspect or manage its characters.</li>`;
-        return;
-    }
-
-    if (state.inspectedCharacters.length === 0) {
-        adminCharactersList.innerHTML =
-            `<li class="empty-item">This account has no characters.</li>`;
-        return;
-    }
-
-    for (const character of state.inspectedCharacters) {
-        const aspectOptions = AURA_ASPECTS.map(
-            (a) => `<option value="${a}" ${a === character.coreAspect ? "selected" : ""}>${a}</option>`
-        ).join("");
-
-        const li = document.createElement("li");
-        li.className = "list-item list-item-column";
-        li.innerHTML = `
-            <div class="char-inspect-top">
-                <div class="item-main">
-                    <strong>${escapeHtml(character.name)}</strong>
-                    <span class="meta">
-                        Stage: ${escapeHtml(character.stage)} &bull;
-                        Core: ${escapeHtml(character.coreAspect)} (${character.madraCurrent.toFixed(0)}/${character.madraMax.toFixed(0)}, density ${character.coreDensity.toFixed(0)}) &bull;
-                        Zone: ${escapeHtml(character.zoneId)} (${character.x.toFixed(1)}, ${character.y.toFixed(1)})
-                    </span>
-                </div>
-                <button type="button" class="btn-danger-outline" data-action="delete-char">Delete</button>
-            </div>
-            <div class="cultivation-controls">
-                <select class="compact-select" data-field="stage" aria-label="Stage">
-                    <option value="Foundation" ${character.stage === "Foundation" ? "selected" : ""}>Foundation</option>
-                    <option value="Copper" ${character.stage === "Copper" ? "selected" : ""}>Copper (Copper Sight)</option>
-                </select>
-                <select class="compact-select" data-field="aspect" aria-label="Core Aspect">
-                    ${aspectOptions}
-                </select>
-                <button type="button" class="btn-secondary" data-action="fill-density">100% Density</button>
-                <button type="button" class="btn-primary" data-action="apply-cultivation">Apply</button>
-            </div>
-        `;
-
-        li.querySelector<HTMLButtonElement>('[data-action="delete-char"]')?.addEventListener("click", () => {
-            void handleDeleteCharacter(character);
-        });
-
-        li.querySelector<HTMLButtonElement>('[data-action="apply-cultivation"]')?.addEventListener("click", () => {
-            const stage = li.querySelector<HTMLSelectElement>('[data-field="stage"]')?.value;
-            const coreAspect = li.querySelector<HTMLSelectElement>('[data-field="aspect"]')?.value;
-            void handleUpdateCultivation(character, { stage, coreAspect });
-        });
-
-        li.querySelector<HTMLButtonElement>('[data-action="fill-density"]')?.addEventListener("click", () => {
-            const selectedStage = li.querySelector<HTMLSelectElement>('[data-field="stage"]')?.value ?? character.stage;
-            const stageCeiling = selectedStage === "Copper" ? 200 : 100;
-            void handleUpdateCultivation(character, { stage: selectedStage, coreDensity: stageCeiling });
-        });
-
-        adminCharactersList.appendChild(li);
-    }
-}
-
-async function handleUpdateCultivation(
-    character: PlayerCharacterDto,
-    payload: { stage?: string; coreAspect?: string; coreDensity?: number }
-): Promise<void> {
-    if (!state.adminAccount) {
-        return;
-    }
-
-    try {
-        const updated = await adminUpdateCultivation(state.adminAccount.id, character.id, payload);
-        setFeedback(
-            adminCharactersMessage,
-            `Updated ${updated.name}: ${updated.stage} / ${updated.coreAspect} Core (density ${updated.coreDensity.toFixed(0)}).`
-        );
-        if (state.inspectedAccountId) {
-            await inspectAccount(state.inspectedAccountId);
-        }
-    } catch (error) {
-        setFeedback(adminCharactersMessage, (error as Error).message, true);
-    }
-}
-
-async function handleToggleAdmin(account: AccountDto): Promise<void> {
-    if (!state.adminAccount) {
-        return;
-    }
-
-    const nextIsAdmin = !account.isAdmin;
-    const actionLabel = nextIsAdmin ? "grant Admin permissions to" : "revoke Admin permissions from";
-    if (!window.confirm(`Are you sure you want to ${actionLabel} "${account.displayName}"?`)) {
-        return;
-    }
-
-    try {
-        const updated = await adminSetAdminStatus(state.adminAccount.id, account.id, nextIsAdmin);
-        setFeedback(
-            adminAccountsMessage,
-            updated.isAdmin
-                ? `Granted Admin permissions to "${updated.displayName}".`
-                : `Revoked Admin permissions from "${updated.displayName}".`
-        );
-        await refreshAccounts();
-    } catch (error) {
-        setFeedback(adminAccountsMessage, (error as Error).message, true);
-    }
-}
-
-async function handleDeleteAccount(account: AccountDto): Promise<void> {
-    if (!state.adminAccount) {
-        return;
-    }
-
-    const confirmed = window.confirm(
-        `Delete account "${account.displayName}" and ALL of its characters? This cannot be undone.`
-    );
-    if (!confirmed) {
-        return;
-    }
-
-    try {
-        await adminDeleteAccount(state.adminAccount.id, account.id);
-
-        if (state.inspectedAccountId === account.id) {
-            state.inspectedAccountId = null;
-            state.inspectedCharacters = [];
-            inspectedAccountLabel.textContent = "None Selected";
-            renderInspectedCharacters();
-        }
-
-        setFeedback(adminAccountsMessage, `Deleted account "${account.displayName}".`);
-        await Promise.all([refreshAccounts(), refreshSessions()]);
-    } catch (error) {
-        setFeedback(adminAccountsMessage, (error as Error).message, true);
-    }
-}
-
-async function handleDeleteCharacter(character: PlayerCharacterDto): Promise<void> {
-    if (!state.adminAccount) {
-        return;
-    }
-
-    if (!window.confirm(`Delete character "${character.name}"? This cannot be undone.`)) {
-        return;
-    }
-
-    try {
-        await adminDeleteCharacter(state.adminAccount.id, character.id);
-        setFeedback(adminCharactersMessage, `Deleted character "${character.name}".`);
-        if (state.inspectedAccountId) {
-            await inspectAccount(state.inspectedAccountId);
-        }
-        await refreshSessions();
-    } catch (error) {
-        setFeedback(adminCharactersMessage, (error as Error).message, true);
-    }
-}
-
 function updateServerStatus(snapshot: ServerStatusSnapshot): void {
     tickValue.textContent = snapshot.currentTick.toLocaleString();
     tickRateValue.textContent = `${snapshot.tickRate} tps`;
@@ -1071,11 +676,6 @@ function updateServerStatus(snapshot: ServerStatusSnapshot): void {
         snapshot.databaseConnected ? "Connected" : "Offline",
         snapshot.databaseConnected ? "ok" : "err"
     );
-
-    if (state.adminAccount && snapshot.activePlayerCount !== state.lastActivePlayerCount) {
-        state.lastActivePlayerCount = snapshot.activePlayerCount;
-        void refreshSessions();
-    }
 }
 
 async function startSignalR(): Promise<void> {
@@ -1156,45 +756,6 @@ adminSignOutBtn.addEventListener("click", () => {
 
 adminRefreshAllBtn.addEventListener("click", () => {
     void refreshAll();
-});
-
-refreshSessionsBtn.addEventListener("click", () => {
-    void refreshSessions();
-});
-
-adminCreateAccountForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (!state.adminAccount) {
-        return;
-    }
-
-    const name = adminNewAccountInput.value.trim();
-    if (!name) {
-        setFeedback(adminAccountsMessage, "Enter a display name.", true);
-        return;
-    }
-
-    try {
-        const created = await adminCreateAccount(
-            state.adminAccount.id,
-            name,
-            adminNewAccountIsAdmin.checked
-        );
-        adminNewAccountInput.value = "";
-        adminNewAccountIsAdmin.checked = false;
-        setFeedback(
-            adminAccountsMessage,
-            `Created ${created.isAdmin ? "Admin" : "Player"} account "${created.displayName}".`
-        );
-        await refreshAccounts();
-    } catch (error) {
-        setFeedback(adminAccountsMessage, (error as Error).message, true);
-    }
-});
-
-adminAccountSearch.addEventListener("input", () => {
-    state.searchQuery = adminAccountSearch.value;
-    renderAccounts();
 });
 
 adminTickRateForm.addEventListener("submit", (event) => {

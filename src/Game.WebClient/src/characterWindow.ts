@@ -111,6 +111,7 @@ export interface CharacterWindowElements {
     closeButton: HTMLButtonElement;
     btnModeCycling: HTMLButtonElement;
     btnModeTechniques: HTMLButtonElement;
+    burnBanner: HTMLElement;
     cyclingModePanel: HTMLElement;
     techniqueModePanel: HTMLElement;
     paperDollTip: HTMLElement;
@@ -220,6 +221,8 @@ export class CharacterPaperDollWindow {
     private renderBreathPhase = 0;
     private renderBreathBpm = 56;
     private currentFlowDirection = 1;
+    /** Technique mode: false = weave first-made→last-made; true = last-made→first-made. */
+    private pathOrderReversed = false;
     private lastFrameMs = 0;
     private rafId: number | null = null;
     private readonly trail: TrailSample[] = [];
@@ -231,6 +234,8 @@ export class CharacterPaperDollWindow {
     private drawnPath: PathPoint[] = [];
     private isDrawingStroke = false;
     private drawPointerId: number | null = null;
+    private drawMovedEnough = false;
+    private backdropPointerId: number | null = null;
     private blueprints: TechniqueBlueprint[] = [];
     private selectedBlueprint: TechniqueBlueprint | null = null;
     private lastRenderedTechKey = "";
@@ -310,6 +315,7 @@ export class CharacterPaperDollWindow {
         this.updateGuideHint();
         this.updateDirectionButton();
         this.syncModeUi();
+        this.els.burnBanner.classList.toggle("hidden", !(this.coreSnapshot?.isBurned));
         this.onSetPaperDollMode(this.isTechniqueMode);
         if (this.isTechniqueMode) {
             void this.refreshBlueprints(true);
@@ -378,6 +384,7 @@ export class CharacterPaperDollWindow {
             this.els.titleStage.textContent = stage;
         }
         if (!core) {
+            this.els.burnBanner.classList.add("hidden");
             return;
         }
 
@@ -394,11 +401,14 @@ export class CharacterPaperDollWindow {
         this.els.densityMiniLabel.textContent = `${core.coreDensityStagePercent.toFixed(0)}%`;
         this.els.strainMiniLabel.textContent = core.isBurned ? "BURN!" : `${core.channelStrain.toFixed(0)}%`;
         this.els.regenMiniLabel.textContent = `${core.madraRegenRate.toFixed(3)}/s`;
+        this.els.burnBanner.classList.toggle("hidden", !core.isBurned);
 
         if (this.lastActiveCoreId && core.activeCoreId && core.activeCoreId !== this.lastActiveCoreId) {
             // Switching split cores clears any half-drawn path from the previous core.
             this.drawnPath = [];
+            this.pathOrderReversed = false;
             this.els.techNameInput.value = "";
+            this.updateDirectionButton();
         }
         this.lastActiveCoreId = core.activeCoreId || "";
         this.els.techBoundHeading.textContent = `${core.activeCoreName} Techniques (Cast in World with 1–8)`;
@@ -532,8 +542,10 @@ export class CharacterPaperDollWindow {
         this.els.techniqueModePanel.classList.toggle("hidden", !this.isTechniqueMode);
 
         this.els.paperDollTip.textContent = this.isTechniqueMode
-            ? "Drag on the Paper Doll to draw a Madra path • Then Hold Pressure + Breath to weave!"
-            : "Click a core to switch • Feather Pressure in the green band";
+            ? "Tap a core to switch • Drag elsewhere to draw a Madra path • Hold Pressure + Breath to weave"
+            : "Tap a core to switch • Feather Pressure in the green band";
+        this.els.canvas.classList.toggle("drawing-mode", this.isTechniqueMode);
+        this.updateDirectionButton();
     }
 
     private async refreshBlueprints(force = false): Promise<void> {
@@ -641,6 +653,8 @@ export class CharacterPaperDollWindow {
                     const parsed = JSON.parse(tech.pathPointsJson) as PathPoint[];
                     if (Array.isArray(parsed) && parsed.length > 0) {
                         this.drawnPath = parsed;
+                        this.pathOrderReversed = false;
+                        this.updateDirectionButton();
                         this.els.techNameInput.value = tech.name;
                         void this.onSetTechniquePath(parsed, tech.name);
                     }
@@ -667,10 +681,20 @@ export class CharacterPaperDollWindow {
 
     private bindStaticListeners(): void {
         this.els.closeButton.addEventListener("click", () => this.close());
-        this.els.modal.addEventListener("click", (e) => {
-            if (e.target === this.els.modal) {
+        // Close only on a clean backdrop tap — not when the finger scrolled the modal.
+        this.els.modal.addEventListener("pointerdown", (e) => {
+            this.backdropPointerId = e.target === this.els.modal ? e.pointerId : null;
+        });
+        this.els.modal.addEventListener("pointerup", (e) => {
+            if (this.backdropPointerId !== null &&
+                e.pointerId === this.backdropPointerId &&
+                e.target === this.els.modal) {
                 this.close();
             }
+            this.backdropPointerId = null;
+        });
+        this.els.modal.addEventListener("pointercancel", () => {
+            this.backdropPointerId = null;
         });
 
         this.els.btnModeCycling.addEventListener("click", () => this.setMode(false));
@@ -714,6 +738,8 @@ export class CharacterPaperDollWindow {
 
         this.els.btnClearTechPath.addEventListener("click", () => {
             this.drawnPath = [];
+            this.pathOrderReversed = false;
+            this.updateDirectionButton();
             this.els.techNameInput.value = "";
             this.onClearTechniquePath();
         });
@@ -727,38 +753,48 @@ export class CharacterPaperDollWindow {
         this.els.btnLoadBlueprint.addEventListener("click", () => {
             if (!this.selectedBlueprint) return;
             this.drawnPath = [...this.selectedBlueprint.canonicalPoints];
+            this.pathOrderReversed = false;
+            this.updateDirectionButton();
             this.els.techNameInput.value = this.selectedBlueprint.name;
             void this.onSetTechniquePath(this.drawnPath, this.selectedBlueprint.name);
         });
 
         // Paper Doll Canvas interactions:
-        // - Cycling mode: click a core orb to switch split cores
-        // - Techniques mode: drag with mouse or finger to draw a Madra path!
+        // - Both modes: tap a core orb to switch split cores
+        // - Techniques mode only: drag elsewhere to draw a Madra path
         this.els.canvas.addEventListener("pointerdown", (e) => {
-            if (!this.isTechniqueMode) {
-                const rect = this.els.canvas.getBoundingClientRect();
-                const x = e.clientX - rect.left;
-                const y = e.clientY - rect.top;
-                for (const hit of this.coreHitCircles) {
-                    const dx = x - hit.x;
-                    const dy = y - hit.y;
-                    if (dx * dx + dy * dy <= hit.r * hit.r) {
-                        this.onSelectCore(hit.coreId);
-                        break;
-                    }
+            const rect = this.els.canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            for (const hit of this.coreHitCircles) {
+                if (!hit.coreId) {
+                    continue;
                 }
+                const dx = x - hit.x;
+                const dy = y - hit.y;
+                if (dx * dx + dy * dy <= hit.r * hit.r) {
+                    e.preventDefault();
+                    this.onSelectCore(hit.coreId);
+                    return;
+                }
+            }
+
+            if (!this.isTechniqueMode) {
                 return;
             }
 
             e.preventDefault();
             this.els.canvas.setPointerCapture?.(e.pointerId);
             this.isDrawingStroke = true;
+            this.drawMovedEnough = false;
             this.drawPointerId = e.pointerId;
             // Clear any old blueprint name when freehand-drawing a brand new path
             if (this.selectedBlueprint && this.els.techNameInput.value.trim() === this.selectedBlueprint.name) {
                 this.els.techNameInput.value = "";
             }
             this.drawnPath = [this.clientToNormalizedPoint(e.clientX, e.clientY)];
+            this.pathOrderReversed = false;
+            this.updateDirectionButton();
         });
 
         this.els.canvas.addEventListener("pointermove", (e) => {
@@ -768,7 +804,9 @@ export class CharacterPaperDollWindow {
             e.preventDefault();
             const pt = this.clientToNormalizedPoint(e.clientX, e.clientY);
             const prev = this.drawnPath[this.drawnPath.length - 1];
-            if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 0.04) {
+            const dist = prev ? Math.hypot(pt.x - prev.x, pt.y - prev.y) : 0;
+            if (dist >= 0.04) {
+                this.drawMovedEnough = true;
                 // Allow long intricate strokes (like Ruler sigils) without truncating mid-drag;
                 // we resample evenly along the full arc length down to <=128 points on release.
                 if (this.drawnPath.length < 640) {
@@ -783,15 +821,20 @@ export class CharacterPaperDollWindow {
             }
             this.isDrawingStroke = false;
             this.drawPointerId = null;
-            if (this.drawnPath.length >= 2) {
+            // Ignore accidental taps / scroll bumps that never really dragged a path.
+            if (this.drawMovedEnough && this.drawnPath.length >= 2) {
                 this.drawnPath = this.resamplePathByArcLength(this.drawnPath, 128);
                 const customName = this.els.techNameInput.value.trim() || null;
                 void this.onSetTechniquePath(this.drawnPath, customName);
+            } else {
+                this.drawnPath = [];
             }
+            this.drawMovedEnough = false;
         };
 
         this.els.canvas.addEventListener("pointerup", finishDrawStroke);
         this.els.canvas.addEventListener("pointercancel", finishDrawStroke);
+        this.els.canvas.addEventListener("lostpointercapture", finishDrawStroke);
 
         const bindHoldButton = (btn: HTMLButtonElement, controlName: string) => {
             btn.addEventListener("pointerdown", (e) => {
@@ -807,6 +850,7 @@ export class CharacterPaperDollWindow {
             };
             btn.addEventListener("pointerup", release);
             btn.addEventListener("pointercancel", release);
+            btn.addEventListener("lostpointercapture", release);
         };
 
         bindHoldButton(this.els.btnPressure, "pressure");
@@ -815,6 +859,10 @@ export class CharacterPaperDollWindow {
 
         this.els.btnToggleDir.addEventListener("pointerdown", (e) => {
             e.preventDefault();
+            if (this.isTechniqueMode) {
+                this.flipTechniquePathOrder();
+                return;
+            }
             this.currentFlowDirection = -this.currentFlowDirection;
             this.updateDirectionButton();
             this.onToggleDirection();
@@ -890,9 +938,34 @@ export class CharacterPaperDollWindow {
     }
 
     private updateDirectionButton(): void {
+        if (this.isTechniqueMode) {
+            this.els.dirLabel.textContent = this.pathOrderReversed
+                ? "R • Last→1st"
+                : "R • 1st→Last";
+            this.els.btnToggleDir.classList.toggle("ccw", this.pathOrderReversed);
+            this.els.btnToggleDir.title = "Flip path order: first-made ↔ last-made (R)";
+            return;
+        }
+
         const isCcw = this.currentFlowDirection < 0;
         this.els.dirLabel.textContent = isCcw ? "R • CCW ↺" : "R • CW ↻";
         this.els.btnToggleDir.classList.toggle("ccw", isCcw);
+        this.els.btnToggleDir.title = "Flip flow direction CW/CCW (R)";
+    }
+
+    private flipTechniquePathOrder(): void {
+        if (this.drawnPath.length < 2) {
+            this.currentFlowDirection = -this.currentFlowDirection;
+            this.updateDirectionButton();
+            this.onToggleDirection();
+            return;
+        }
+
+        this.drawnPath = [...this.drawnPath].reverse();
+        this.pathOrderReversed = !this.pathOrderReversed;
+        this.currentFlowDirection = -this.currentFlowDirection;
+        this.updateDirectionButton();
+        this.onToggleDirection();
     }
 
     private updatePressureGauge(level: number, targetMin: number, targetMax: number): void {
@@ -936,6 +1009,10 @@ export class CharacterPaperDollWindow {
         const k = event.key.toLowerCase();
         if (k === "r" && !event.repeat) {
             event.preventDefault();
+            if (this.isTechniqueMode) {
+                this.flipTechniquePathOrder();
+                return;
+            }
             this.currentFlowDirection = -this.currentFlowDirection;
             this.updateDirectionButton();
             this.onToggleDirection();
@@ -1423,7 +1500,8 @@ export class CharacterPaperDollWindow {
             ctx.stroke();
 
             if (c.coreId) {
-                this.coreHitCircles.push({ coreId: c.coreId, x: ox, y: oy, r: orbR + 6 });
+                // Generous hit pad so twin cores stay tappable on phones (esp. in Techniques mode).
+                this.coreHitCircles.push({ coreId: c.coreId, x: ox, y: oy, r: orbR + 12 });
             }
         }
         ctx.restore();

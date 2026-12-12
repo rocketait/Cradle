@@ -318,6 +318,9 @@ public sealed class GameDbContext : DbContext
             entity.Property(c => c.ZoneId)
                 .HasMaxLength(64);
 
+            entity.Property(c => c.HaulerProfile)
+                .HasMaxLength(32);
+
             entity.HasIndex(c => c.OwnerCharacterId);
             entity.HasIndex(c => new { c.ZoneId, c.ContainerType });
 

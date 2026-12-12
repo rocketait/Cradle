@@ -290,10 +290,30 @@ export async function adminUpdateSkillTuning(
     return parseJsonOrThrow<SkillTuningStateDto>(response);
 }
 
+export interface AdminCultivationUpdatePayload {
+    stage?: string;
+    coreAspect?: string;
+    coreDensity?: number;
+    coreId?: string;
+    secondaryAspect?: string | null;
+    secondaryWeight?: number;
+    madraCurrent?: number;
+    madraMax?: number;
+    fillMadra?: boolean;
+    health?: number;
+    fillHealth?: boolean;
+    channelHeat?: number;
+    clearChannelBurn?: boolean;
+    x?: number;
+    y?: number;
+    z?: number;
+    activateCore?: boolean;
+}
+
 export async function adminUpdateCultivation(
     adminAccountId: string,
     characterId: string,
-    payload: { stage?: string; coreAspect?: string; coreDensity?: number }
+    payload: AdminCultivationUpdatePayload
 ): Promise<PlayerCharacterDto> {
     const response = await fetch(
         `/api/admin/characters/${encodeURIComponent(characterId)}/cultivation`,
@@ -304,6 +324,40 @@ export async function adminUpdateCultivation(
         }
     );
     return parseJsonOrThrow<PlayerCharacterDto>(response);
+}
+
+export async function adminGrantItem(
+    adminAccountId: string,
+    characterId: string,
+    payload: { itemDefinitionId: string; quantity?: number; containerId?: string | null }
+): Promise<{ message: string }> {
+    const response = await fetch(
+        `/api/admin/characters/${encodeURIComponent(characterId)}/grant-item`,
+        {
+            method: "POST",
+            headers: adminHeaders(adminAccountId, true),
+            body: JSON.stringify({
+                itemDefinitionId: payload.itemDefinitionId,
+                quantity: payload.quantity ?? 1,
+                containerId: payload.containerId ?? null
+            })
+        }
+    );
+    return parseJsonOrThrow<{ message: string }>(response);
+}
+
+export async function adminSplitCore(
+    adminAccountId: string,
+    characterId: string
+): Promise<{ message: string; character: PlayerCharacterDto }> {
+    const response = await fetch(
+        `/api/admin/characters/${encodeURIComponent(characterId)}/cores/split`,
+        {
+            method: "POST",
+            headers: adminHeaders(adminAccountId)
+        }
+    );
+    return parseJsonOrThrow<{ message: string; character: PlayerCharacterDto }>(response);
 }
 
 export async function adminGetAuraSources(adminAccountId: string): Promise<WorldAuraSourceDto[]> {
