@@ -180,4 +180,91 @@ public sealed class CraftRecipeCatalogTests
         Assert.False(result.Success);
         Assert.Contains("sawmill", result.Message, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void TryCraft_StartsTimedCast_DoesNotSpendImmediately()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 20);
+        engine.LoadItemCatalog(InventoryRules.BuildStarterItemDefinitions());
+
+        var character = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "TimedCrafter",
+            ZoneId = "StartingValley_Center",
+            X = -20f,
+            Y = -20f,
+            Z = 0f,
+            Stage = "Foundation"
+        };
+        SkillCatalog.EnsurePlayerSkills(character);
+        SkillCatalog.GetOrCreate(character, SkillCatalog.Ids.Carpentry).Value = 5f;
+
+        var personal = InventoryRules.BuildDefaultPersonalContainers(character.Id, includeStarterItems: false);
+        var pockets = personal.First(c => c.ContainerType == ContainerTypes.Pockets);
+        pockets.Items.Add(new InventoryItem
+        {
+            Id = Guid.NewGuid(),
+            ContainerId = pockets.Id,
+            ItemDefinitionId = ResourceDropRules.PlantFiberId,
+            Quantity = 6,
+            SlotIndex = 0,
+            UpdatedAt = DateTime.UtcNow
+        });
+
+        const string connectionId = "craft-cast-conn";
+        engine.LoadPersonalContainers(character.Id, personal);
+        engine.EnterWorld(connectionId, character);
+
+        Assert.True(engine.TryCraftRecipe(connectionId, "process-fiber-cordage", out var result));
+        Assert.True(result.Success);
+        Assert.Contains("…", result.Message);
+        Assert.Equal(6, engine.CountItemsInReach(connectionId, ResourceDropRules.PlantFiberId));
+        Assert.Equal(0, engine.CountItemsInReach(connectionId, "cordage"));
+
+        // One tick is not enough for the 0.75s+ floor.
+        engine.StepOnce();
+        Assert.Equal(6, engine.CountItemsInReach(connectionId, ResourceDropRules.PlantFiberId));
+
+        for (var i = 0; i < 80; i++)
+        {
+            engine.StepOnce();
+        }
+
+        Assert.Equal(3, engine.CountItemsInReach(connectionId, ResourceDropRules.PlantFiberId));
+        Assert.Equal(1, engine.CountItemsInReach(connectionId, "cordage"));
+    }
+
+    [Fact]
+    public void StationStorage_DiscoversHiddenRecipe()
+    {
+        var character = new PlayerCharacter { Id = Guid.NewGuid(), Name = "Discoverer" };
+        SkillCatalog.EnsurePlayerSkills(character);
+        SkillCatalog.GetOrCreate(character, SkillCatalog.Ids.Carpentry).Value = 5f;
+
+        Assert.DoesNotContain(
+            CraftRecipeCatalog.GetSkillVisibleRecipes(character, CraftRecipeCatalog.GetDiscoveredRecipeIds(character)),
+            r => r.Id == "combine-fine-haft");
+
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            [CraftRecipeCatalog.WoodPlankId] = 1,
+            ["cordage"] = 2
+        };
+        var matches = CraftRecipeCatalog.MatchRecipesInStationStorage(
+            character,
+            CraftStationKinds.Workbench,
+            counts);
+        Assert.Contains(matches, r => r.Id == "combine-fine-haft");
+
+        Assert.True(CraftRecipeCatalog.TryMarkDiscovered(character, "combine-fine-haft"));
+        Assert.False(CraftRecipeCatalog.TryMarkDiscovered(character, "combine-fine-haft"));
+        Assert.Contains(
+            CraftRecipeCatalog.GetDiscoveredRecipeIds(character),
+            id => string.Equals(id, "combine-fine-haft", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(
+            CraftRecipeCatalog.GetSkillVisibleRecipes(character, CraftRecipeCatalog.GetDiscoveredRecipeIds(character)),
+            r => r.Id == "combine-fine-haft");
+    }
 }

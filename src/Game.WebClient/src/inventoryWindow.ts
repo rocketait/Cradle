@@ -9,6 +9,7 @@ export interface InventoryWindowElements {
     modal: HTMLElement;
     closeButton: HTMLButtonElement;
     refreshButton: HTMLButtonElement;
+    craftButton?: HTMLButtonElement | null;
     encumbranceBanner: HTMLElement;
     containerTabs: HTMLElement;
     containerMetaCard: HTMLElement;
@@ -31,6 +32,8 @@ export interface InventoryCallbacks {
     pickupGroundItem: (groundContainerId: string, preferredDestContainerId?: string | null) => Promise<InventoryActionResult>;
     toggleEquip: (containerId: string) => Promise<InventoryActionResult>;
     toggleFollow: (containerId: string) => Promise<InventoryActionResult>;
+    openCraftBook?: () => void;
+    openCraftAtStation?: (station: { containerId: string; containerType: string; name: string }) => void;
     onOpenChanged: (isOpen: boolean) => void;
 }
 
@@ -53,9 +56,16 @@ function containerIcon(type: string): string {
         case "WorldChest": return "🧰";
         case "Cart": return "🛒";
         case "PackAnimal": return "🐴";
+        case "Workbench": return "🪚";
+        case "Sawmill": return "⚙️";
+        case "Forge": return "🔥";
         case "GroundItem": return "📍";
         default: return "📦";
     }
+}
+
+function isCraftStationType(type: string): boolean {
+    return type === "Workbench" || type === "Sawmill" || type === "Forge";
 }
 
 function readChosenQuantity(card: HTMLElement, maxQuantity: number): number {
@@ -88,6 +98,12 @@ function containerRoleHint(c: InventoryContainerView): string {
             return "Heavy mobile hauler (Max Bulk 30, 450 kg). Hitch to pull along open ground; waits outside stairs & buildings.";
         case "PackAnimal":
             return "Agile pack beast (Max Bulk 20, 180 kg). Hitch to follow you across hills; waits outside stairs & buildings.";
+        case "Workbench":
+            return "Carpentry craft station. Put matching materials here to discover hidden recipes; open Craft while nearby to assemble.";
+        case "Sawmill":
+            return "Wood processing station. Put Cut Wood here for plank recipes; open Craft while nearby to saw.";
+        case "Forge":
+            return "Metal craft station. Put scrap + timber here for forge recipes; open Craft while nearby to smith.";
         case "GroundItem":
             return "Placed in the 3D world — aura-bearing items radiate live Vital Aura here! Stand within 3.5 tiles to pick it back up.";
         default:
@@ -111,6 +127,9 @@ export class InventoryWindow {
         this.el.closeButton.addEventListener("click", () => this.close());
         this.el.refreshButton.addEventListener("click", () => {
             void this.refresh();
+        });
+        this.el.craftButton?.addEventListener("click", () => {
+            this.cb.openCraftBook?.();
         });
         this.el.modal.addEventListener("click", (ev) => {
             if (ev.target === this.el.modal) {
@@ -293,6 +312,9 @@ export class InventoryWindow {
                 ? (c.isFollowing ? "Stop Pulling (Park)" : "Pull Cart (Follow Me)")
                 : (c.isFollowing ? "Stop Following (Park)" : "Hitch (Follow Me)");
             actionHtml = `<button type="button" id="inv-toggle-follow-btn" class="${c.isFollowing ? "btn-primary" : "btn-secondary"} btn-compact" ${disabled}>${followLabel}</button>`;
+        } else if (isCraftStationType(c.containerType)) {
+            const disabled = !c.isAvailable ? "disabled" : "";
+            actionHtml = `<button type="button" id="inv-open-craft-btn" class="btn-primary btn-compact" ${disabled} title="${c.isAvailable ? "Craft using this station" : "Move within reach to craft here"}">Craft here</button>`;
         }
 
         const weightPct = Math.min(100, (c.currentWeight / Math.max(1, c.maxWeight)) * 100);
@@ -326,6 +348,15 @@ export class InventoryWindow {
         const followBtn = this.el.containerMetaCard.querySelector<HTMLButtonElement>("#inv-toggle-follow-btn");
         followBtn?.addEventListener("click", () => {
             void this.runAction(() => this.cb.toggleFollow(c.containerId));
+        });
+
+        const craftBtn = this.el.containerMetaCard.querySelector<HTMLButtonElement>("#inv-open-craft-btn");
+        craftBtn?.addEventListener("click", () => {
+            this.cb.openCraftAtStation?.({
+                containerId: c.containerId,
+                containerType: c.containerType,
+                name: c.name
+            });
         });
     }
 

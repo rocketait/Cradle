@@ -122,11 +122,16 @@ public static class CraftRecipeCatalog
             ],
             RequiredStationKind: CraftStationKinds.Workbench,
             AllowsHandCraft: false,
-            SoftGateSkillLevel: 15f,
+            SoftGateSkillLevel: 5f,
             RequiresDiscovery: true,
             DefaultCastSeconds: 4f,
             SortOrder: 200)
     ];
+
+    private static readonly System.Text.Json.JsonSerializerOptions DiscoveryJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
 
     private static readonly Dictionary<string, CraftRecipeDefinition> ById =
         Recipes.ToDictionary(r => r.Id, StringComparer.OrdinalIgnoreCase);
@@ -183,4 +188,117 @@ public static class CraftRecipeCatalog
         PlayerCharacter character,
         IReadOnlySet<string>? discoveredRecipeIds = null) =>
         GetSkillVisibleRecipes(character, discoveredRecipeIds);
+
+    public static HashSet<string> ParseDiscoveredRecipeIds(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        try
+        {
+            var list = System.Text.Json.JsonSerializer.Deserialize<List<string>>(json, DiscoveryJsonOptions);
+            return list is null
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(
+                    list.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()),
+                    StringComparer.OrdinalIgnoreCase);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    public static string SerializeDiscoveredRecipeIds(IEnumerable<string> recipeIds)
+    {
+        var ordered = recipeIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return System.Text.Json.JsonSerializer.Serialize(ordered, DiscoveryJsonOptions);
+    }
+
+    public static IReadOnlySet<string> GetDiscoveredRecipeIds(PlayerCharacter character)
+    {
+        ArgumentNullException.ThrowIfNull(character);
+        return ParseDiscoveredRecipeIds(character.DiscoveredRecipesJson);
+    }
+
+    /// <summary>
+    /// Marks a recipe discovered on the character. Returns true when the id was newly added.
+    /// </summary>
+    public static bool TryMarkDiscovered(PlayerCharacter character, string recipeId)
+    {
+        ArgumentNullException.ThrowIfNull(character);
+        if (string.IsNullOrWhiteSpace(recipeId) || GetRecipe(recipeId) is null)
+        {
+            return false;
+        }
+
+        var set = ParseDiscoveredRecipeIds(character.DiscoveredRecipesJson);
+        if (!set.Add(recipeId.Trim()))
+        {
+            return false;
+        }
+
+        character.DiscoveredRecipesJson = SerializeDiscoveredRecipeIds(set);
+        return true;
+    }
+
+    /// <summary>
+    /// Recipes whose full input set is present in <paramref name="stationItemCounts"/> and whose
+    /// required station matches <paramref name="stationKind"/>. Soft skill gate still applies.
+    /// </summary>
+    public static IReadOnlyList<CraftRecipeDefinition> MatchRecipesInStationStorage(
+        PlayerCharacter character,
+        string? stationKind,
+        IReadOnlyDictionary<string, int> stationItemCounts)
+    {
+        ArgumentNullException.ThrowIfNull(character);
+        ArgumentNullException.ThrowIfNull(stationItemCounts);
+        var kind = CraftStationKinds.Normalize(stationKind);
+        if (!CraftStationKinds.IsStation(kind))
+        {
+            return Array.Empty<CraftRecipeDefinition>();
+        }
+
+        SkillCatalog.EnsurePlayerSkills(character);
+        var matches = new List<CraftRecipeDefinition>();
+        foreach (var recipe in Recipes)
+        {
+            if (!string.Equals(
+                    CraftStationKinds.Normalize(recipe.RequiredStationKind),
+                    kind,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var binding = SkillCatalog.GetActionBinding(recipe.SkillActionKind);
+            if (binding is not null)
+            {
+                var level = SkillRules.GetSkillValue(character, binding.PrimarySkillId);
+                if (level + 0.001f < recipe.SoftGateSkillLevel)
+                {
+                    continue;
+                }
+            }
+
+            var hasAll = recipe.Inputs.All(input =>
+                stationItemCounts.TryGetValue(input.ItemDefinitionId, out var qty) &&
+                qty >= input.Quantity);
+            if (!hasAll)
+            {
+                continue;
+            }
+
+            matches.Add(recipe);
+        }
+
+        return matches;
+    }
 }

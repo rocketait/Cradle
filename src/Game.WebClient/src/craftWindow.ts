@@ -187,6 +187,11 @@ export class CraftWindow {
         try {
             const result = await this.callbacks.craftRecipe(recipeId);
             this.elements.feedback.textContent = result.message;
+            // Cast started — close the book so the shared labor action bar is visible in-world.
+            if (result.success && /\.\.\.|…/.test(result.message)) {
+                this.close();
+                return;
+            }
             await this.reload();
         } catch (error) {
             this.elements.feedback.textContent = (error as Error).message || "Craft failed.";

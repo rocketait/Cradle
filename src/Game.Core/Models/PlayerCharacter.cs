@@ -170,6 +170,11 @@ public sealed class PlayerCharacter
     public List<PlayerSkill> Skills { get; set; } = new();
 
     /// <summary>
+    /// JSON array of mundane craft recipe ids discovered via station storage (e.g. <c>["combine-fine-haft"]</c>).
+    /// </summary>
+    public string DiscoveredRecipesJson { get; set; } = "[]";
+
+    /// <summary>
     /// Ensures this character has at least one <see cref="PlayerCore"/> and returns the currently active core.
     /// </summary>
     public PlayerCore EnsureActiveCore()
@@ -290,6 +295,7 @@ public sealed class PlayerCharacter
         Cores = Cores.Select(c => c.Clone()).ToList(),
         Techniques = Techniques.Select(t => t.Clone()).ToList(),
         Skills = Skills.Select(s => s.Clone()).ToList(),
+        DiscoveredRecipesJson = DiscoveredRecipesJson,
         Version = Version,
         CreatedAt = CreatedAt,
         LastSeenAt = LastSeenAt

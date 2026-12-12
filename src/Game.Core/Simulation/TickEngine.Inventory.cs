@@ -330,7 +330,8 @@ public sealed partial class TickEngine
                 return false;
             }
 
-            if (!CraftRecipeCatalog.PassesSkillAndDiscovery(player.Character, recipe))
+            var discovered = CraftRecipeCatalog.GetDiscoveredRecipeIds(player.Character);
+            if (!CraftRecipeCatalog.PassesSkillAndDiscovery(player.Character, recipe, discovered))
             {
                 result = new InventoryActionResult(false, "You have not unlocked that recipe.", BuildInventorySnapshotLocked(player));
                 return false;
@@ -365,17 +366,6 @@ public sealed partial class TickEngine
             var duration = ResolveCraftCastSecondsLocked(player.Character, recipe, stationInReach);
             var ch = player.Character;
             var labelCraft = recipe.Name;
-            if (duration <= 0.12f)
-            {
-                if (!CompleteCraftSpendDepositLocked(player, recipe, stationInReach, out var completeMsg))
-                {
-                    result = new InventoryActionResult(false, completeMsg, BuildInventorySnapshotLocked(player));
-                    return false;
-                }
-
-                result = new InventoryActionResult(true, completeMsg, BuildInventorySnapshotLocked(player));
-                return true;
-            }
 
             // Station-required crafts stay anchored to the station; hand-crafts follow the player so walking is OK.
             var useStationAnchor = station is not null && !recipe.AllowsHandCraft;
@@ -413,8 +403,8 @@ public sealed partial class TickEngine
     {
         var character = player.Character;
         SkillCatalog.EnsurePlayerSkills(character);
-        // Discovery persistence comes later — empty set keeps RequiresDiscovery recipes hidden.
-        var skillVisible = CraftRecipeCatalog.GetSkillVisibleRecipes(character);
+        var discovered = CraftRecipeCatalog.GetDiscoveredRecipeIds(character);
+        var skillVisible = CraftRecipeCatalog.GetSkillVisibleRecipes(character, discovered);
         var inv = InventoryForLocked(player);
         var cards = new List<CraftRecipeSnapshot>();
 
@@ -492,7 +482,8 @@ public sealed partial class TickEngine
             duration *= 1f - speed;
         }
 
-        return MathF.Max(0.1f, duration);
+        // Mundane crafts always use the labor cast bar — never complete on the same tick as start.
+        return MathF.Max(0.75f, duration);
     }
 
     private InventoryContainer? FindCraftStationInReachLocked(PlayerCharacter ch, string? stationKind)
@@ -857,13 +848,88 @@ public sealed partial class TickEngine
             source.UpdatedAt = now;
             dest.UpdatedAt = now;
 
+            var message = $"Moved {moveQty}× {def.Name} from {source.Name} to {dest.Name}.";
+            if (ContainerTypes.IsCraftStation(dest.ContainerType))
+            {
+                var discoveredNames = TryDiscoverRecipesFromStationStorageLocked(player, dest);
+                if (discoveredNames.Count > 0)
+                {
+                    message += $" Discovered: {string.Join(", ", discoveredNames)}.";
+                    player.IsDirtyForPersistence = true;
+                }
+            }
+
             modifiedContainers = [source.Clone(), dest.Clone()];
             result = new InventoryActionResult(
                 true,
-                $"Moved {moveQty}× {def.Name} from {source.Name} to {dest.Name}.",
+                message,
                 BuildInventorySnapshotLocked(player));
             return true;
         }
+    }
+
+    /// <summary>
+    /// When a craft station's storage holds a full input set for a skill-visible recipe,
+    /// mark that recipe discovered (persisted on the character).
+    /// </summary>
+    private IReadOnlyList<string> TryDiscoverRecipesFromStationStorageLocked(
+        SimulatedPlayer player,
+        InventoryContainer station)
+    {
+        var stationKind = CraftStationKinds.FromContainerType(station.ContainerType);
+        if (stationKind is null)
+        {
+            return Array.Empty<string>();
+        }
+
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var stack in station.Items)
+        {
+            if (string.IsNullOrWhiteSpace(stack.ItemDefinitionId) || stack.Quantity <= 0)
+            {
+                continue;
+            }
+
+            counts.TryGetValue(stack.ItemDefinitionId, out var existing);
+            counts[stack.ItemDefinitionId] = existing + stack.Quantity;
+        }
+
+        var matches = CraftRecipeCatalog.MatchRecipesInStationStorage(
+            player.Character,
+            stationKind,
+            counts);
+        if (matches.Count == 0)
+        {
+            return Array.Empty<string>();
+        }
+
+        var newlyNamed = new List<string>();
+        foreach (var recipe in matches)
+        {
+            if (!recipe.RequiresDiscovery)
+            {
+                continue;
+            }
+
+            if (!CraftRecipeCatalog.TryMarkDiscovered(player.Character, recipe.Id))
+            {
+                continue;
+            }
+
+            newlyNamed.Add(recipe.Name);
+            EnqueueCelebrationLocked(
+                player,
+                "RecipeDiscovered",
+                "Recipe discovered",
+                $"{recipe.Name} — learned at {station.Name}.");
+        }
+
+        if (newlyNamed.Count > 0)
+        {
+            player.Character.LastSeenAt = DateTime.UtcNow;
+        }
+
+        return newlyNamed;
     }
 
     /// <summary>
