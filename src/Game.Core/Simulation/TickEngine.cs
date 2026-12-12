@@ -811,7 +811,8 @@ public sealed partial class TickEngine
     }
 
     /// <summary>
-    /// Flips the persistent circulatory/weaving flow direction between Clockwise (+1) and Counter-Clockwise (-1).
+    /// Flips circulatory CW/CCW in Cycling mode, or reverses drawn-path weave order
+    /// (first-made ↔ last-made) in Technique mode.
     /// </summary>
     public CyclingFlowSnapshot? ToggleCyclingDirection(string connectionId)
     {
@@ -836,7 +837,12 @@ public sealed partial class TickEngine
 
             if (player.Weaver.IsTechniqueMode)
             {
-                player.Weaver.ToggleFlowDirection();
+                var core = player.Character.EnsureActiveCore();
+                var ownedAspects = GetOwnedCoreAspects(core);
+                player.Weaver.FlipPathOrder(
+                    core.GetDominantAspect(),
+                    player.PendingCustomTechniqueName,
+                    ownedAspects);
             }
             else
             {

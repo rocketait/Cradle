@@ -221,6 +221,8 @@ export class CharacterPaperDollWindow {
     private renderBreathPhase = 0;
     private renderBreathBpm = 56;
     private currentFlowDirection = 1;
+    /** Technique mode: false = weave first-made→last-made; true = last-made→first-made. */
+    private pathOrderReversed = false;
     private lastFrameMs = 0;
     private rafId: number | null = null;
     private readonly trail: TrailSample[] = [];
@@ -404,7 +406,9 @@ export class CharacterPaperDollWindow {
         if (this.lastActiveCoreId && core.activeCoreId && core.activeCoreId !== this.lastActiveCoreId) {
             // Switching split cores clears any half-drawn path from the previous core.
             this.drawnPath = [];
+            this.pathOrderReversed = false;
             this.els.techNameInput.value = "";
+            this.updateDirectionButton();
         }
         this.lastActiveCoreId = core.activeCoreId || "";
         this.els.techBoundHeading.textContent = `${core.activeCoreName} Techniques (Cast in World with 1–8)`;
@@ -541,6 +545,7 @@ export class CharacterPaperDollWindow {
             ? "Tap a core to switch • Drag elsewhere to draw a Madra path • Hold Pressure + Breath to weave"
             : "Tap a core to switch • Feather Pressure in the green band";
         this.els.canvas.classList.toggle("drawing-mode", this.isTechniqueMode);
+        this.updateDirectionButton();
     }
 
     private async refreshBlueprints(force = false): Promise<void> {
@@ -648,6 +653,8 @@ export class CharacterPaperDollWindow {
                     const parsed = JSON.parse(tech.pathPointsJson) as PathPoint[];
                     if (Array.isArray(parsed) && parsed.length > 0) {
                         this.drawnPath = parsed;
+                        this.pathOrderReversed = false;
+                        this.updateDirectionButton();
                         this.els.techNameInput.value = tech.name;
                         void this.onSetTechniquePath(parsed, tech.name);
                     }
@@ -731,6 +738,8 @@ export class CharacterPaperDollWindow {
 
         this.els.btnClearTechPath.addEventListener("click", () => {
             this.drawnPath = [];
+            this.pathOrderReversed = false;
+            this.updateDirectionButton();
             this.els.techNameInput.value = "";
             this.onClearTechniquePath();
         });
@@ -744,6 +753,8 @@ export class CharacterPaperDollWindow {
         this.els.btnLoadBlueprint.addEventListener("click", () => {
             if (!this.selectedBlueprint) return;
             this.drawnPath = [...this.selectedBlueprint.canonicalPoints];
+            this.pathOrderReversed = false;
+            this.updateDirectionButton();
             this.els.techNameInput.value = this.selectedBlueprint.name;
             void this.onSetTechniquePath(this.drawnPath, this.selectedBlueprint.name);
         });
@@ -782,6 +793,8 @@ export class CharacterPaperDollWindow {
                 this.els.techNameInput.value = "";
             }
             this.drawnPath = [this.clientToNormalizedPoint(e.clientX, e.clientY)];
+            this.pathOrderReversed = false;
+            this.updateDirectionButton();
         });
 
         this.els.canvas.addEventListener("pointermove", (e) => {
@@ -846,6 +859,10 @@ export class CharacterPaperDollWindow {
 
         this.els.btnToggleDir.addEventListener("pointerdown", (e) => {
             e.preventDefault();
+            if (this.isTechniqueMode) {
+                this.flipTechniquePathOrder();
+                return;
+            }
             this.currentFlowDirection = -this.currentFlowDirection;
             this.updateDirectionButton();
             this.onToggleDirection();
@@ -921,9 +938,34 @@ export class CharacterPaperDollWindow {
     }
 
     private updateDirectionButton(): void {
+        if (this.isTechniqueMode) {
+            this.els.dirLabel.textContent = this.pathOrderReversed
+                ? "R • Last→1st"
+                : "R • 1st→Last";
+            this.els.btnToggleDir.classList.toggle("ccw", this.pathOrderReversed);
+            this.els.btnToggleDir.title = "Flip path order: first-made ↔ last-made (R)";
+            return;
+        }
+
         const isCcw = this.currentFlowDirection < 0;
         this.els.dirLabel.textContent = isCcw ? "R • CCW ↺" : "R • CW ↻";
         this.els.btnToggleDir.classList.toggle("ccw", isCcw);
+        this.els.btnToggleDir.title = "Flip flow direction CW/CCW (R)";
+    }
+
+    private flipTechniquePathOrder(): void {
+        if (this.drawnPath.length < 2) {
+            this.currentFlowDirection = -this.currentFlowDirection;
+            this.updateDirectionButton();
+            this.onToggleDirection();
+            return;
+        }
+
+        this.drawnPath = [...this.drawnPath].reverse();
+        this.pathOrderReversed = !this.pathOrderReversed;
+        this.currentFlowDirection = -this.currentFlowDirection;
+        this.updateDirectionButton();
+        this.onToggleDirection();
     }
 
     private updatePressureGauge(level: number, targetMin: number, targetMax: number): void {
@@ -967,6 +1009,10 @@ export class CharacterPaperDollWindow {
         const k = event.key.toLowerCase();
         if (k === "r" && !event.repeat) {
             event.preventDefault();
+            if (this.isTechniqueMode) {
+                this.flipTechniquePathOrder();
+                return;
+            }
             this.currentFlowDirection = -this.currentFlowDirection;
             this.updateDirectionButton();
             this.onToggleDirection();
