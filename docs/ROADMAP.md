@@ -23,6 +23,14 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
 7. **Multi-Container Inventory, Drop/Place & Dynamic Item Vital Aura:**
    - Hands, Pockets, Backpack, Soulspace (private/stage- & burn-gated), WorldChest, Cart, PackAnimal (Follow/Park), and zero-migration `GroundItem` props.
    - Mobile-first `100dvh` inventory sheet, 2.5D prop art, Inspect Pick Up, and live dynamic Vital Aura radiated by placed items.
+8. **Weapons & Tools with Item Actions:**
+   - SQL `ItemDefinitions.ActionsJson` drives Attack / Dig / Flatten / Raise / Mine (`UseItemAction`).
+   - Starter catalog: Forged Iron Sword, Ironwood Spear, Iron Shovel, Quarry Pickaxe.
+9. **Paper Doll Equipment Slots:**
+   - SQL `ItemDefinitions.EquipSlot` + personal `Equipment` container; Character page slots equip/swap/unequip (`EquipItem` / `UnequipItem`).
+   - Item abilities only work while equipped and appear on the 1–8 hotbar after bound techniques.
+10. **Iron Hammer & Timed Repair:**
+   - Equipped `Iron Hammer` exposes a Repair hotbar ability; repairs take ~2.2s and spend Cut Wood / Rough Stone on completion.
 
 ---
 
@@ -36,8 +44,8 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
 
 ## Planned Next Systems (Candidate Priorities)
 
-1. **Paper Doll Equipment & Item Stats:**
-   - Equipping weapons/robes/accessories directly onto Paper Doll slots (`Forged Iron Sword`, `Sacred Artist Robes`, etc.) affecting combat, defense, and Madra channeling.
+1. **Equipment Item Stats:**
+   - Equipped gear (`Sacred Artist Robes`, rings, amulets, etc.) affecting defense, movement, and Madra channeling; more Head/Amulet/Ring/Boots items in the SQL catalog.
 2. **NPCs, Remnants, Sacred Beasts & Loot Drops:**
    - Server-driven AI entities in `TickEngine` with patrol/aggro/Sacred Arts casts, inspectable status, and loot drops spawning `GroundItem`s or chests.
 3. **Interactive Container Theft, Locking & Player Trading:**

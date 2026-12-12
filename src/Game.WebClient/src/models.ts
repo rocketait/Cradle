@@ -312,6 +312,20 @@ export interface PlayerTechniqueSummarySnapshot {
     powerMultiplier: number;
 }
 
+export interface EquippedItemActionSnapshot {
+    containerId: string;
+    itemId: string;
+    itemName: string;
+    iconGlyph: string;
+    equipSlot: string;
+    actionId: string;
+    label: string;
+    kind: string;
+    aspect?: string | null;
+    range: number;
+    cooldownSeconds: number;
+}
+
 export interface ActiveEnforcerBuffSnapshot {
     name: string;
     aspect: string;
@@ -393,6 +407,11 @@ export interface PlayerCoreSnapshot {
     techniqueWeave?: TechniqueWeaveSnapshot | null;
     techniques?: PlayerTechniqueSummarySnapshot[] | null;
     activeEnforcer?: ActiveEnforcerBuffSnapshot | null;
+    equippedActions?: EquippedItemActionSnapshot[] | null;
+    itemActionCooldownRemaining?: number;
+    repairCastRemaining?: number;
+    repairCastTotal?: number;
+    repairCastLabel?: string | null;
 }
 
 export interface WorldTileSnapshot {
@@ -434,6 +453,17 @@ export interface WorldContainerSnapshot {
     emittedAuraAspect?: string | null;
 }
 
+export interface ItemActionView {
+    id: string;
+    label: string;
+    kind: string;
+    power: number;
+    range: number;
+    aspect?: string | null;
+    cooldownSeconds: number;
+    castSeconds?: number;
+}
+
 export interface InventoryItemView {
     itemId: string;
     itemDefinitionId: string;
@@ -452,6 +482,8 @@ export interface InventoryItemView {
     emittedAuraAspect?: string | null;
     iconGlyph: string;
     colorHex: string;
+    actions: ItemActionView[];
+    equipSlot?: string | null;
 }
 
 export interface InventoryContainerView {
@@ -501,6 +533,8 @@ export interface ItemDefinitionDto {
     emittedAuraStrength: number;
     iconGlyph: string;
     colorHex: string;
+    actionsJson?: string | null;
+    equipSlot?: string | null;
 }
 
 export interface WorldContainerAdminDto {

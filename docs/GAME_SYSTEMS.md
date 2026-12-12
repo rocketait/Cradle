@@ -148,4 +148,23 @@ Implemented in `InventoryModels.cs`, `InventoryRules.cs`, `TickEngine.Inventory.
 - Players can **Drop** regular items or **Place** large/relic props from any accessible container onto the 3D world in front of them at their current `(X, Y, Z)`.
 - Placed items render in 2.5D (`worldCanvas.ts` has custom art for `ancient-sword-rack`, `blackflame-brazier` with flickering flame, `hewn-quarry-stone`, `timber-beam`, and glowing ground tokens).
 - **Dynamic Item Vital Aura:** Any placed item whose `ItemDefinition` specifies `EmittedAuraAspect` & `EmittedAuraStrength > 0` (e.g., `Ancient Sword Rack` -> Sword Aura, `Blackflame Brazier` -> Fire Aura, `Hewn Quarry Stone` -> Earth Aura, `Orus Fruit` -> Life Aura) immediately registers a live `WorldAuraSource` in `VitalAuraField` at relative elevation `Z = container.Z - terrainHeight`.
+
+### Weapons, Tools & Item Actions (`ItemDefinition.ActionsJson`)
+SQL item defs can list interactive actions (JSON array of `ItemActionSpec`). Actions are **only usable while the item is equipped** in the character's private `Equipment` container (Paper Doll slots), and are cast from the 1–8 world hotbar via SignalR `UseItemAction`:
+
+| Kind | Effect | Starter examples |
+| --- | --- | --- |
+| **Attack** | Short-range melee ray (facing direction) damaging players, tiles, and terrain with the action's aspect | `Forged Iron Sword` Slash (Sword), `Ironwood Spear` Thrust (Force) |
+| **Dig** | Terrain sculpt **Lower** on the tile in front of you | `Iron Shovel`, `Quarry Pickaxe` |
+| **Flatten** | Terrain sculpt **Flatten** pad for building | `Iron Shovel` |
+| **Raise** | Terrain sculpt **Raise** | (extensible via SQL) |
+| **Mine** | Heavy Earth-aspect strike that also gouges terrain | `Quarry Pickaxe` |
+| **Repair** | Timed mend of a damaged built structure in reach (spends Cut Wood or Rough Stone when the cast finishes) | `Iron Hammer` |
+
+Actions share a short per-player cooldown (`ItemActionCooldownRemaining`). Repair also uses a ~2.2s cast bar (`RepairCastRemaining`) and requires the hammer equipped; walking out of reach or unequipping cancels it. New characters start with a sword, shovel, and hammer in Backpack; spear and pickaxe ship in the Valley Supply Chest seed (when world containers are first created).
+
+### Paper Doll Equipment (`ItemDefinition.EquipSlot`)
+- Slots: `Head`, `Amulet`, `Weapon`, `Robe`, `Ring`, `Boots` (`EquipSlots`). Items with a SQL `EquipSlot` can be equipped from any available non-ground container (Character page slot picker or the Inventory **Equip** button) via `EquipItem`; `UnequipItem` returns gear to Backpack → Hands → Pockets → Soulspace.
+- Equipped gear lives in a personal `Equipment` container (`ContainerType = "Equipment"`, one item per slot, lazily created for existing characters). Plain transfers into it are rejected — it only changes through Equip/Unequip. Equipping into an occupied slot swaps the old item back to the source container.
+- **Hotbar:** `PlayerCoreSnapshot.EquippedActions` lists every action on equipped gear (Weapon slot first). The client's 1–8 hotbar shows the active core's bound techniques first, then equipped item actions, capped at 8.
 - Picking the item back up (from the Inventory modal or directly via the Inspect Card's **`Pick Up`** button) deletes its `GroundItem` row from SQL and immediately removes its dynamic Vital Aura source.

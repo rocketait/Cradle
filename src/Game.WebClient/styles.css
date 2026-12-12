@@ -1587,6 +1587,136 @@ button:disabled {
 .equip-slot small {
     font-size: 0.64rem;
     color: var(--muted);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+button.equip-slot {
+    width: 100%;
+    min-width: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+button.equip-slot:hover,
+button.equip-slot:focus-visible {
+    border-color: var(--accent);
+    outline: none;
+}
+
+.equip-slot.filled {
+    border-style: solid;
+    border-color: rgba(251, 191, 36, 0.6);
+    background: rgba(251, 191, 36, 0.08);
+}
+
+.equip-slot.filled small {
+    color: #fde68a;
+}
+
+.equip-slot.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+}
+
+.equip-picker {
+    margin-top: 0.5rem;
+    padding: 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: rgba(15, 20, 25, 0.92);
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    max-height: 45dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.equip-picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.equip-picker-subhead {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+}
+
+.equip-pick-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.equip-pick-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.equip-pick-row.equipped {
+    border-color: rgba(251, 191, 36, 0.6);
+    background: rgba(251, 191, 36, 0.08);
+}
+
+.equip-pick-glyph {
+    font-size: 1.3rem;
+    flex: 0 0 auto;
+    width: 1.6rem;
+    text-align: center;
+}
+
+.equip-pick-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    font-size: 0.8rem;
+}
+
+.equip-pick-info strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.equip-pick-source,
+.equip-pick-abilities {
+    font-size: 0.68rem;
+    color: var(--muted);
+}
+
+.equip-pick-abilities {
+    color: #93c5fd;
+}
+
+.equip-pick-row .btn-compact {
+    flex: 0 0 auto;
+    min-height: 36px;
+}
+
+.equip-feedback {
+    margin: 0;
+    font-size: 0.75rem;
+    color: #86efac;
+}
+
+.equip-feedback.error {
+    color: #fca5a5;
 }
 
 .paper-doll-canvas-wrap {
@@ -2051,6 +2181,14 @@ button:disabled {
     font-size: 0.65rem;
 }
 
+.tech-hotbar-btn-item {
+    border-color: rgba(251, 191, 36, 0.6);
+}
+
+.tech-hotbar-btn-item:hover {
+    border-color: #fbbf24;
+    background: rgba(251, 191, 36, 0.18);
+}
 .enforcer-banner {
     padding: 0.24rem 0.6rem;
     border-radius: 999px;
@@ -2060,6 +2198,61 @@ button:disabled {
     font-size: 0.72rem;
     font-weight: 600;
     align-self: flex-end;
+}
+
+.hud-action-timer {
+    position: relative;
+    flex: 1 1 100%;
+    width: 100%;
+    margin-top: 0.15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+    padding: 0.45rem 0.55rem 0.5rem;
+    border-radius: 10px;
+    border: 2px solid #fbbf24;
+    background: rgba(12, 16, 22, 0.96);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+    z-index: 12;
+    pointer-events: none;
+}
+
+.action-timer-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: #fde68a;
+    text-align: center;
+}
+
+.action-timer-track {
+    height: 16px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(251, 191, 36, 0.5);
+    overflow: hidden;
+}
+
+.action-timer-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #92400e 0%, #d97706 45%, #fbbf24 100%);
+}
+
+.action-timer-eta {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #fde68a;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+    /* Phone: only the in-world cast bar above the character — skip the top HUD duplicate. */
+    .hud-action-timer {
+        display: none !important;
+    }
 }
 
 .cast-toast {
@@ -2906,6 +3099,32 @@ body.build-mode-active .hud-inspect-card {
     max-width: 210px;
 }
 
+.inv-qty-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.75rem;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.inv-qty-input {
+    width: 3.6rem;
+    min-height: 32px;
+    padding: 0.25rem 0.4rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: rgba(2, 6, 23, 0.65);
+    color: var(--text);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+}
+
+.inv-qty-input:focus {
+    outline: 2px solid rgba(56, 189, 248, 0.55);
+    outline-offset: 1px;
+}
+
 @media (max-width: 640px), (max-height: 540px) {
     .inv-modal {
         padding: 0;
@@ -3011,6 +3230,17 @@ body.build-mode-active .hud-inspect-card {
         max-width: none;
         min-height: 36px;
         font-size: 0.85rem;
+    }
+
+    .inv-item-controls .inv-qty-field {
+        flex: 1 1 auto;
+        min-height: 36px;
+    }
+
+    .inv-item-controls .inv-qty-input {
+        width: 4.6rem;
+        min-height: 36px;
+        font-size: 0.9rem;
     }
 
     .inv-item-controls button {

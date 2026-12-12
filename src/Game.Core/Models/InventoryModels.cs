@@ -22,6 +22,7 @@ public static class ContainerTypes
     public const string Pockets = "Pockets";
     public const string Backpack = "Backpack";
     public const string Soulspace = "Soulspace";
+    public const string Equipment = "Equipment";
     public const string WorldChest = "WorldChest";
     public const string Cart = "Cart";
     public const string PackAnimal = "PackAnimal";
@@ -32,8 +33,21 @@ public static class ContainerTypes
         Hands,
         Pockets,
         Backpack,
+        Soulspace,
+        Equipment
+    ];
+
+    /// <summary>Personal storage an unequipped item can return to, in preference order.</summary>
+    public static readonly IReadOnlyList<string> UnequipDestinationOrder =
+    [
+        Backpack,
+        Hands,
+        Pockets,
         Soulspace
     ];
+
+    public static bool IsEquipment(string? type) =>
+        string.Equals(type, Equipment, StringComparison.OrdinalIgnoreCase);
 
     public static readonly IReadOnlyList<string> WorldTypes =
     [
@@ -59,12 +73,38 @@ public static class ContainerTypes
             Pockets => ("Pockets", 12, 8f, 2, true, false),
             Backpack => ("Backpack", 16, 35f, 10, true, false),
             Soulspace => ("Soulspace", 4, 25f, 12, false, true),
+            Equipment => ("Equipped Gear", EquipSlots.All.Count, 60f, 10, false, false),
             WorldChest => ("Storage Chest", 24, 350f, 30, true, false),
             Cart => ("Hand Cart", 20, 450f, 30, true, false),
             PackAnimal => ("Pack Mule", 14, 180f, 20, true, false),
             GroundItem => ("Placed Item", 1, 500f, 30, true, false),
             _ => ("Container", 12, 30f, 10, true, false)
         };
+}
+
+/// <summary>
+/// Paper Doll equipment slots. Each slot holds at most one item whose
+/// <see cref="ItemDefinition.EquipSlot"/> matches.
+/// </summary>
+public static class EquipSlots
+{
+    public const string Head = "Head";
+    public const string Amulet = "Amulet";
+    public const string Weapon = "Weapon";
+    public const string Robe = "Robe";
+    public const string Ring = "Ring";
+    public const string Boots = "Boots";
+
+    public static readonly IReadOnlyList<string> All = [Head, Amulet, Weapon, Robe, Ring, Boots];
+
+    public static bool IsValid(string? slot) =>
+        !string.IsNullOrWhiteSpace(slot) &&
+        All.Any(s => string.Equals(s, slot.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public static string? Normalize(string? slot) =>
+        string.IsNullOrWhiteSpace(slot)
+            ? null
+            : All.FirstOrDefault(s => string.Equals(s, slot.Trim(), StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>
@@ -106,6 +146,18 @@ public sealed class ItemDefinition
 
     public string ColorHex { get; set; } = "#94a3b8";
 
+    /// <summary>
+    /// JSON array of <see cref="ItemActionSpec"/> for weapons/tools (Attack, Dig, Flatten, Raise, Mine).
+    /// Empty or null means the item has no interactive actions beyond consumable Use.
+    /// </summary>
+    public string? ActionsJson { get; set; }
+
+    /// <summary>
+    /// Paper Doll slot this item equips into (<see cref="EquipSlots"/>), or null if it cannot be equipped.
+    /// Item actions are only usable while the item is equipped.
+    /// </summary>
+    public string? EquipSlot { get; set; }
+
     public ItemDefinition Clone() => new()
     {
         Id = Id,
@@ -121,7 +173,9 @@ public sealed class ItemDefinition
         EmittedAuraAspect = EmittedAuraAspect,
         EmittedAuraStrength = EmittedAuraStrength,
         IconGlyph = IconGlyph,
-        ColorHex = ColorHex
+        ColorHex = ColorHex,
+        ActionsJson = ActionsJson,
+        EquipSlot = EquipSlot
     };
 }
 
@@ -285,7 +339,9 @@ public sealed record InventoryItemView(
     float RestoreMadra,
     string? EmittedAuraAspect,
     string IconGlyph,
-    string ColorHex);
+    string ColorHex,
+    IReadOnlyList<ItemActionView> Actions,
+    string? EquipSlot);
 
 public sealed record CharacterInventorySnapshot(
     Guid CharacterId,

@@ -186,6 +186,14 @@
                 <button type="button" id="world-leave-btn" class="btn-danger">Leave World</button>
             </div>
 
+            <div id="hud-action-timer" class="hud-action-timer hidden" aria-live="polite">
+                <div class="action-timer-label">Repairing…</div>
+                <div class="action-timer-track">
+                    <div id="hud-action-timer-fill" class="action-timer-fill"></div>
+                </div>
+                <div class="action-timer-eta">0.0s</div>
+            </div>
+
             <!-- Admin In-World 3D Map Builder Palette (flows cleanly below HUD controls so it never overlaps buttons) -->
             <div id="hud-build-bar" class="hud-overlay hud-build-bar hidden">
                 <div class="build-z-controls">
@@ -406,18 +414,18 @@
                     <div class="paper-doll-column">
                         <div class="paper-doll-stage">
                             <div class="equip-column">
-                                <div class="equip-slot" title="Head slot (coming soon)">
+                                <button type="button" class="equip-slot" data-equip-slot="Head" aria-expanded="false">
                                     <span class="equip-label">Head</span>
-                                    <small>Empty</small>
-                                </div>
-                                <div class="equip-slot" title="Spirit / Amulet slot (coming soon)">
+                                    <small class="equip-item">Empty</small>
+                                </button>
+                                <button type="button" class="equip-slot" data-equip-slot="Amulet" aria-expanded="false">
                                     <span class="equip-label">Amulet</span>
-                                    <small>Empty</small>
-                                </div>
-                                <div class="equip-slot" title="Weapon slot (coming soon)">
+                                    <small class="equip-item">Empty</small>
+                                </button>
+                                <button type="button" class="equip-slot" data-equip-slot="Weapon" aria-expanded="false">
                                     <span class="equip-label">Weapon</span>
-                                    <small>Empty</small>
-                                </div>
+                                    <small class="equip-item">Empty</small>
+                                </button>
                             </div>
 
                             <div class="paper-doll-canvas-wrap">
@@ -436,20 +444,22 @@
                             </div>
 
                             <div class="equip-column">
-                                <div class="equip-slot" title="Robe / Armor slot (coming soon)">
+                                <button type="button" class="equip-slot" data-equip-slot="Robe" aria-expanded="false">
                                     <span class="equip-label">Robe</span>
-                                    <small>Empty</small>
-                                </div>
-                                <div class="equip-slot" title="Ring slot (coming soon)">
+                                    <small class="equip-item">Empty</small>
+                                </button>
+                                <button type="button" class="equip-slot" data-equip-slot="Ring" aria-expanded="false">
                                     <span class="equip-label">Ring</span>
-                                    <small>Empty</small>
-                                </div>
-                                <div class="equip-slot" title="Boots slot (coming soon)">
+                                    <small class="equip-item">Empty</small>
+                                </button>
+                                <button type="button" class="equip-slot" data-equip-slot="Boots" aria-expanded="false">
                                     <span class="equip-label">Boots</span>
-                                    <small>Empty</small>
-                                </div>
+                                    <small class="equip-item">Empty</small>
+                                </button>
                             </div>
                         </div>
+
+                        <div id="equip-picker" class="equip-picker hidden" aria-live="polite"></div>
 
                         <div class="cycling-pad">
                             <div class="cycling-pad-row">

@@ -259,6 +259,13 @@ public sealed partial class TickEngine
                 return false;
             }
 
+            if (ContainerTypes.IsEquipment(dest.ContainerType))
+            {
+                result = new InventoryActionResult(false, "Use Equip to put gear into a Paper Doll slot.", BuildInventorySnapshotLocked(player));
+                modifiedContainers = Array.Empty<InventoryContainer>();
+                return false;
+            }
+
             if (!InventoryRules.CanViewerInspectContainer(source, ch.Id) ||
                 !InventoryRules.CanViewerInspectContainer(dest, ch.Id))
             {
@@ -431,6 +438,626 @@ public sealed partial class TickEngine
                 BuildInventorySnapshotLocked(player));
             return true;
         }
+    }
+
+    /// <summary>
+    /// Performs a weapon/tool action defined on an <see cref="ItemDefinition"/> (Attack, Dig, Flatten, Raise, Mine).
+    /// Terrain-sculpting actions return upserted/removed vertices for SQL write-behind by the hub.
+    /// </summary>
+    public bool TryUseItemAction(
+        string connectionId,
+        Guid containerId,
+        Guid itemId,
+        string actionId,
+        out InventoryActionResult result,
+        out IReadOnlyList<TerrainVertex> terrainUpserted,
+        out IReadOnlyList<(int X, int Y)> terrainRemoved)
+    {
+        lock (_simLock)
+        {
+            terrainUpserted = Array.Empty<TerrainVertex>();
+            terrainRemoved = Array.Empty<(int X, int Y)>();
+
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                result = new InventoryActionResult(false, "No active character session.", null);
+                return false;
+            }
+
+            if (player.RespawnSecondsRemaining > 0f)
+            {
+                result = new InventoryActionResult(false, "Cannot use weapons or tools while knocked out.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            if (player.ItemActionCooldownRemaining > 0f)
+            {
+                result = new InventoryActionResult(
+                    false,
+                    $"Action recharging ({player.ItemActionCooldownRemaining:0.0}s).",
+                    BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            if (player.PendingRepair is { RemainingSeconds: > 0f })
+            {
+                result = new InventoryActionResult(
+                    false,
+                    $"Busy repairing {player.PendingRepair.Label} ({player.PendingRepair.RemainingSeconds:0.0}s left).",
+                    BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var ch = player.Character;
+            var container = FindAccessibleContainerRecordLocked(ch.Id, containerId);
+            if (container is null)
+            {
+                result = new InventoryActionResult(false, "Container not found.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            if (!ContainerTypes.IsEquipment(container.ContainerType))
+            {
+                result = new InventoryActionResult(
+                    false,
+                    "Equip the item on your Paper Doll to use its abilities.",
+                    BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var (avail, reason, _) = InventoryRules.EvaluateAvailability(
+                container, ch, player.BurnSecondsRemaining > 0f, player.RespawnSecondsRemaining > 0f);
+            if (!avail)
+            {
+                result = new InventoryActionResult(false, $"{container.Name}: {reason}.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var item = container.Items.FirstOrDefault(i => i.Id == itemId);
+            if (item is null || !_itemCatalog.TryGetValue(item.ItemDefinitionId, out var def))
+            {
+                result = new InventoryActionResult(false, "Item not found.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var action = ItemActionCatalog.Find(def.ActionsJson, actionId);
+            if (action is null)
+            {
+                result = new InventoryActionResult(
+                    false,
+                    $"{def.Name} has no action '{actionId}'.",
+                    BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var dirLen = MathF.Sqrt(player.FacingX * player.FacingX + player.FacingY * player.FacingY);
+            var dirX = dirLen > 0.0001f ? player.FacingX / dirLen : 0f;
+            var dirY = dirLen > 0.0001f ? player.FacingY / dirLen : 1f;
+            var now = DateTime.UtcNow;
+            var core = ch.EnsureActiveCore();
+            var aspect = string.IsNullOrWhiteSpace(action.Aspect)
+                ? core.GetDominantAspect()
+                : AuraAspects.Normalize(action.Aspect);
+
+            string message;
+            switch (action.Kind)
+            {
+                case ItemActionKinds.Attack:
+                {
+                    var (clippedRange, hitTile, hitTerrain, impactX, impactY) =
+                        _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, action.Range);
+                    ApplyRaySkillDamageLocked(
+                        player,
+                        core,
+                        aspect,
+                        action.Power,
+                        powerMultiplier: 1f,
+                        aspectPotency: 1f,
+                        dirX,
+                        dirY,
+                        clippedRange,
+                        hitTile,
+                        hitTerrain,
+                        impactX,
+                        impactY,
+                        now);
+                    message = hitTile is not null
+                        ? $"{def.Name}: {action.Label} struck {hitTile.TileType}."
+                        : $"{def.Name}: {action.Label}!";
+                    break;
+                }
+                case ItemActionKinds.Mine:
+                {
+                    var (clippedRange, hitTile, hitTerrain, impactX, impactY) =
+                        _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, action.Range);
+                    ApplyRaySkillDamageLocked(
+                        player,
+                        core,
+                        aspect,
+                        action.Power,
+                        powerMultiplier: 1.15f,
+                        aspectPotency: 1f,
+                        dirX,
+                        dirY,
+                        clippedRange,
+                        hitTile,
+                        hitTerrain || true,
+                        impactX,
+                        impactY,
+                        now);
+                    message = hitTile is not null
+                        ? $"{def.Name}: {action.Label} chips {hitTile.TileType}."
+                        : $"{def.Name}: {action.Label} bites into the earth.";
+                    break;
+                }
+                case ItemActionKinds.Dig:
+                case ItemActionKinds.Flatten:
+                case ItemActionKinds.Raise:
+                {
+                    var sculptMode = action.Kind switch
+                    {
+                        ItemActionKinds.Flatten => TerrainSculptModes.Flatten,
+                        ItemActionKinds.Raise => TerrainSculptModes.Raise,
+                        _ => TerrainSculptModes.Lower
+                    };
+                    var targetX = (int)MathF.Round(ch.X + dirX * MathF.Max(1f, action.Range));
+                    var targetY = (int)MathF.Round(ch.Y + dirY * MathF.Max(1f, action.Range));
+                    var currentZ = _worldMap.GetTerrainHeight(ch.ZoneId, targetX, targetY);
+                    var sculpt = _worldMap.SculptTerrain(ch.ZoneId, targetX, targetY, sculptMode, currentZ);
+                    terrainUpserted = sculpt.Upserted;
+                    terrainRemoved = sculpt.Removed;
+
+                    foreach (var other in _players.Values)
+                    {
+                        var och = other.Character;
+                        if (!string.Equals(och.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        if (MathF.Abs(och.X - targetX) <= 2.2f && MathF.Abs(och.Y - targetY) <= 2.2f)
+                        {
+                            if (!_worldMap.TryFindSupportZ(och.ZoneId, och.X, och.Y, och.Z, out var adjustedZ))
+                            {
+                                adjustedZ = _worldMap.GetTerrainHeight(och.ZoneId, och.X, och.Y);
+                            }
+                            och.Z = MathF.Round(adjustedZ, 3);
+                            other.IsDirtyForPersistence = true;
+                        }
+                    }
+
+                    message = $"{def.Name}: {action.Label} at ({targetX}, {targetY}).";
+                    break;
+                }
+                case ItemActionKinds.Repair:
+                {
+                    var repairRange = MathF.Max(action.Range, InventoryRules.WorldContainerReachDistance);
+                    WorldTile? best = null;
+                    var bestScore = float.MaxValue;
+                    foreach (var candidate in _worldMap.GetTilesInRadius(
+                        ch.ZoneId,
+                        ch.X,
+                        ch.Y,
+                        ch.Z,
+                        repairRange,
+                        InventoryRules.WorldContainerMaxVerticalDelta))
+                    {
+                        var needed = ResourceDropRules.MaterialForStructure(candidate.TileType);
+                        if (needed is null || candidate.Health >= candidate.MaxHealth - 0.05f)
+                        {
+                            continue;
+                        }
+
+                        var dx = (candidate.TileX + 0.5f) - ch.X;
+                        var dy = (candidate.TileY + 0.5f) - ch.Y;
+                        var dist = dx * dx + dy * dy;
+                        // Prefer the structure you're facing.
+                        var facing = dist > 0.0001f
+                            ? (dx * dirX + dy * dirY) / MathF.Sqrt(dist)
+                            : 1f;
+                        var score = dist - facing * 2.5f;
+                        if (score < bestScore)
+                        {
+                            bestScore = score;
+                            best = candidate;
+                        }
+                    }
+
+                    if (best is null)
+                    {
+                        result = new InventoryActionResult(
+                            false,
+                            "No damaged structure within reach to repair.",
+                            BuildInventorySnapshotLocked(player));
+                        return false;
+                    }
+
+                    var materialId = ResourceDropRules.MaterialForStructure(best.TileType)!;
+                    if (!TryBeginRepairCastLocked(
+                        player,
+                        best,
+                        materialId,
+                        preferredContainer: null,
+                        preferredItem: null,
+                        castSeconds: action.CastSeconds > 0f ? action.CastSeconds : null,
+                        out result))
+                    {
+                        return false;
+                    }
+
+                    // Cast started — cooldown applies when the repair finishes.
+                    return true;
+                }
+                default:
+                    result = new InventoryActionResult(false, $"Unsupported action kind '{action.Kind}'.", BuildInventorySnapshotLocked(player));
+                    return false;
+            }
+
+            player.ItemActionCooldownRemaining = action.CooldownSeconds;
+            ch.LastSeenAt = now;
+            player.IsDirtyForPersistence = true;
+
+            result = new InventoryActionResult(true, message, BuildInventorySnapshotLocked(player));
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Equips one item into its Paper Doll slot. Whatever already occupied that slot is swapped back into
+    /// the source container (or the first personal container that can hold it).
+    /// </summary>
+    public bool TryEquipItem(
+        string connectionId,
+        Guid sourceContainerId,
+        Guid itemId,
+        out InventoryActionResult result,
+        out IReadOnlyList<InventoryContainer> modifiedContainers)
+    {
+        lock (_simLock)
+        {
+            modifiedContainers = Array.Empty<InventoryContainer>();
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                result = new InventoryActionResult(false, "No active character session.", null);
+                return false;
+            }
+
+            var ch = player.Character;
+            var isBurned = player.BurnSecondsRemaining > 0f;
+            var isKo = player.RespawnSecondsRemaining > 0f;
+
+            var source = FindAccessibleContainerRecordLocked(ch.Id, sourceContainerId);
+            if (source is null || !InventoryRules.CanViewerInspectContainer(source, ch.Id))
+            {
+                result = new InventoryActionResult(false, "Container not found.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            if (ContainerTypes.IsEquipment(source.ContainerType))
+            {
+                result = new InventoryActionResult(false, "That item is already equipped.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            if (ContainerTypes.IsGroundItem(source.ContainerType))
+            {
+                result = new InventoryActionResult(false, "Pick the item up before equipping it.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var (srcOk, srcReason, _) = InventoryRules.EvaluateAvailability(source, ch, isBurned, isKo);
+            if (!srcOk)
+            {
+                result = new InventoryActionResult(false, $"{source.Name}: {srcReason}.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var item = source.Items.FirstOrDefault(i => i.Id == itemId);
+            if (item is null || !_itemCatalog.TryGetValue(item.ItemDefinitionId, out var def))
+            {
+                result = new InventoryActionResult(false, "Item not found.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var slot = EquipSlots.Normalize(def.EquipSlot);
+            if (slot is null)
+            {
+                result = new InventoryActionResult(false, $"{def.Name} cannot be equipped.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var equipment = EnsureEquipmentContainerLocked(ch.Id);
+            var (eqOk, eqReason, _) = InventoryRules.EvaluateAvailability(equipment, ch, isBurned, isKo);
+            if (!eqOk)
+            {
+                result = new InventoryActionResult(false, $"Cannot change gear: {eqReason}.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var occupant = FindEquippedInSlotLocked(equipment, slot);
+            ItemDefinition? occupantDef = null;
+            InventoryContainer? occupantDest = null;
+
+            if (occupant is not null)
+            {
+                _itemCatalog.TryGetValue(occupant.ItemDefinitionId, out occupantDef);
+                if (occupantDef is null)
+                {
+                    result = new InventoryActionResult(false, "The equipped item in that slot is unknown.", BuildInventorySnapshotLocked(player));
+                    return false;
+                }
+
+                // Validate against the source as it will look once the new item leaves it.
+                var sourceAfter = source.Clone();
+                var simItem = sourceAfter.Items.First(i => i.Id == itemId);
+                simItem.Quantity -= 1;
+                if (simItem.Quantity <= 0)
+                {
+                    sourceAfter.Items.Remove(simItem);
+                }
+
+                if (InventoryRules.ValidateCanPlaceItem(sourceAfter, occupantDef, occupant.Quantity, _itemCatalog).CanPlace)
+                {
+                    occupantDest = source;
+                }
+                else
+                {
+                    occupantDest = FindUnequipDestinationLocked(player, occupantDef, occupant.Quantity, exclude: source.Id);
+                }
+
+                if (occupantDest is null)
+                {
+                    result = new InventoryActionResult(
+                        false,
+                        $"No room to stow {occupantDef.Name} — free space before swapping.",
+                        BuildInventorySnapshotLocked(player));
+                    return false;
+                }
+            }
+
+            var equipmentAfter = equipment.Clone();
+            if (occupant is not null)
+            {
+                equipmentAfter.Items.RemoveAll(i => i.Id == occupant.Id);
+            }
+
+            var (canEquip, equipErr) = InventoryRules.ValidateCanPlaceItem(equipmentAfter, def, 1, _itemCatalog);
+            if (!canEquip)
+            {
+                result = new InventoryActionResult(false, equipErr ?? $"Cannot equip {def.Name}.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            item.Quantity -= 1;
+            if (item.Quantity <= 0)
+            {
+                source.Items.Remove(item);
+                ReindexSlots(source);
+            }
+
+            if (occupant is not null && occupantDef is not null && occupantDest is not null)
+            {
+                equipment.Items.Remove(occupant);
+                ReindexSlots(equipment);
+                AddItemToContainerLocked(occupantDest, occupantDef, occupant.Quantity);
+            }
+
+            AddItemToContainerLocked(equipment, def, 1);
+
+            var now = DateTime.UtcNow;
+            source.UpdatedAt = now;
+            equipment.UpdatedAt = now;
+            if (occupantDest is not null)
+            {
+                occupantDest.UpdatedAt = now;
+            }
+
+            var touched = new List<InventoryContainer> { source, equipment };
+            if (occupantDest is not null && touched.All(c => c.Id != occupantDest.Id))
+            {
+                touched.Add(occupantDest);
+            }
+
+            modifiedContainers = touched.Select(c => c.Clone()).ToArray();
+            var swapNote = occupantDef is not null && occupantDest is not null
+                ? $" {occupantDef.Name} returned to {occupantDest.Name}."
+                : string.Empty;
+            result = new InventoryActionResult(
+                true,
+                $"Equipped {def.Name} ({slot}).{swapNote}",
+                BuildInventorySnapshotLocked(player));
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Removes an equipped item from its Paper Doll slot into <paramref name="preferredDestContainerId"/>
+    /// (when it can hold it) or the first personal container with room.
+    /// </summary>
+    public bool TryUnequipItem(
+        string connectionId,
+        Guid itemId,
+        Guid? preferredDestContainerId,
+        out InventoryActionResult result,
+        out IReadOnlyList<InventoryContainer> modifiedContainers)
+    {
+        lock (_simLock)
+        {
+            modifiedContainers = Array.Empty<InventoryContainer>();
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                result = new InventoryActionResult(false, "No active character session.", null);
+                return false;
+            }
+
+            var ch = player.Character;
+            var equipment = EnsureEquipmentContainerLocked(ch.Id);
+            var (eqOk, eqReason, _) = InventoryRules.EvaluateAvailability(
+                equipment, ch, player.BurnSecondsRemaining > 0f, player.RespawnSecondsRemaining > 0f);
+            if (!eqOk)
+            {
+                result = new InventoryActionResult(false, $"Cannot change gear: {eqReason}.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var item = equipment.Items.FirstOrDefault(i => i.Id == itemId);
+            if (item is null || !_itemCatalog.TryGetValue(item.ItemDefinitionId, out var def))
+            {
+                result = new InventoryActionResult(false, "That item is not equipped.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            InventoryContainer? dest = null;
+            if (preferredDestContainerId is { } preferredId && preferredId != equipment.Id)
+            {
+                var preferred = FindAccessibleContainerRecordLocked(ch.Id, preferredId);
+                if (preferred is not null &&
+                    !ContainerTypes.IsGroundItem(preferred.ContainerType) &&
+                    InventoryRules.CanViewerInspectContainer(preferred, ch.Id) &&
+                    InventoryRules.EvaluateAvailability(preferred, ch, player.BurnSecondsRemaining > 0f, player.RespawnSecondsRemaining > 0f).IsAvailable &&
+                    InventoryRules.ValidateCanPlaceItem(preferred, def, item.Quantity, _itemCatalog).CanPlace)
+                {
+                    dest = preferred;
+                }
+            }
+
+            dest ??= FindUnequipDestinationLocked(player, def, item.Quantity, exclude: null);
+            if (dest is null)
+            {
+                result = new InventoryActionResult(
+                    false,
+                    $"No room to stow {def.Name} — free space in Backpack, Hands, or Pockets.",
+                    BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            equipment.Items.Remove(item);
+            ReindexSlots(equipment);
+            AddItemToContainerLocked(dest, def, item.Quantity);
+
+            var now = DateTime.UtcNow;
+            equipment.UpdatedAt = now;
+            dest.UpdatedAt = now;
+
+            modifiedContainers = [equipment.Clone(), dest.Clone()];
+            result = new InventoryActionResult(
+                true,
+                $"Unequipped {def.Name} into {dest.Name}.",
+                BuildInventorySnapshotLocked(player));
+            return true;
+        }
+    }
+
+    private InventoryContainer EnsureEquipmentContainerLocked(Guid characterId)
+    {
+        var personal = EnsurePersonalContainersLocked(characterId);
+        var equipment = personal.FirstOrDefault(c => ContainerTypes.IsEquipment(c.ContainerType));
+        if (equipment is not null)
+        {
+            return equipment;
+        }
+
+        var (name, maxSlots, maxWeight, maxBulk, stealable, isPrivate) = ContainerTypes.GetDefaults(ContainerTypes.Equipment);
+        equipment = new InventoryContainer
+        {
+            Id = Guid.NewGuid(),
+            OwnerCharacterId = characterId,
+            ContainerType = ContainerTypes.Equipment,
+            Name = name,
+            MaxSlots = maxSlots,
+            MaxWeight = maxWeight,
+            MaxItemBulk = maxBulk,
+            IsStealable = stealable,
+            IsPrivate = isPrivate,
+            IsEquipped = true,
+            UpdatedAt = DateTime.UtcNow
+        };
+        personal.Add(equipment);
+        return equipment;
+    }
+
+    private InventoryItem? FindEquippedInSlotLocked(InventoryContainer equipment, string slot) =>
+        equipment.Items.FirstOrDefault(i =>
+            _itemCatalog.TryGetValue(i.ItemDefinitionId, out var d) &&
+            string.Equals(EquipSlots.Normalize(d.EquipSlot), slot, StringComparison.Ordinal));
+
+    private InventoryContainer? FindUnequipDestinationLocked(
+        SimulatedPlayer player,
+        ItemDefinition def,
+        int quantity,
+        Guid? exclude)
+    {
+        var ch = player.Character;
+        var isBurned = player.BurnSecondsRemaining > 0f;
+        var isKo = player.RespawnSecondsRemaining > 0f;
+        var personal = EnsurePersonalContainersLocked(ch.Id);
+
+        foreach (var type in ContainerTypes.UnequipDestinationOrder)
+        {
+            var candidate = personal.FirstOrDefault(c => string.Equals(c.ContainerType, type, StringComparison.OrdinalIgnoreCase));
+            if (candidate is null || candidate.Id == exclude)
+            {
+                continue;
+            }
+
+            if (!InventoryRules.EvaluateAvailability(candidate, ch, isBurned, isKo).IsAvailable)
+            {
+                continue;
+            }
+
+            if (InventoryRules.ValidateCanPlaceItem(candidate, def, quantity, _itemCatalog).CanPlace)
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private IReadOnlyList<EquippedItemActionSnapshot> BuildEquippedActionSnapshotsLocked(Guid characterId)
+    {
+        if (!_personalContainers.TryGetValue(characterId, out var personal))
+        {
+            return Array.Empty<EquippedItemActionSnapshot>();
+        }
+
+        var equipment = personal.FirstOrDefault(c => ContainerTypes.IsEquipment(c.ContainerType));
+        if (equipment is null || equipment.Items.Count == 0)
+        {
+            return Array.Empty<EquippedItemActionSnapshot>();
+        }
+
+        static int SlotOrder(string? slot) => slot == EquipSlots.Weapon
+            ? -1
+            : EquipSlots.All.ToList().IndexOf(slot ?? string.Empty);
+
+        var results = new List<EquippedItemActionSnapshot>();
+        var equipped = equipment.Items
+            .Select(i => (Item: i, Def: _itemCatalog.GetValueOrDefault(i.ItemDefinitionId)))
+            .Where(x => x.Def is not null)
+            .OrderBy(x => SlotOrder(EquipSlots.Normalize(x.Def!.EquipSlot)));
+
+        foreach (var (item, def) in equipped)
+        {
+            var slot = EquipSlots.Normalize(def!.EquipSlot) ?? string.Empty;
+            foreach (var action in ItemActionCatalog.Parse(def.ActionsJson))
+            {
+                results.Add(new EquippedItemActionSnapshot(
+                    ContainerId: equipment.Id,
+                    ItemId: item.Id,
+                    ItemName: def.Name,
+                    IconGlyph: def.IconGlyph,
+                    EquipSlot: slot,
+                    ActionId: action.Id,
+                    Label: action.Label,
+                    Kind: action.Kind,
+                    Aspect: action.Aspect,
+                    Range: action.Range,
+                    CooldownSeconds: action.CooldownSeconds));
+            }
+        }
+
+        return results;
     }
 
     /// <summary>
@@ -743,7 +1370,9 @@ public sealed partial class TickEngine
             if (preferredDestContainerId.HasValue)
             {
                 var candidate = FindAccessibleContainerRecordLocked(ch.Id, preferredDestContainerId.Value);
-                if (candidate is null || ContainerTypes.IsGroundItem(candidate.ContainerType))
+                if (candidate is null ||
+                    ContainerTypes.IsGroundItem(candidate.ContainerType) ||
+                    ContainerTypes.IsEquipment(candidate.ContainerType))
                 {
                     result = new InventoryActionResult(false, "Destination container not found.", BuildInventorySnapshotLocked(player));
                     modifiedDest = null;
@@ -1207,7 +1836,9 @@ public sealed partial class TickEngine
                 RestoreMadra: def.RestoreMadra,
                 EmittedAuraAspect: def.EmittedAuraAspect,
                 IconGlyph: def.IconGlyph,
-                ColorHex: def.ColorHex));
+                ColorHex: def.ColorHex,
+                Actions: ItemActionCatalog.ToViews(def.ActionsJson),
+                EquipSlot: EquipSlots.Normalize(def.EquipSlot)));
         }
 
         return new InventoryContainerView(
@@ -1281,7 +1912,8 @@ public sealed partial class TickEngine
     }
 
     /// <summary>
-    /// Spends one matching material from the player's bags to mend a specific damaged structure in reach.
+    /// Begins a timed repair on a specific damaged structure. Requires an equipped hammer and matching material;
+    /// the material is spent when the cast finishes.
     /// </summary>
     public bool TryRepairStructure(
         string connectionId,
@@ -1294,11 +1926,11 @@ public sealed partial class TickEngine
     {
         lock (_simLock)
         {
+            modifiedContainer = null;
+            repairedTile = null;
             if (!_players.TryGetValue(connectionId, out var player))
             {
                 result = new InventoryActionResult(false, "No active character session.", null);
-                modifiedContainer = null;
-                repairedTile = null;
                 return false;
             }
 
@@ -1317,8 +1949,6 @@ public sealed partial class TickEngine
             if (tile is null)
             {
                 result = new InventoryActionResult(false, "Nothing there to repair.", BuildInventorySnapshotLocked(player));
-                modifiedContainer = null;
-                repairedTile = null;
                 return false;
             }
 
@@ -1326,20 +1956,17 @@ public sealed partial class TickEngine
             if (materialId is null)
             {
                 result = new InventoryActionResult(false, "Trees, rocks, and bushes are harvested, not repaired.", BuildInventorySnapshotLocked(player));
-                modifiedContainer = null;
-                repairedTile = null;
                 return false;
             }
 
-            return TryApplyRepairLocked(
+            return TryBeginRepairCastLocked(
                 player,
                 tile,
                 materialId,
                 preferredContainer: null,
                 preferredItem: null,
-                out result,
-                out modifiedContainer,
-                out repairedTile);
+                castSeconds: null,
+                out result);
         }
     }
 
@@ -1351,6 +1978,7 @@ public sealed partial class TickEngine
         out InventoryActionResult result,
         out InventoryContainer? modifiedContainer)
     {
+        modifiedContainer = null;
         var ch = player.Character;
         WorldTile? best = null;
         var bestDist = float.MaxValue;
@@ -1386,11 +2014,212 @@ public sealed partial class TickEngine
                 false,
                 $"No damaged {kind} structure within reach.",
                 BuildInventorySnapshotLocked(player));
-            modifiedContainer = null;
             return false;
         }
 
-        return TryApplyRepairLocked(player, best, def.Id, container, item, out result, out modifiedContainer, out _);
+        return TryBeginRepairCastLocked(player, best, def.Id, container, item, castSeconds: null, out result);
+    }
+
+    private bool TryBeginRepairCastLocked(
+        SimulatedPlayer player,
+        WorldTile tile,
+        string materialId,
+        InventoryContainer? preferredContainer,
+        InventoryItem? preferredItem,
+        float? castSeconds,
+        out InventoryActionResult result)
+    {
+        var ch = player.Character;
+        if (player.RespawnSecondsRemaining > 0f)
+        {
+            result = new InventoryActionResult(false, "Cannot repair while knocked out.", BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        if (player.PendingRepair is { RemainingSeconds: > 0f })
+        {
+            result = new InventoryActionResult(
+                false,
+                $"Already repairing {player.PendingRepair.Label} ({player.PendingRepair.RemainingSeconds:0.0}s left).",
+                BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        if (player.ItemActionCooldownRemaining > 0f)
+        {
+            result = new InventoryActionResult(
+                false,
+                $"Action recharging ({player.ItemActionCooldownRemaining:0.0}s).",
+                BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        if (FindEquippedRepairToolLocked(ch.Id) is null)
+        {
+            result = new InventoryActionResult(
+                false,
+                "Equip an Iron Hammer to repair structures.",
+                BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        if (tile.Health >= tile.MaxHealth - 0.05f)
+        {
+            result = new InventoryActionResult(false, "That structure is already in good repair.", BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        if (!IsWithinRepairReach(ch, tile))
+        {
+            result = new InventoryActionResult(false, "Move closer to repair that.", BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        InventoryContainer? source = preferredContainer;
+        InventoryItem? stack = preferredItem;
+        if (source is null || stack is null ||
+            !string.Equals(stack.ItemDefinitionId, materialId, StringComparison.OrdinalIgnoreCase) ||
+            stack.Quantity <= 0 ||
+            !source.Items.Contains(stack))
+        {
+            var found = FindRepairStackLocked(player, materialId);
+            if (found is null)
+            {
+                var name = _itemCatalog.TryGetValue(materialId, out var missing) ? missing.Name : materialId;
+                result = new InventoryActionResult(false, $"You need {name} to repair that.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            source = found.Value.Container;
+            stack = found.Value.Item;
+        }
+
+        var hammer = FindEquippedRepairToolLocked(ch.Id);
+        var duration = castSeconds
+            ?? hammer?.Action.CastSeconds
+            ?? ResourceDropRules.DefaultRepairCastSeconds;
+        if (duration < 0.05f)
+        {
+            duration = ResourceDropRules.DefaultRepairCastSeconds;
+        }
+
+        var label = tile.TileType;
+        player.PendingRepair = new PendingRepairCast
+        {
+            ZoneId = tile.ZoneId,
+            TileX = tile.TileX,
+            TileY = tile.TileY,
+            Z = tile.Z,
+            MaterialId = materialId,
+            Label = label,
+            TotalSeconds = duration,
+            RemainingSeconds = duration,
+            PreferredContainerId = source.Id,
+            PreferredItemId = stack.Id
+        };
+
+        ch.LastSeenAt = DateTime.UtcNow;
+        result = new InventoryActionResult(
+            true,
+            $"Repairing {label}… ({duration:0.0}s)",
+            BuildInventorySnapshotLocked(player));
+        return true;
+    }
+
+    private void StepPendingRepairLocked(SimulatedPlayer player, float dt)
+    {
+        var pending = player.PendingRepair;
+        if (pending is null)
+        {
+            return;
+        }
+
+        if (player.RespawnSecondsRemaining > 0f || FindEquippedRepairToolLocked(player.Character.Id) is null)
+        {
+            player.PendingRepair = null;
+            return;
+        }
+
+        var tile = FindRepairTargetTileLocked(pending);
+        if (tile is null || tile.Health >= tile.MaxHealth - 0.05f || !IsWithinRepairReach(player.Character, tile))
+        {
+            player.PendingRepair = null;
+            return;
+        }
+
+        pending.RemainingSeconds = MathF.Max(0f, pending.RemainingSeconds - dt);
+        if (pending.RemainingSeconds > 0f)
+        {
+            return;
+        }
+
+        player.PendingRepair = null;
+
+        InventoryContainer? preferredContainer = null;
+        InventoryItem? preferredItem = null;
+        if (pending.PreferredContainerId is Guid containerId && pending.PreferredItemId is Guid itemId)
+        {
+            preferredContainer = FindAccessibleContainerRecordLocked(player.Character.Id, containerId);
+            preferredItem = preferredContainer?.Items.FirstOrDefault(i => i.Id == itemId);
+        }
+
+        if (!TryApplyRepairLocked(
+            player,
+            tile,
+            pending.MaterialId,
+            preferredContainer,
+            preferredItem,
+            out _,
+            out _,
+            out _))
+        {
+            // Validation failed at finish (material gone, etc.) — cast simply ends.
+            return;
+        }
+
+        var hammer = FindEquippedRepairToolLocked(player.Character.Id);
+        if (hammer is not null)
+        {
+            player.ItemActionCooldownRemaining = MathF.Max(
+                player.ItemActionCooldownRemaining,
+                hammer.Value.Action.CooldownSeconds);
+        }
+    }
+
+    private WorldTile? FindRepairTargetTileLocked(PendingRepairCast pending)
+    {
+        var nearby = _worldMap.GetTilesInRadius(
+            pending.ZoneId,
+            pending.TileX + 0.5f,
+            pending.TileY + 0.5f,
+            pending.Z,
+            0.2f,
+            0.2f);
+        return nearby.FirstOrDefault(t =>
+            t.TileX == pending.TileX &&
+            t.TileY == pending.TileY &&
+            MathF.Abs(t.Z - pending.Z) < 0.02f);
+    }
+
+    private (InventoryItem Item, ItemDefinition Def, ItemActionSpec Action)? FindEquippedRepairToolLocked(Guid characterId)
+    {
+        var equipment = EnsureEquipmentContainerLocked(characterId);
+        foreach (var item in equipment.Items)
+        {
+            if (!_itemCatalog.TryGetValue(item.ItemDefinitionId, out var def))
+            {
+                continue;
+            }
+
+            var repair = ItemActionCatalog.Parse(def.ActionsJson)
+                .FirstOrDefault(a => string.Equals(a.Kind, ItemActionKinds.Repair, StringComparison.OrdinalIgnoreCase));
+            if (repair is not null)
+            {
+                return (item, def, repair);
+            }
+        }
+
+        return null;
     }
 
     private bool TryApplyRepairLocked(

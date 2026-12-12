@@ -155,6 +155,22 @@ public sealed record PlayerTechniqueSummarySnapshot(
     float PowerMultiplier);
 
 /// <summary>
+/// One action from an equipped weapon/tool, surfaced on the 1–8 ability hotbar after bound techniques.
+/// </summary>
+public sealed record EquippedItemActionSnapshot(
+    Guid ContainerId,
+    Guid ItemId,
+    string ItemName,
+    string IconGlyph,
+    string EquipSlot,
+    string ActionId,
+    string Label,
+    string Kind,
+    string? Aspect,
+    float Range,
+    float CooldownSeconds);
+
+/// <summary>
 /// Active Enforcer technique buff currently reinforcing the player's Legs, Arms, or Full Body.
 /// </summary>
 public sealed record ActiveEnforcerBuffSnapshot(
@@ -260,7 +276,15 @@ public sealed record PlayerCoreSnapshot(
     CyclingFlowSnapshot? CyclingFlow = null,
     TechniqueWeaveSnapshot? TechniqueWeave = null,
     IReadOnlyList<PlayerTechniqueSummarySnapshot>? Techniques = null,
-    ActiveEnforcerBuffSnapshot? ActiveEnforcer = null);
+    ActiveEnforcerBuffSnapshot? ActiveEnforcer = null,
+    IReadOnlyList<EquippedItemActionSnapshot>? EquippedActions = null,
+    float ItemActionCooldownRemaining = 0f,
+    /// <summary>Seconds left on an in-progress structure repair (0 when idle).</summary>
+    float RepairCastRemaining = 0f,
+    /// <summary>Total cast length for the active repair (for progress bars).</summary>
+    float RepairCastTotal = 0f,
+    /// <summary>Short label of the structure being repaired, if any.</summary>
+    string? RepairCastLabel = null);
 
 /// <summary>
 /// Stage-filtered world snapshot scoped to a specific player's zone and spatial chunk neighborhood.

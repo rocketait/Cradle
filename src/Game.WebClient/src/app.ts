@@ -13,6 +13,7 @@ import {
     CoreOperationResult,
     CyclingFlowSnapshot,
     EnterWorldResult,
+    EquippedItemActionSnapshot,
     InventoryActionResult,
     PathPoint,
     PlayerCharacterDto,
@@ -22,6 +23,7 @@ import {
     WorldStateSnapshot
 } from "./models.js";
 import { CharacterPaperDollWindow } from "./characterWindow.js";
+import { EquipmentPanel } from "./equipmentPanel.js";
 import { InventoryWindow } from "./inventoryWindow.js";
 import { WorldCanvasRenderer } from "./worldCanvas.js";
 
@@ -628,6 +630,8 @@ const worldCanvas = new WorldCanvasRenderer(
         breakthroughButton: byId<HTMLButtonElement>("btn-breakthrough"),
         techniqueHotbar: byId<HTMLElement>("hud-technique-bar"),
         enforcerBanner: byId<HTMLElement>("hud-enforcer-banner"),
+        actionTimer: byId<HTMLElement>("hud-action-timer"),
+        actionTimerFill: byId<HTMLElement>("hud-action-timer-fill"),
         castToast: byId<HTMLElement>("hud-cast-toast"),
         buildToggleButton: byId<HTMLButtonElement>("btn-toggle-build"),
         buildBar: byId<HTMLElement>("hud-build-bar"),
@@ -826,7 +830,14 @@ const characterWindow = new CharacterPaperDollWindow(
     clearTechniquePath,
     fetchTechniqueBlueprints,
     deleteTechnique,
-    (isOpen) => worldCanvas.setInputPaused(isOpen || inventoryWindow.opened)
+    (isOpen) => {
+        worldCanvas.setInputPaused(isOpen || inventoryWindow.opened);
+        if (isOpen) {
+            void equipmentPanel.refresh();
+        } else {
+            equipmentPanel.closePicker();
+        }
+    }
 );
 
 async function fetchInventory(): Promise<CharacterInventorySnapshot | null> {
@@ -867,7 +878,53 @@ async function useInventoryItem(containerId: string, itemId: string): Promise<In
         return { success: false, message: "Not connected to server.", inventory: null };
     }
     try {
-        return await hubConnection.invoke<InventoryActionResult>("UseInventoryItem", containerId, itemId);
+        const result = await hubConnection.invoke<InventoryActionResult>("UseInventoryItem", containerId, itemId);
+        if (result.success && /Repairing/i.test(result.message)) {
+            worldCanvas.beginActionTimerFromMessage(result.message, "Repairing…");
+        }
+        return result;
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
+async function useEquippedItemAction(action: EquippedItemActionSnapshot): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        const result = await hubConnection.invoke<InventoryActionResult>(
+            "UseItemAction",
+            action.containerId,
+            action.itemId,
+            action.actionId
+        );
+        if (result.success && (action.kind === "Repair" || /Repairing/i.test(result.message))) {
+            worldCanvas.beginActionTimerFromMessage(result.message, "Repairing…");
+        }
+        return result;
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
+async function equipInventoryItem(sourceContainerId: string, itemId: string): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        return await hubConnection.invoke<InventoryActionResult>("EquipItem", sourceContainerId, itemId);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
+async function unequipInventoryItem(itemId: string): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        return await hubConnection.invoke<InventoryActionResult>("UnequipItem", itemId, null);
     } catch (err) {
         return { success: false, message: (err as Error).message, inventory: null };
     }
@@ -950,6 +1007,8 @@ const inventoryWindow = new InventoryWindow(
         fetchInventory,
         transferItem: transferInventoryItem,
         useItem: useInventoryItem,
+        equipItem: equipInventoryItem,
+        unequipItem: unequipInventoryItem,
         dropItem: dropInventoryItem,
         pickupGroundItem: pickupWorldItem,
         toggleEquip: toggleContainerEquip,
@@ -964,6 +1023,20 @@ worldCanvas.setOpenInventoryHandler((containerId) => {
     }
     void inventoryWindow.open(containerId);
 });
+
+const equipmentPanel = new EquipmentPanel(
+    {
+        slotButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("#character-modal [data-equip-slot]")),
+        picker: byId<HTMLElement>("equip-picker")
+    },
+    {
+        fetchInventory,
+        equipItem: equipInventoryItem,
+        unequipItem: unequipInventoryItem
+    }
+);
+
+worldCanvas.setUseEquippedActionHandler(useEquippedItemAction);
 
 worldCanvas.setPickupWorldItemHandler(async (containerId) => {
     const res = await pickupWorldItem(containerId, null);

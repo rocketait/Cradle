@@ -207,6 +207,13 @@ namespace Game.Persistence.Migrations
                     b.Property<float>("Weight")
                         .HasColumnType("real");
 
+                    b.Property<string>("ActionsJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("EquipSlot")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
                     b.HasKey("Id");
 
                     b.ToTable("ItemDefinitions", (string)null);

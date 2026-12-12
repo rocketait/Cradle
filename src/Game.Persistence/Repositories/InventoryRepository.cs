@@ -42,25 +42,128 @@ public sealed class InventoryRepository : IInventoryRepository
             .ToHashSetAsync(StringComparer.OrdinalIgnoreCase, ct)
             .ConfigureAwait(false);
 
-        var addedAny = false;
-        foreach (var def in definitions)
-        {
-            if (string.IsNullOrWhiteSpace(def.Id) || existingIds.Contains(def.Id))
-            {
-                continue;
-            }
+        var changed = false;
+        var starterById = definitions
+            .Where(d => !string.IsNullOrWhiteSpace(d.Id))
+            .GroupBy(d => d.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-            db.ItemDefinitions.Add(def.Clone());
-            existingIds.Add(def.Id);
-            addedAny = true;
+        var previouslyExistingIds = existingIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var newlyInsertedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var def in starterById.Values)
+        {
+            if (!existingIds.Contains(def.Id))
+            {
+                db.ItemDefinitions.Add(def.Clone());
+                existingIds.Add(def.Id);
+                newlyInsertedIds.Add(def.Id);
+                changed = true;
+            }
         }
 
-        if (addedAny)
+        // Backfill columns added after a row was first seeded (ActionsJson, EquipSlot) without
+        // overwriting values someone has already tuned in SQL.
+        var patchIds = starterById.Values
+            .Where(d => previouslyExistingIds.Contains(d.Id) &&
+                        (!string.IsNullOrWhiteSpace(d.ActionsJson) || !string.IsNullOrWhiteSpace(d.EquipSlot)))
+            .Select(d => d.Id)
+            .ToList();
+
+        if (patchIds.Count > 0)
+        {
+            var existingRows = await db.ItemDefinitions
+                .Where(d => patchIds.Contains(d.Id))
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            foreach (var existing in existingRows)
+            {
+                if (!starterById.TryGetValue(existing.Id, out var starter))
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(starter.ActionsJson) && string.IsNullOrWhiteSpace(existing.ActionsJson))
+                {
+                    existing.ActionsJson = starter.ActionsJson;
+                    if (!string.IsNullOrWhiteSpace(starter.Description) &&
+                        existing.Description.Length < starter.Description.Length)
+                    {
+                        existing.Description = starter.Description;
+                    }
+
+                    changed = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(starter.EquipSlot) && string.IsNullOrWhiteSpace(existing.EquipSlot))
+                {
+                    existing.EquipSlot = starter.EquipSlot;
+                    changed = true;
+                }
+            }
+        }
+
+        // One-time: when the Iron Hammer catalog row is first inserted, tuck one into each
+        // existing Backpack that doesn't already own one so live characters can equip Repair.
+        // Insert item rows only — do not mutate container Version (optimistic concurrency).
+        if (newlyInsertedIds.Contains(ResourceDropRules.IronHammerId))
+        {
+            var backpackIds = await db.InventoryContainers
+                .AsNoTracking()
+                .Where(c => c.ContainerType == ContainerTypes.Backpack)
+                .Select(c => c.Id)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            if (backpackIds.Count > 0)
+            {
+                var alreadyHasHammer = (await db.InventoryItems
+                    .AsNoTracking()
+                    .Where(i => backpackIds.Contains(i.ContainerId) &&
+                                i.ItemDefinitionId == ResourceDropRules.IronHammerId)
+                    .Select(i => i.ContainerId)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                    .ToHashSet();
+
+                var slotCounts = await db.InventoryItems
+                    .AsNoTracking()
+                    .Where(i => backpackIds.Contains(i.ContainerId))
+                    .GroupBy(i => i.ContainerId)
+                    .Select(g => new { ContainerId = g.Key, Count = g.Count() })
+                    .ToDictionaryAsync(x => x.ContainerId, x => x.Count, ct)
+                    .ConfigureAwait(false);
+
+                var now = DateTime.UtcNow;
+                foreach (var packId in backpackIds)
+                {
+                    if (alreadyHasHammer.Contains(packId))
+                    {
+                        continue;
+                    }
+
+                    slotCounts.TryGetValue(packId, out var slot);
+                    db.InventoryItems.Add(new InventoryItem
+                    {
+                        Id = Guid.NewGuid(),
+                        ContainerId = packId,
+                        ItemDefinitionId = ResourceDropRules.IronHammerId,
+                        Quantity = 1,
+                        SlotIndex = slot,
+                        UpdatedAt = now
+                    });
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed)
         {
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
 
-        return addedAny;
+        return changed;
     }
 
     public async Task<IReadOnlyList<InventoryContainer>> EnsurePersonalContainersAsync(
@@ -69,13 +172,10 @@ public sealed class InventoryRepository : IInventoryRepository
         CancellationToken ct = default)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var personalTypes = ContainerTypes.PersonalTypes.ToArray();
         var existing = await db.InventoryContainers
             .Include(c => c.Items)
-            .Where(c => c.OwnerCharacterId == characterId &&
-                        (c.ContainerType == ContainerTypes.Hands ||
-                         c.ContainerType == ContainerTypes.Pockets ||
-                         c.ContainerType == ContainerTypes.Backpack ||
-                         c.ContainerType == ContainerTypes.Soulspace))
+            .Where(c => c.OwnerCharacterId == characterId && personalTypes.Contains(c.ContainerType))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -114,14 +214,11 @@ public sealed class InventoryRepository : IInventoryRepository
         CancellationToken ct = default)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var personalTypes = ContainerTypes.PersonalTypes.ToArray();
         var containers = await db.InventoryContainers
             .AsNoTracking()
             .Include(c => c.Items)
-            .Where(c => c.OwnerCharacterId == characterId &&
-                        (c.ContainerType == ContainerTypes.Hands ||
-                         c.ContainerType == ContainerTypes.Pockets ||
-                         c.ContainerType == ContainerTypes.Backpack ||
-                         c.ContainerType == ContainerTypes.Soulspace))
+            .Where(c => c.OwnerCharacterId == characterId && personalTypes.Contains(c.ContainerType))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -309,6 +406,7 @@ public sealed class InventoryRepository : IInventoryRepository
             ContainerTypes.Pockets => 1,
             ContainerTypes.Backpack => 2,
             ContainerTypes.Soulspace => 3,
+            ContainerTypes.Equipment => 4,
             _ => 9
         };
 

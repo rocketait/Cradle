@@ -86,7 +86,7 @@ Defined identically in `src/Game.Persistence/GameDbContext.cs` (EF Core migratio
 | `dbo.TerrainVertices` | Sculpted rolling hills & blast craters (`ZoneId`, `VertexX`, `VertexY`, `Height`, `Health`, `MaxHealth`) | Unique index on `(ZoneId, VertexX, VertexY)`. |
 | `dbo.AuraSources` | Persistent Vital Aura emitters (`ZoneId`, `X`, `Y`, `Z`, `Aspect`, `SecondaryAspect`, `PeakDensity`, `PeakAmount`, `Radius`, `RegenPerSecond`) | Index on `(ZoneId, IsActive)`. Seeded once (guarded by `StarterAuraSourcesSeeded`). |
 | `dbo.ServerConfigs` | Key-value config store (`TickRatePerSecond`, `Tuning:*`, `TuningPreset:*`, `TuningPreset:ActiveId`, one-time seed flags) | PK on `Key`. |
-| `dbo.ItemDefinitions` | SQL item catalog (`Id`, `Name`, `Category`, `SizeCategory`, `Bulk`, `Weight`, `MaxStack`, `HealHealth`, `RestoreMadra`, `EmittedAuraAspect`, `EmittedAuraStrength`, `IconGlyph`, `ColorHex`) | PK on string `Id`. |
+| `dbo.ItemDefinitions` | SQL item catalog (`Id`, `Name`, `Category`, `SizeCategory`, `Bulk`, `Weight`, `MaxStack`, `HealHealth`, `RestoreMadra`, `EmittedAuraAspect`, `EmittedAuraStrength`, `IconGlyph`, `ColorHex`, `ActionsJson`, `EquipSlot`) | PK on string `Id`. `ActionsJson` holds weapon/tool action specs; `EquipSlot` marks Paper Doll gear. |
 | `dbo.InventoryContainers` | Personal (`Hands`, `Pockets`, `Backpack`, `Soulspace`) & World (`WorldChest`, `Cart`, `PackAnimal`, `GroundItem`) storage containers | Indexes on `OwnerCharacterId` and `(ZoneId, ContainerType)`. |
 | `dbo.InventoryItems` | Item stacks inside containers (`ContainerId`, `ItemDefinitionId`, `Quantity`, `SlotIndex`) | FK -> `InventoryContainers` (Cascade), `ItemDefinitions` (NoAction). |
 
@@ -129,7 +129,7 @@ Also in `Game.Database`:
 - **Paper Doll Cycling:** `SendCyclingControl(pressure, flowDirection, radialDir)`, `ToggleCyclingDirection()`, `TriggerBreathPulse()`, `StopManualCycling()`.
 - **Cores & Cycling Config:** `SelectCore(coreId)`, `SplitCore()`, `SetCyclingTechnique(techniqueId, targetPurifyAspect?)`, `SetCoreTargetRatio(targetMix?)`.
 - **Technique Weaving & Casting:** `SetPaperDollMode(techniqueMode)`, `SetTechniquePath(points, customName?)`, `ClearTechniquePath()`, `GetTechniqueBlueprints()`, `DeleteTechnique(techniqueId)`, `CastTechnique(techniqueId)`, `CastStriker()`.
-- **Multi-Container Inventory & Props:** `GetInventory()`, `TransferInventoryItem(src, item, dest, qty)`, `UseInventoryItem(container, item)`, `ToggleContainerEquip(container)`, `ToggleContainerFollow(container)`, `DropInventoryItem(src, item, qty)`, `PickupWorldItem(groundContainerId, preferredDest?)`.
+- **Multi-Container Inventory & Props:** `GetInventory()`, `TransferInventoryItem(src, item, dest, qty)`, `UseInventoryItem(container, item)`, `UseItemAction(container, item, actionId)` (equipped gear only), `EquipItem(sourceContainer, item)`, `UnequipItem(item, preferredDest?)`, `ToggleContainerEquip(container)`, `ToggleContainerFollow(container)`, `DropInventoryItem(src, item, qty)`, `PickupWorldItem(groundContainerId, preferredDest?)`.
 - **Admin In-World Tools (verified `Account.IsAdmin`):** `SetWorldTile(x, y, z, tileType)`, `SculptTerrain(vx, vy, mode, targetZ)`.
 
 ---
@@ -145,6 +145,7 @@ Compiled by `Microsoft.TypeScript.MSBuild` (`tsconfig.json`) into `src/Game.Serv
 | `src/app.ts` | Main client coordinator: SignalR lifecycle + reconnect auto-rejoin, ping/jitter network health monitor, HUD bindings, keyboard/touch controls, inspect card, admin build/sculpt toolbar. |
 | `src/worldCanvas.ts` | 2.5D HTML5 Canvas renderer: continuous terrain heightmap shading, 3D `(X, Y, Z)` depth-sorted walls/floors/stairs/railings, roof/overhang ghosting so doors & lower levels stay readable, Copper Sight Vital Aura overlays, skill VFX & damage popups, 2.5D world containers & custom ground prop art. |
 | `src/characterWindow.ts` | Interactive Character "Paper Doll" modal: core switcher, Split Core, circulatory cycling mini-game (pressure bar, breath beat ring, orbit visual), and Sacred Arts technique path drawing/weaving UI. |
-| `src/inventoryWindow.ts` | Multi-container Inventory UI: mobile swipeable container tabs, availability badges, weight/slot meters, item Use/Transfer/Place/Drop/Pick Up actions, Backpack equip/set-down, Cart/Pack Mule follow/park. |
+| `src/inventoryWindow.ts` | Multi-container Inventory UI: mobile swipeable container tabs, availability badges, weight/slot meters, item Use/Equip/Unequip/Transfer/Place/Drop/Pick Up, Backpack equip/set-down, Cart/Pack Mule follow/park. |
+| `src/equipmentPanel.ts` | Paper Doll equipment slots on the Character page: shows equipped gear per slot and a picker to equip, swap, or unequip. |
 | `src/terrainHeightmap.ts` | Client-side bilinear terrain height sampling mirroring `Game.Core.Spatial.TerrainHeightmap`. |
 | `src/api.ts` & `src/models.ts` | Typed REST client and TypeScript DTO interfaces mirroring C# contracts/snapshots. |

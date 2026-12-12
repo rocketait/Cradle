@@ -96,7 +96,7 @@ public static class InventoryRules
         {
             Id = ResourceDropRules.CutWoodId,
             Name = "Cut Wood",
-            Description = "Split timber from trees and broken wooden walls. Use it beside a damaged wood wall, floor, railing, or stair to repair it.",
+            Description = "Split timber from trees and broken wooden walls. Equip an Iron Hammer and spend this beside a damaged wood wall, floor, railing, or stair to repair it.",
             Category = "Material",
             SizeCategory = ItemSizeCategories.Small,
             Bulk = 2,
@@ -109,7 +109,7 @@ public static class InventoryRules
         {
             Id = ResourceDropRules.RoughStoneId,
             Name = "Rough Stone",
-            Description = "Quarry chunks from rocks and shattered stonework. Use it beside a damaged stone wall or floor to repair it.",
+            Description = "Quarry chunks from rocks and shattered stonework. Equip an Iron Hammer and spend this beside a damaged stone wall or floor to repair it.",
             Category = "Material",
             SizeCategory = ItemSizeCategories.Small,
             Bulk = 2,
@@ -137,7 +137,7 @@ public static class InventoryRules
         {
             Id = "forged-iron-sword",
             Name = "Forged Iron Sword",
-            Description = "Balanced jian blade carrying a keen edge of Sword aura.",
+            Description = "Balanced jian blade carrying a keen edge of Sword aura. Slash foes, walls, or terrain ahead of you.",
             Category = "Weapon",
             SizeCategory = ItemSizeCategories.Medium,
             Bulk = 6,
@@ -146,7 +146,102 @@ public static class InventoryRules
             EmittedAuraAspect = AuraAspects.Sword,
             EmittedAuraStrength = 0.8f,
             IconGlyph = "⚔",
-            ColorHex = "#cbd5e1"
+            ColorHex = "#cbd5e1",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec("slash", "Slash", ItemActionKinds.Attack, Power: 32f, Range: 1.7f, Aspect: AuraAspects.Sword, CooldownSeconds: 0.55f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = "iron-spear",
+            Name = "Ironwood Spear",
+            Description = "Long spear for thrusting through distance. Keep foes farther from your core.",
+            Category = "Weapon",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 7,
+            Weight = 3.4f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Force,
+            EmittedAuraStrength = 0.35f,
+            IconGlyph = "↑",
+            ColorHex = "#94a3b8",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec("thrust", "Thrust", ItemActionKinds.Attack, Power: 26f, Range: 2.4f, Aspect: AuraAspects.Force, CooldownSeconds: 0.65f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = "iron-shovel",
+            Name = "Iron Shovel",
+            Description = "Sturdy shovel for Digging earth and Flattening building pads in front of you.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 6,
+            Weight = 2.8f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Earth,
+            EmittedAuraStrength = 0.2f,
+            IconGlyph = "⛏",
+            ColorHex = "#a8a29e",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec("dig", "Dig", ItemActionKinds.Dig, Power: 1f, Range: 1.5f, Aspect: AuraAspects.Earth, CooldownSeconds: 0.75f),
+                new ItemActionSpec("flatten", "Flatten", ItemActionKinds.Flatten, Power: 1f, Range: 1.5f, Aspect: AuraAspects.Earth, CooldownSeconds: 0.9f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = "quarry-pickaxe",
+            Name = "Quarry Pickaxe",
+            Description = "Heavy pick for Mining stone/terrain and Digging footholds. Favors Earth aspect damage.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 7,
+            Weight = 4.2f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Earth,
+            EmittedAuraStrength = 0.45f,
+            IconGlyph = "⚒",
+            ColorHex = "#78716c",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec("mine", "Mine", ItemActionKinds.Mine, Power: 40f, Range: 1.6f, Aspect: AuraAspects.Earth, CooldownSeconds: 0.8f),
+                new ItemActionSpec("dig", "Dig", ItemActionKinds.Dig, Power: 1f, Range: 1.5f, Aspect: AuraAspects.Earth, CooldownSeconds: 0.75f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.IronHammerId,
+            Name = "Iron Hammer",
+            Description = "Carpenter's hammer for mending damaged walls, floors, railings, and stairs. Equip it, then Repair with matching Cut Wood or Rough Stone — repairs take a moment to finish.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 5,
+            Weight = 2.2f,
+            MaxStack = 1,
+            EmittedAuraAspect = AuraAspects.Force,
+            EmittedAuraStrength = 0.15f,
+            IconGlyph = "🔨",
+            ColorHex = "#c4b5a0",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "repair",
+                    "Repair",
+                    ItemActionKinds.Repair,
+                    Power: 1f,
+                    Range: 2.0f,
+                    Aspect: AuraAspects.Force,
+                    CooldownSeconds: 0.4f,
+                    CastSeconds: ResourceDropRules.DefaultRepairCastSeconds)
+            ])
         },
         new ItemDefinition
         {
@@ -159,7 +254,8 @@ public static class InventoryRules
             Weight = 1.8f,
             MaxStack = 1,
             IconGlyph = "❖",
-            ColorHex = "#a78bfa"
+            ColorHex = "#a78bfa",
+            EquipSlot = EquipSlots.Robe
         },
         new ItemDefinition
         {
@@ -239,7 +335,7 @@ public static class InventoryRules
     ];
 
     /// <summary>
-    /// Creates the 4 default personal containers for a character (Hands, Pockets, Backpack, Soulspace)
+    /// Creates the default personal containers for a character (Hands, Pockets, Backpack, Soulspace, Equipment)
     /// along with starter supplies so new characters can immediately use Pockets &amp; Backpack.
     /// </summary>
     public static IReadOnlyList<InventoryContainer> BuildDefaultPersonalContainers(Guid characterId, bool includeStarterItems = true)
@@ -311,9 +407,27 @@ public static class InventoryRules
                 {
                     Id = Guid.NewGuid(),
                     ContainerId = container.Id,
+                    ItemDefinitionId = "iron-shovel",
+                    Quantity = 1,
+                    SlotIndex = 1,
+                    UpdatedAt = now
+                });
+                container.Items.Add(new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    ContainerId = container.Id,
+                    ItemDefinitionId = ResourceDropRules.IronHammerId,
+                    Quantity = 1,
+                    SlotIndex = 2,
+                    UpdatedAt = now
+                });
+                container.Items.Add(new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    ContainerId = container.Id,
                     ItemDefinitionId = "spirit-water-flask",
                     Quantity = 2,
-                    SlotIndex = 1,
+                    SlotIndex = 3,
                     UpdatedAt = now
                 });
                 container.Items.Add(new InventoryItem
@@ -322,7 +436,7 @@ public static class InventoryRules
                     ContainerId = container.Id,
                     ItemDefinitionId = "ember-hearthstone",
                     Quantity = 1,
-                    SlotIndex = 2,
+                    SlotIndex = 4,
                     UpdatedAt = now
                 });
             }
@@ -368,7 +482,10 @@ public static class InventoryRules
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "blackflame-brazier", Quantity = 1, SlotIndex = 2, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "ancient-sword-rack", Quantity = 1, SlotIndex = 3, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "lowgrade-scale", Quantity = 25, SlotIndex = 4, UpdatedAt = now },
-            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "orus-fruit", Quantity = 4, SlotIndex = 5, UpdatedAt = now }
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "orus-fruit", Quantity = 4, SlotIndex = 5, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "iron-spear", Quantity = 1, SlotIndex = 6, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "quarry-pickaxe", Quantity = 1, SlotIndex = 7, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.IronHammerId, Quantity = 1, SlotIndex = 8, UpdatedAt = now }
         ]);
 
         var cartDef = ContainerTypes.GetDefaults(ContainerTypes.Cart);

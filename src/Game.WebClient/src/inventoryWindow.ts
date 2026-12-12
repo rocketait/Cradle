@@ -25,6 +25,8 @@ export interface InventoryCallbacks {
         quantity: number
     ) => Promise<InventoryActionResult>;
     useItem: (containerId: string, itemId: string) => Promise<InventoryActionResult>;
+    equipItem: (sourceContainerId: string, itemId: string) => Promise<InventoryActionResult>;
+    unequipItem: (itemId: string) => Promise<InventoryActionResult>;
     dropItem: (sourceContainerId: string, itemId: string, quantity: number) => Promise<InventoryActionResult>;
     pickupGroundItem: (groundContainerId: string, preferredDestContainerId?: string | null) => Promise<InventoryActionResult>;
     toggleEquip: (containerId: string) => Promise<InventoryActionResult>;
@@ -47,12 +49,25 @@ function containerIcon(type: string): string {
         case "Pockets": return "🧥";
         case "Backpack": return "🎒";
         case "Soulspace": return "✦";
+        case "Equipment": return "🛡";
         case "WorldChest": return "🧰";
         case "Cart": return "🛒";
         case "PackAnimal": return "🐴";
         case "GroundItem": return "📍";
         default: return "📦";
     }
+}
+
+function readChosenQuantity(card: HTMLElement, maxQuantity: number): number {
+    const input = card.querySelector<HTMLInputElement>(".inv-qty-input");
+    if (!input) {
+        return Math.max(1, maxQuantity);
+    }
+    const parsed = Number.parseInt(input.value, 10);
+    if (!Number.isFinite(parsed)) {
+        return 1;
+    }
+    return Math.min(Math.max(1, maxQuantity), Math.max(1, parsed));
 }
 
 function containerRoleHint(c: InventoryContainerView): string {
@@ -65,6 +80,8 @@ function containerRoleHint(c: InventoryContainerView): string {
             return "General everyday storage for Tiny, Small & Medium gear (Max Bulk 10). Can be set down or equipped.";
         case "Soulspace":
             return "Private spirit storage — invisible to others and impossible to steal. Locked at Foundation & sealed during Channel Burn.";
+        case "Equipment":
+            return "Gear worn on your Paper Doll. Equipped weapons & tools add their abilities to your 1–8 hotbar.";
         case "WorldChest":
             return "Stationary heavy storage chest in the world (Max Bulk 30). Must stand within 3.5 tiles to access.";
         case "Cart":
@@ -328,8 +345,11 @@ export class InventoryWindow {
         }
 
         const isGround = container.containerType === "GroundItem";
+        const isEquipment = container.containerType === "Equipment";
         const otherContainers = (this.snapshot?.containers ?? []).filter(
-            (other) => other.containerId !== container.containerId && other.containerType !== "GroundItem"
+            (other) => other.containerId !== container.containerId &&
+                other.containerType !== "GroundItem" &&
+                other.containerType !== "Equipment"
         );
 
         for (const item of container.items) {
@@ -338,10 +358,14 @@ export class InventoryWindow {
 
             const isConsumable = item.healHealth > 0 || item.restoreMadra > 0;
             const isRepairMaterial = item.itemDefinitionId === "cut-wood" || item.itemDefinitionId === "rough-stone";
+            const itemActions = item.actions ?? [];
             const isPlaceableProp = item.bulk >= 11 || item.category === "Relic";
             const auraBadge = item.emittedAuraAspect
                 ? `<span class="badge badge-admin">${escapeHtml(item.emittedAuraAspect)} Aura</span>`
                 : "";
+            const actionBadges = itemActions
+                .map((action) => `<span class="badge badge-ok">${escapeHtml(action.label)}</span>`)
+                .join("");
 
             const destOptions = otherContainers
                 .map((dest) => {
@@ -355,15 +379,42 @@ export class InventoryWindow {
                 })
                 .join("");
 
+            const dropVerb = isPlaceableProp ? "Place" : "Drop";
+            const quantityFieldHtml = !isGround && item.quantity > 1
+                ? `<label class="inv-qty-field">
+                        <span>Qty</span>
+                        <input
+                            class="inv-qty-input"
+                            type="number"
+                            min="1"
+                            max="${item.quantity}"
+                            step="1"
+                            value="1"
+                            inputmode="numeric"
+                            autocomplete="off"
+                            aria-label="Quantity of ${escapeHtml(item.name)}"
+                        />
+                   </label>`
+                : "";
+            const equipButtonHtml = !item.equipSlot
+                ? ""
+                : isEquipment
+                    ? `<button type="button" class="btn-primary btn-compact" data-action="unequip">Unequip</button>`
+                    : `<button type="button" class="btn-primary btn-compact" data-action="equip" title="Equip to ${escapeHtml(item.equipSlot)} slot${itemActions.length > 0 ? " — abilities appear on the 1–8 hotbar" : ""}">Equip</button>`;
             const actionButtonsHtml = isGround
                 ? `<button type="button" class="btn-primary btn-compact" data-action="pickup">Pick Up</button>`
-                : `${isConsumable || isRepairMaterial ? `<button type="button" class="btn-primary btn-compact" data-action="use">${isRepairMaterial ? "Repair" : "Use"}</button>` : ""}
+                : isEquipment
+                    ? `${equipButtonHtml}
+                       <button type="button" class="btn-danger-outline btn-compact" data-action="drop-all">${dropVerb}</button>`
+                    : `${isConsumable || isRepairMaterial ? `<button type="button" class="btn-primary btn-compact" data-action="use" title="${isRepairMaterial ? "Equip an Iron Hammer, then spend this to mend a nearby damaged structure (~2s)" : "Use"}">${isRepairMaterial ? "Repair" : "Use"}</button>` : ""}
+                   ${equipButtonHtml}
                    ${item.quantity > 1
-                        ? `<button type="button" class="btn-secondary btn-compact" data-action="move-one">Move 1</button>
+                        ? `<button type="button" class="btn-secondary btn-compact" data-action="move-qty" title="Move the chosen quantity">Move</button>
                            <button type="button" class="btn-secondary btn-compact" data-action="move-all">Move All</button>
-                           <button type="button" class="btn-danger-outline btn-compact" data-action="drop-one">${isPlaceableProp ? "Place 1" : "Drop 1"}</button>`
+                           <button type="button" class="btn-danger-outline btn-compact" data-action="drop-qty" title="${dropVerb} the chosen quantity">${dropVerb}</button>
+                           <button type="button" class="btn-danger-outline btn-compact" data-action="drop-all">${dropVerb} All</button>`
                         : `<button type="button" class="btn-secondary btn-compact" data-action="move-all">Move</button>
-                           <button type="button" class="btn-danger-outline btn-compact" data-action="drop-all">${isPlaceableProp ? "Place" : "Drop"}</button>`}`;
+                           <button type="button" class="btn-danger-outline btn-compact" data-action="drop-all">${dropVerb}</button>`}`;
 
             card.innerHTML = `
                 <div class="inv-item-main">
@@ -376,15 +427,17 @@ export class InventoryWindow {
                             ${item.quantity > 1 ? `<span class="badge badge-ok">&times;${item.quantity}</span>` : ""}
                             <span class="badge badge-muted">${escapeHtml(item.sizeCategory)} &bull; Bulk ${item.bulk}</span>
                             ${auraBadge}
+                            ${actionBadges}
                         </div>
                         <span class="inv-item-desc">${escapeHtml(item.description)}</span>
                         <span class="inv-item-stats">${item.totalWeight.toFixed(2)} kg total (${item.unitWeight.toFixed(2)} kg ea) &bull; ${escapeHtml(item.category)}</span>
                     </div>
                 </div>
                 <div class="inv-item-controls">
-                    <select class="compact-select inv-dest-select" aria-label="Destination storage">
+                    ${isEquipment ? "" : `<select class="compact-select inv-dest-select" aria-label="Destination storage">
                         ${destOptions}
-                    </select>
+                    </select>`}
+                    ${quantityFieldHtml}
                     ${actionButtonsHtml}
                 </div>
             `;
@@ -401,16 +454,33 @@ export class InventoryWindow {
                 void this.runAction(() => this.cb.useItem(container.containerId, item.itemId));
             });
 
+            card.querySelector<HTMLButtonElement>('[data-action="equip"]')?.addEventListener("click", () => {
+                void this.runAction(() => this.cb.equipItem(container.containerId, item.itemId));
+            });
+
+            card.querySelector<HTMLButtonElement>('[data-action="unequip"]')?.addEventListener("click", () => {
+                void this.runAction(() => this.cb.unequipItem(item.itemId));
+            });
+
             card.querySelector<HTMLButtonElement>('[data-action="pickup"]')?.addEventListener("click", () => {
                 void this.runAction(() =>
                     this.cb.pickupGroundItem(container.containerId, destSelect?.value || null)
                 );
             });
 
-            card.querySelector<HTMLButtonElement>('[data-action="move-one"]')?.addEventListener("click", () => {
+            const qtyInput = card.querySelector<HTMLInputElement>(".inv-qty-input");
+            qtyInput?.addEventListener("change", () => {
+                qtyInput.value = String(readChosenQuantity(card, item.quantity));
+            });
+            qtyInput?.addEventListener("keydown", (event) => {
+                event.stopPropagation();
+            });
+
+            card.querySelector<HTMLButtonElement>('[data-action="move-qty"]')?.addEventListener("click", () => {
                 if (!destSelect?.value) return;
+                const quantity = readChosenQuantity(card, item.quantity);
                 void this.runAction(() =>
-                    this.cb.transferItem(container.containerId, item.itemId, destSelect.value, 1)
+                    this.cb.transferItem(container.containerId, item.itemId, destSelect.value, quantity)
                 );
             });
 
@@ -421,8 +491,9 @@ export class InventoryWindow {
                 );
             });
 
-            card.querySelector<HTMLButtonElement>('[data-action="drop-one"]')?.addEventListener("click", () => {
-                void this.runAction(() => this.cb.dropItem(container.containerId, item.itemId, 1));
+            card.querySelector<HTMLButtonElement>('[data-action="drop-qty"]')?.addEventListener("click", () => {
+                const quantity = readChosenQuantity(card, item.quantity);
+                void this.runAction(() => this.cb.dropItem(container.containerId, item.itemId, quantity));
             });
 
             card.querySelector<HTMLButtonElement>('[data-action="drop-all"]')?.addEventListener("click", () => {

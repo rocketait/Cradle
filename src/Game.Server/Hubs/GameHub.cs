@@ -398,9 +398,109 @@ public sealed class GameHub : Hub
             out var result,
             out var modified);
 
-        if (ok && modified is not null)
+        if (ok)
         {
-            await _inventoryRepository.UpsertContainerAsync(modified).ConfigureAwait(false);
+            if (modified is not null)
+            {
+                await _inventoryRepository.UpsertContainerAsync(modified).ConfigureAwait(false);
+            }
+
+            // Always push a snapshot on success so timed actions (e.g. Repair cast start) update the HUD bar.
+            var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+            if (snap is not null)
+            {
+                await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Equips an item into its Paper Doll slot, swapping out whatever occupied that slot.
+    /// </summary>
+    public async Task<InventoryActionResult> EquipItem(Guid sourceContainerId, Guid itemId)
+    {
+        var ok = _tickEngine.TryEquipItem(
+            Context.ConnectionId,
+            sourceContainerId,
+            itemId,
+            out var result,
+            out var modified);
+
+        if (ok)
+        {
+            await SaveContainersAndPushSnapshotAsync(modified).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Unequips an item from its Paper Doll slot into <paramref name="preferredDestContainerId"/> or the
+    /// first personal container with room.
+    /// </summary>
+    public async Task<InventoryActionResult> UnequipItem(Guid itemId, Guid? preferredDestContainerId)
+    {
+        var ok = _tickEngine.TryUnequipItem(
+            Context.ConnectionId,
+            itemId,
+            preferredDestContainerId,
+            out var result,
+            out var modified);
+
+        if (ok)
+        {
+            await SaveContainersAndPushSnapshotAsync(modified).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    private async Task SaveContainersAndPushSnapshotAsync(IReadOnlyList<InventoryContainer> modified)
+    {
+        if (modified.Count > 0)
+        {
+            await _inventoryRepository.SaveContainersAsync(modified).ConfigureAwait(false);
+        }
+
+        var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+        if (snap is not null)
+        {
+            await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Performs an equipped weapon/tool action (Attack, Dig, Flatten, Raise, Mine) from the ability hotbar.
+    /// Terrain-sculpting tools persist heightmap changes to SQL immediately.
+    /// </summary>
+    public async Task<InventoryActionResult> UseItemAction(Guid containerId, Guid itemId, string actionId)
+    {
+        var ok = _tickEngine.TryUseItemAction(
+            Context.ConnectionId,
+            containerId,
+            itemId,
+            actionId,
+            out var result,
+            out var terrainUpserted,
+            out var terrainRemoved);
+
+        if (ok)
+        {
+            if (terrainUpserted.Count > 0)
+            {
+                await _worldTileRepository.UpsertTerrainVerticesAsync(terrainUpserted).ConfigureAwait(false);
+            }
+
+            if (terrainRemoved.Count > 0)
+            {
+                var zoneId = _tickEngine.TryGetCharacterState(Context.ConnectionId, out var ch) && ch is not null
+                    ? ch.ZoneId
+                    : "StartingValley_Center";
+                await _worldTileRepository.DeleteTerrainVerticesAsync(zoneId, terrainRemoved).ConfigureAwait(false);
+            }
+
             var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
             if (snap is not null)
             {

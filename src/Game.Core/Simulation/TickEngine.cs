@@ -1911,6 +1911,13 @@ public sealed partial class TickEngine
             player.StrikerCooldownRemaining = MathF.Max(0f, player.StrikerCooldownRemaining - dt);
         }
 
+        if (player.ItemActionCooldownRemaining > 0f)
+        {
+            player.ItemActionCooldownRemaining = MathF.Max(0f, player.ItemActionCooldownRemaining - dt);
+        }
+
+        StepPendingRepairLocked(player, dt);
+
         if (player.CoreSwitchStressWindow > 0f)
         {
             player.CoreSwitchStressWindow = MathF.Max(0f, player.CoreSwitchStressWindow - dt);
@@ -3303,7 +3310,18 @@ public sealed partial class TickEngine
             CyclingFlow: viewer.Circulator.ToSnapshot(),
             TechniqueWeave: viewer.Weaver.ToSnapshot(rulerAuraOk),
             Techniques: techniqueSummaries,
-            ActiveEnforcer: activeEnforcerSnap);
+            ActiveEnforcer: activeEnforcerSnap,
+            EquippedActions: BuildEquippedActionSnapshotsLocked(ch.Id),
+            ItemActionCooldownRemaining: MathF.Round(viewer.ItemActionCooldownRemaining, 2),
+            RepairCastRemaining: viewer.PendingRepair is { RemainingSeconds: > 0f }
+                ? MathF.Round(viewer.PendingRepair.RemainingSeconds, 2)
+                : 0f,
+            RepairCastTotal: viewer.PendingRepair is { RemainingSeconds: > 0f }
+                ? MathF.Round(viewer.PendingRepair.TotalSeconds, 2)
+                : 0f,
+            RepairCastLabel: viewer.PendingRepair is { RemainingSeconds: > 0f }
+                ? viewer.PendingRepair.Label
+                : null);
 
         IReadOnlyList<VitalAuraCell>? auraCells = ruleSet.CanPerceiveVitalAura
             ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius, GetAuraRelativeZ(ch))
@@ -3420,6 +3438,8 @@ public sealed partial class TickEngine
         public CoreAction ActiveAction { get; set; } = CoreAction.None;
         public float BurnSecondsRemaining { get; set; }
         public float StrikerCooldownRemaining { get; set; }
+        public float ItemActionCooldownRemaining { get; set; }
+        public PendingRepairCast? PendingRepair { get; set; }
         public float CoreSwitchStressWindow { get; set; }
         public string AuraResonanceStatus { get; set; } = "Neutral";
         public string LastAmbientAspect { get; set; } = AuraAspects.Pure;
@@ -3505,6 +3525,20 @@ public sealed partial class TickEngine
         public float MoveSpeedBonus { get; init; }
         public float StrikePowerBonus { get; init; }
         public float StrainReduction { get; init; }
+    }
+
+    private sealed class PendingRepairCast
+    {
+        public required string ZoneId { get; init; }
+        public required int TileX { get; init; }
+        public required int TileY { get; init; }
+        public required float Z { get; init; }
+        public required string MaterialId { get; init; }
+        public required string Label { get; init; }
+        public required float TotalSeconds { get; init; }
+        public float RemainingSeconds { get; set; }
+        public Guid? PreferredContainerId { get; init; }
+        public Guid? PreferredItemId { get; init; }
     }
 
     private sealed class ActiveForgedConstruct(

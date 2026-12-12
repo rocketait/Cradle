@@ -10,6 +10,10 @@ public interface IInventoryRepository
 {
     Task<IReadOnlyList<ItemDefinition>> GetAllItemDefinitionsAsync(CancellationToken ct = default);
 
+    /// <summary>
+    /// Inserts missing catalog rows and backfills empty <see cref="ItemDefinition.ActionsJson"/> /
+    /// <see cref="ItemDefinition.EquipSlot"/> from starter defs.
+    /// </summary>
     Task<bool> SeedItemDefinitionsIfEmptyAsync(IEnumerable<ItemDefinition> definitions, CancellationToken ct = default);
 
     Task<IReadOnlyList<InventoryContainer>> EnsurePersonalContainersAsync(

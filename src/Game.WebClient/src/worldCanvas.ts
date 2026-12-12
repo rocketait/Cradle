@@ -1,6 +1,7 @@
 import {
     CoreOperationResult,
     DamageEventSnapshot,
+    EquippedItemActionSnapshot,
     ForgedConstructSnapshot,
     PlayerCharacterDto,
     PlayerCoreSnapshot,
@@ -19,6 +20,14 @@ import { getTerrainVertexZ, sampleTerrainHeight } from "./terrainHeightmap.js";
 /**
  * Spatial grid constants matching Game.Core.Spatial.ChunkCoord (16x16 units per chunk).
  */
+const HOTBAR_SLOT_COUNT = 8;
+
+type HotbarEntry =
+    | { type: "technique"; technique: PlayerTechniqueSummarySnapshot }
+    | { type: "item"; action: EquippedItemActionSnapshot };
+
+export type UseEquippedActionCallback = (action: EquippedItemActionSnapshot) => Promise<{ success: boolean; message: string }>;
+
 const PIXELS_PER_UNIT = 48;
 const ELEVATION_PX = 24;
 const WALL_HEIGHT_PX = 24;
@@ -101,6 +110,8 @@ export interface WorldHudElements {
     breakthroughButton: HTMLButtonElement;
     techniqueHotbar: HTMLElement;
     enforcerBanner: HTMLElement;
+    actionTimer: HTMLElement;
+    actionTimerFill: HTMLElement;
     castToast: HTMLElement;
     buildToggleButton: HTMLButtonElement;
     buildBar: HTMLElement;
@@ -184,6 +195,8 @@ export class WorldCanvasRenderer {
     private worldContainers: WorldContainerSnapshot[] = [];
     private onOpenInventoryContainer: ((containerId: string) => void) | null = null;
     private onPickupWorldItem: ((containerId: string) => Promise<void>) | null = null;
+    private onUseEquippedAction: UseEquippedActionCallback | null = null;
+    private hotbarEntries: HotbarEntry[] = [];
     private worldTiles: WorldTileSnapshot[] = [];
     private damageEvents: DamageEventSnapshot[] = [];
     private readonly terrainOverrides = new Map<string, number>();
@@ -191,6 +204,8 @@ export class WorldCanvasRenderer {
     private lastCoreIdsKey = "";
     private lastTechBarKey = "";
     private castToastTimer: number | null = null;
+    /** Client-side action cast bar (repair, etc.) — driven by server snapshots, smoothed locally. */
+    private activeActionTimer: { label: string; totalSeconds: number; endsAtMs: number } | null = null;
 
     private cameraX = 0;
     private cameraY = 0;
@@ -286,6 +301,10 @@ export class WorldCanvasRenderer {
         this.onPickupWorldItem = handler;
     }
 
+    public setUseEquippedActionHandler(handler: UseEquippedActionCallback): void {
+        this.onUseEquippedAction = handler;
+    }
+
     public mount(character: PlayerCharacterDto): void {
         this.unmount();
 
@@ -377,6 +396,7 @@ export class WorldCanvasRenderer {
         };
         this.lastCoreIdsKey = "";
         this.lastTechBarKey = "";
+        this.hotbarEntries = [];
         this.activeEffects = [];
         this.forgedConstructs = [];
         this.rulerZones = [];
@@ -529,6 +549,8 @@ export class WorldCanvasRenderer {
         this.resetTouchStick();
         this.entities.clear();
         this.selfCore = null;
+        this.activeActionTimer = null;
+        this.hotbarEntries = [];
         this.auraCells = null;
         this.activeEffects = [];
         this.worldTiles = [];
@@ -707,13 +729,13 @@ export class WorldCanvasRenderer {
             return;
         }
 
-        // Number keys 1–8 cast bound Sacred Arts techniques (Striker / Enforcer / Forger / Ruler)
+        // Number keys 1–8: bound Sacred Arts techniques first, then equipped weapon/tool abilities.
         if (/^[1-8]$/.test(key) && !event.repeat) {
             const slotIdx = Number.parseInt(key, 10) - 1;
-            const bound = this.selfCore?.techniques?.[slotIdx];
-            if (bound) {
+            const entry = this.hotbarEntries[slotIdx];
+            if (entry) {
                 event.preventDefault();
-                this.triggerBoundTechnique(bound.id);
+                this.triggerHotbarEntry(entry);
                 return;
             }
         }
@@ -1907,6 +1929,7 @@ export class WorldCanvasRenderer {
 
         this.interpolateEntities(dt);
         this.drawFrame();
+        this.renderActionTimer();
         this.updateFps(now);
 
         this.rafId = requestAnimationFrame(this.frameLoop);
@@ -2384,6 +2407,9 @@ export class WorldCanvasRenderer {
             this.drawBuildPreview(ctx, w, h, this.hoverTileX, this.hoverTileY, this.buildBrushZ);
         }
 
+        // 5. Timed action cast bar over the local character (phone-friendly, always in view)
+        this.drawWorldActionTimer(ctx, w, h);
+
         this.drawCornerWatermark(ctx, w, h);
     }
 
@@ -2483,11 +2509,21 @@ export class WorldCanvasRenderer {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "btn-primary btn-compact";
-        btn.textContent = `Repair with ${material}`;
-        btn.title = "Spend one matching material from your bags. Stand next to the structure.";
+        const hasHammer = (this.selfCore?.equippedActions ?? []).some((a) => a.kind === "Repair");
+        btn.textContent = hasHammer ? `Repair with ${material}` : `Equip hammer to repair`;
+        btn.disabled = !hasHammer;
+        btn.title = hasHammer
+            ? `Spend one ${material} from your bags. Hold still with your Iron Hammer equipped (~2s).`
+            : "Equip an Iron Hammer on your Paper Doll, then repair with matching materials.";
         btn.addEventListener("click", () => {
+            if (!hasHammer) {
+                return;
+            }
             void this.onRepairStructure!(tile.tileX, tile.tileY, tile.z).then((res) => {
                 this.showCastToast(res.message, !res.success);
+                if (res.success) {
+                    this.beginActionTimerFromMessage(res.message, "Repairing…");
+                }
             });
         });
         bar.appendChild(btn);
@@ -3944,7 +3980,7 @@ export class WorldCanvasRenderer {
             `Core Stretch: Over ${overEffPct}% • Deficit ${underEffPct}% (Swing @ ${swingPct}%)`;
 
         // Sync Bound Techniques hotbar (scoped to active core!) & Active Enforcer Banner
-        this.syncTechniqueHotbar(core.activeCoreId, core.techniques ?? []);
+        this.syncAbilityHotbar(core);
         if (core.activeEnforcer) {
             const enf = core.activeEnforcer;
             this.hud.enforcerBanner.textContent =
@@ -3953,6 +3989,9 @@ export class WorldCanvasRenderer {
         } else {
             this.hud.enforcerBanner.classList.add("hidden");
         }
+
+        this.syncActionTimerFromCore(core);
+        this.renderActionTimer();
 
         // Action buttons & Breakthrough state
         this.hud.breakthroughButton.classList.toggle("hidden", !core.canBreakthrough);
@@ -3997,24 +4036,198 @@ export class WorldCanvasRenderer {
         }
     }
 
-    private syncTechniqueHotbar(activeCoreId: string, techniques: PlayerTechniqueSummarySnapshot[]): void {
-        const key = `${activeCoreId}|` + techniques.map((t) => `${t.id}:${t.name}:${t.techniqueType}`).join("|");
+    private syncAbilityHotbar(core: PlayerCoreSnapshot): void {
+        const techniques = core.techniques ?? [];
+        const itemActions = core.equippedActions ?? [];
+        const key = `${core.activeCoreId}|`
+            + techniques.map((t) => `${t.id}:${t.name}:${t.techniqueType}`).join("|")
+            + "#"
+            + itemActions.map((a) => `${a.itemId}:${a.actionId}`).join("|");
         if (key === this.lastTechBarKey) {
             return;
         }
         this.lastTechBarKey = key;
-        this.hud.techniqueHotbar.innerHTML = "";
-        this.hud.techniqueHotbar.classList.toggle("hidden", techniques.length === 0);
 
-        techniques.forEach((tech, idx) => {
+        const entries: HotbarEntry[] = [
+            ...techniques.map((technique): HotbarEntry => ({ type: "technique", technique })),
+            ...itemActions.map((action): HotbarEntry => ({ type: "item", action }))
+        ].slice(0, HOTBAR_SLOT_COUNT);
+        this.hotbarEntries = entries;
+
+        this.hud.techniqueHotbar.innerHTML = "";
+        this.hud.techniqueHotbar.classList.toggle("hidden", entries.length === 0);
+
+        entries.forEach((entry, idx) => {
             const btn = document.createElement("button");
             btn.type = "button";
-            btn.className = "tech-hotbar-btn";
-            btn.title = `${tech.name} (${tech.aspect} ${tech.techniqueType}) • Cost ${tech.madraCost.toFixed(0)} Madra`;
-            btn.innerHTML = `<span>${tech.name}</span><small>${idx + 1}</small>`;
-            btn.addEventListener("click", () => this.triggerBoundTechnique(tech.id));
+            const label = document.createElement("span");
+            const slotKey = document.createElement("small");
+            slotKey.textContent = String(idx + 1);
+
+            if (entry.type === "technique") {
+                const tech = entry.technique;
+                btn.className = "tech-hotbar-btn";
+                btn.title = `${tech.name} (${tech.aspect} ${tech.techniqueType}) • Cost ${tech.madraCost.toFixed(0)} Madra`;
+                label.textContent = tech.name;
+            } else {
+                const action = entry.action;
+                btn.className = "tech-hotbar-btn tech-hotbar-btn-item";
+                btn.title = `${action.itemName}: ${action.label} (${action.kind}${action.aspect ? ` • ${action.aspect}` : ""}) • Range ${action.range.toFixed(1)}`;
+                label.textContent = `${action.iconGlyph} ${action.label}`;
+            }
+
+            btn.append(label, slotKey);
+            btn.addEventListener("click", () => this.triggerHotbarEntry(entry));
             this.hud.techniqueHotbar.appendChild(btn);
         });
+    }
+
+    private triggerHotbarEntry(entry: HotbarEntry): void {
+        if (entry.type === "technique") {
+            this.triggerBoundTechnique(entry.technique.id);
+            return;
+        }
+
+        if (!this.onUseEquippedAction) {
+            return;
+        }
+        void this.onUseEquippedAction(entry.action).then((res) => {
+            this.showCastToast(res.message, !res.success);
+            if (res.success && entry.action.kind === "Repair") {
+                this.beginActionTimerFromMessage(res.message, `Repairing…`);
+            }
+        });
+    }
+
+    private syncActionTimerFromCore(core: PlayerCoreSnapshot): void {
+        const remaining = core.repairCastRemaining ?? 0;
+        const total = core.repairCastTotal ?? 0;
+        if (remaining > 0.02 && total > 0.02) {
+            const label = `Repairing ${core.repairCastLabel ?? "structure"}…`;
+            const endsAtMs = performance.now() + remaining * 1000;
+            // Prefer a longer server remaining so we don't shrink the bar on late snapshots.
+            if (!this.activeActionTimer || this.activeActionTimer.endsAtMs < endsAtMs - 80) {
+                this.activeActionTimer = { label, totalSeconds: total, endsAtMs };
+            } else {
+                this.activeActionTimer.label = label;
+                this.activeActionTimer.totalSeconds = total;
+            }
+        } else if (this.activeActionTimer && (core.repairCastRemaining ?? 0) <= 0.02) {
+            this.activeActionTimer = null;
+        }
+    }
+
+    /** Public so Inventory / other UI can kick the cast bar when a timed action starts. */
+    public beginActionTimerFromMessage(message: string, fallbackLabel = "Working…"): void {
+        const match = /Repairing\s+(.+?)(?:…|\.\.\.)\s*\(([0-9]+(?:\.[0-9]+)?)s\)/i.exec(message)
+            ?? /\(([0-9]+(?:\.[0-9]+)?)s\)/.exec(message);
+        let label = fallbackLabel;
+        let seconds = 2.2;
+        if (match && match.length >= 3 && match[2]) {
+            label = `Repairing ${match[1]}…`;
+            seconds = Number(match[2]);
+        } else if (match && match[1] && /Repairing/i.test(message)) {
+            seconds = Number(match[1]);
+            const nameMatch = /Repairing\s+([^(…\.]+)/i.exec(message);
+            if (nameMatch) {
+                label = `Repairing ${nameMatch[1].trim()}…`;
+            }
+        } else if (/Repairing/i.test(message)) {
+            label = message.replace(/\s*\([^)]*\)\s*$/, "").trim() || fallbackLabel;
+        }
+        if (!Number.isFinite(seconds) || seconds <= 0) {
+            seconds = 2.2;
+        }
+        this.activeActionTimer = {
+            label,
+            totalSeconds: seconds,
+            endsAtMs: performance.now() + seconds * 1000
+        };
+        this.renderActionTimer();
+    }
+
+    private renderActionTimer(): void {
+        const timerEl = this.hud.actionTimer;
+        const fillEl = this.hud.actionTimerFill;
+        if (!timerEl || !fillEl) {
+            return;
+        }
+
+        const timer = this.activeActionTimer;
+        if (!timer) {
+            timerEl.classList.add("hidden");
+            fillEl.style.width = "0%";
+            return;
+        }
+
+        const remainingMs = timer.endsAtMs - performance.now();
+        if (remainingMs <= 0) {
+            this.activeActionTimer = null;
+            timerEl.classList.add("hidden");
+            fillEl.style.width = "100%";
+            return;
+        }
+
+        const remaining = remainingMs / 1000;
+        const progress = Math.min(1, Math.max(0, 1 - remaining / timer.totalSeconds));
+        const labelEl = timerEl.querySelector(".action-timer-label");
+        const etaEl = timerEl.querySelector(".action-timer-eta");
+        if (labelEl) {
+            labelEl.textContent = timer.label;
+        }
+        if (etaEl) {
+            etaEl.textContent = `${remaining.toFixed(1)}s`;
+        }
+        fillEl.style.width = `${(progress * 100).toFixed(1)}%`;
+        timerEl.classList.remove("hidden");
+    }
+
+    private drawWorldActionTimer(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+        const timer = this.activeActionTimer;
+        if (!timer) {
+            return;
+        }
+
+        const remainingMs = timer.endsAtMs - performance.now();
+        if (remainingMs <= 0) {
+            return;
+        }
+
+        const remaining = remainingMs / 1000;
+        const progress = Math.min(1, Math.max(0, 1 - remaining / timer.totalSeconds));
+
+        let sx = width * 0.5;
+        let sy = height * 0.42;
+        for (const entity of this.entities.values()) {
+            if (entity.isLocal) {
+                sx = this.worldToScreenX(entity.renderX, width);
+                sy = this.worldToScreenY(entity.renderY, height, entity.renderZ) - 42;
+                break;
+            }
+        }
+
+        const barW = Math.min(160, Math.max(120, width * 0.42));
+        const barH = 12;
+        const x = sx - barW * 0.5;
+        const y = Math.max(8, sy);
+
+        ctx.save();
+        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+        ctx.fillRect(x - 4, y - 16, barW + 8, barH + 22);
+        ctx.fillStyle = "#fde68a";
+        ctx.font = "bold 11px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(`${timer.label} ${remaining.toFixed(1)}s`, sx, y - 2);
+
+        ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
+        ctx.fillRect(x, y, barW, barH);
+        ctx.fillStyle = "#fbbf24";
+        ctx.fillRect(x, y, barW * progress, barH);
+        ctx.strokeStyle = "#fbbf24";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x, y, barW, barH);
+        ctx.restore();
     }
 
     private triggerBoundTechnique(techniqueId: string): void {

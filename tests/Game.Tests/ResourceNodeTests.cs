@@ -81,6 +81,20 @@ public sealed class ResourceNodeTests
             null,
             out var grantMessage,
             out _));
+        Assert.True(engine.TryGrantItemToCharacter(
+            woodcutter.Id,
+            ResourceDropRules.IronHammerId,
+            1,
+            null,
+            out _,
+            out _));
+
+        var inv = engine.GetCharacterInventory("conn-chop")!;
+        var backpack = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.Backpack);
+        var hammer = Assert.Single(backpack.Items, i => i.ItemDefinitionId == ResourceDropRules.IronHammerId);
+        Assert.True(engine.TryEquipItem("conn-chop", backpack.ContainerId, hammer.ItemId, out var equip, out _));
+        Assert.True(equip.Success, equip.Message);
+
         Assert.True(engine.TryRepairStructure(
             "conn-chop",
             0,
@@ -88,10 +102,113 @@ public sealed class ResourceNodeTests
             0f,
             out var repair,
             out _,
-            out var repaired));
+            out var repairedImmediate));
         Assert.True(repair.Success, repair.Message);
-        Assert.NotNull(repaired);
-        Assert.True(repaired!.Health >= 40f + ResourceDropRules.RepairHealthPerItem - 0.1f, grantMessage);
+        Assert.Null(repairedImmediate);
+        Assert.Contains("Repairing", repair.Message, StringComparison.OrdinalIgnoreCase);
+
+        var casting = engine.BuildWorldSnapshotForConnection("conn-chop")!.SelfCore!;
+        Assert.True(casting.RepairCastRemaining > 0f);
+        Assert.Equal(WorldTileTypes.WoodWall, casting.RepairCastLabel);
+
+        var healthBefore = map.GetTilesInRadius("StartingValley_Center", 0.5f, 2.5f, 0f, 0.2f, 0.2f)
+            .Single(t => t.TileX == 0 && t.TileY == 2)
+            .Health;
+
+        // Advance past the ~2.2s repair cast.
+        for (var i = 0; i < 90; i++)
+        {
+            engine.StepOnce();
+        }
+
+        var repaired = map.GetTilesInRadius("StartingValley_Center", 0.5f, 2.5f, 0f, 0.2f, 0.2f)
+            .Single(t => t.TileX == 0 && t.TileY == 2);
+        Assert.True(
+            repaired.Health >= healthBefore + ResourceDropRules.RepairHealthPerItem - 0.1f,
+            grantMessage);
+        Assert.Equal(0f, engine.BuildWorldSnapshotForConnection("conn-chop")!.SelfCore!.RepairCastRemaining);
+    }
+
+    [Fact]
+    public void IronHammer_RepairAbility_RequiresEquipAndSpendsMaterialAfterCast()
+    {
+        var map = new WorldMap();
+        map.SetTile("StartingValley_Center", 0, 1, 0f, WorldTileTypes.StoneWall, health: 50f, maxHealth: 220f);
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        engine.LoadItemCatalog(InventoryRules.BuildStarterItemDefinitions());
+
+        var player = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Carpenter",
+            Stage = "Copper",
+            CoreDensity = 120f,
+            ZoneId = "StartingValley_Center",
+            X = 0.5f,
+            Y = 0.5f,
+            Z = 0f
+        };
+        engine.LoadPersonalContainers(player.Id, InventoryRules.BuildDefaultPersonalContainers(player.Id));
+        engine.EnterWorld("conn-hammer", player);
+
+        var inv = engine.GetCharacterInventory("conn-hammer")!;
+        var backpack = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.Backpack);
+        var hammer = Assert.Single(backpack.Items, i => i.ItemDefinitionId == ResourceDropRules.IronHammerId);
+        Assert.Contains(hammer.Actions, a => a.Kind == ItemActionKinds.Repair && a.CastSeconds > 0f);
+
+        Assert.True(engine.TryGrantItemToCharacter(player.Id, ResourceDropRules.RoughStoneId, 2, null, out _, out _));
+
+        // Hotbar Repair fails until the hammer is equipped.
+        Assert.False(engine.TryUseItemAction(
+            "conn-hammer",
+            backpack.ContainerId,
+            hammer.ItemId,
+            "repair",
+            out var locked,
+            out _,
+            out _));
+        Assert.Contains("Equip", locked.Message, StringComparison.OrdinalIgnoreCase);
+
+        Assert.True(engine.TryEquipItem("conn-hammer", backpack.ContainerId, hammer.ItemId, out _, out _));
+        var equipment = Assert.Single(
+            engine.GetCharacterInventory("conn-hammer")!.Containers,
+            c => c.ContainerType == ContainerTypes.Equipment);
+        var equipped = Assert.Single(equipment.Items);
+
+        engine.SetPlayerInput("conn-hammer", new MovementInput(0f, 1f));
+        engine.StepOnce();
+        engine.SetPlayerInput("conn-hammer", MovementInput.Zero);
+
+        Assert.True(engine.TryUseItemAction(
+            "conn-hammer",
+            equipment.ContainerId,
+            equipped.ItemId,
+            "repair",
+            out var started,
+            out _,
+            out _));
+        Assert.True(started.Success, started.Message);
+
+        var stoneBefore = engine.GetCharacterInventory("conn-hammer")!
+            .Containers.SelectMany(c => c.Items)
+            .Where(i => i.ItemDefinitionId == ResourceDropRules.RoughStoneId)
+            .Sum(i => i.Quantity);
+
+        for (var i = 0; i < 60; i++)
+        {
+            engine.StepOnce();
+        }
+
+        var wall = map.GetTilesInRadius("StartingValley_Center", 0.5f, 1.5f, 0f, 0.2f, 0.2f)
+            .Single(t => t.TileX == 0 && t.TileY == 1);
+        Assert.True(wall.Health >= 50f + ResourceDropRules.RepairHealthPerItem - 0.1f);
+
+        var stoneAfter = engine.GetCharacterInventory("conn-hammer")!
+            .Containers.SelectMany(c => c.Items)
+            .Where(i => i.ItemDefinitionId == ResourceDropRules.RoughStoneId)
+            .Sum(i => i.Quantity);
+        Assert.Equal(stoneBefore - 1, stoneAfter);
     }
 
     [Fact]

@@ -14,6 +14,8 @@ CREATE TABLE [dbo].[ItemDefinitions]
     [EmittedAuraStrength] REAL          NOT NULL CONSTRAINT [DF_ItemDefinitions_EmittedAuraStrength] DEFAULT (0),
     [IconGlyph]           NVARCHAR(16)  NOT NULL,
     [ColorHex]            NVARCHAR(16)  NOT NULL,
+    [ActionsJson]         NVARCHAR(MAX) NULL,
+    [EquipSlot]           NVARCHAR(16)  NULL,
 
     CONSTRAINT [PK_ItemDefinitions] PRIMARY KEY CLUSTERED ([Id] ASC)
 );

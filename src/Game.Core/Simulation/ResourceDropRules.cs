@@ -14,6 +14,11 @@ public static class ResourceDropRules
     /// <summary>Health restored to a damaged structure by one matching material.</summary>
     public const float RepairHealthPerItem = 90f;
 
+    /// <summary>Default wind-up when repairing (overridden by the equipped hammer's CastSeconds).</summary>
+    public const float DefaultRepairCastSeconds = 2.2f;
+
+    public const string IronHammerId = "iron-hammer";
+
     public readonly record struct ResourceDrop(string ItemId, int Quantity);
 
     public static bool IsRepairMaterial(string? itemId) =>

@@ -270,4 +270,182 @@ public sealed class InventoryTests
         Assert.True(deleted);
         Assert.Equal(fruit.Quantity, Assert.Single(destAfter!.Items, i => i.ItemDefinitionId == "orus-fruit").Quantity);
     }
+
+    [Fact]
+    public void StackTransfer_AndFullStackDrop_HonorRequestedQuantity()
+    {
+        var map = new WorldMap();
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+
+        var player = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "StackMover",
+            Stage = "Copper",
+            CoreDensity = 100f,
+            ZoneId = "StartingValley_Center",
+            X = 0f,
+            Y = 0f,
+            Z = 0f
+        };
+        engine.LoadPersonalContainers(player.Id, InventoryRules.BuildDefaultPersonalContainers(player.Id));
+        engine.EnterWorld("conn-stack", player);
+
+        var inv = engine.GetCharacterInventory("conn-stack")!;
+        var pockets = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.Pockets);
+        var backpack = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.Backpack);
+        var scales = Assert.Single(pockets.Items, i => i.ItemDefinitionId == "lowgrade-scale");
+        Assert.True(scales.Quantity >= 4);
+
+        // Move a chosen partial quantity, leaving the rest in Pockets.
+        Assert.True(engine.TryTransferItem("conn-stack", pockets.ContainerId, scales.ItemId, backpack.ContainerId, 3, out var moveRes, out _));
+        Assert.True(moveRes.Success);
+        Assert.Equal(scales.Quantity - 3, Assert.Single(
+            Assert.Single(moveRes.Inventory!.Containers, c => c.ContainerId == pockets.ContainerId).Items,
+            i => i.ItemDefinitionId == "lowgrade-scale").Quantity);
+        Assert.Equal(3, Assert.Single(
+            Assert.Single(moveRes.Inventory.Containers, c => c.ContainerId == backpack.ContainerId).Items,
+            i => i.ItemDefinitionId == "lowgrade-scale").Quantity);
+
+        var fruit = Assert.Single(pockets.Items, i => i.ItemDefinitionId == "orus-fruit");
+        Assert.True(fruit.Quantity >= 2);
+
+        // Drop the whole stack in one action so the UI can offer Drop All / Place All.
+        Assert.True(engine.TryDropItem("conn-stack", pockets.ContainerId, fruit.ItemId, fruit.Quantity, out var dropRes, out var srcAfter, out var ground));
+        Assert.True(dropRes.Success);
+        Assert.NotNull(ground);
+        Assert.DoesNotContain(srcAfter!.Items, i => i.ItemDefinitionId == "orus-fruit");
+        Assert.Equal(fruit.Quantity, Assert.Single(ground!.Items).Quantity);
+
+        Assert.True(engine.TryPickupGroundItem("conn-stack", ground.Id, pockets.ContainerId, out var pickRes, out var destAfter, out var deleted));
+        Assert.True(pickRes.Success);
+        Assert.True(deleted);
+        Assert.Equal(fruit.Quantity, Assert.Single(destAfter!.Items, i => i.ItemDefinitionId == "orus-fruit").Quantity);
+    }
+
+    [Fact]
+    public void WeaponAndToolActions_ExposeCatalogAndSculptTerrainAhead()
+    {
+        var map = new WorldMap();
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        engine.LoadItemCatalog(InventoryRules.BuildStarterItemDefinitions());
+
+        var player = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "ToolUser",
+            Stage = "Copper",
+            CoreDensity = 120f,
+            ZoneId = "StartingValley_Center",
+            X = 0f,
+            Y = 0f,
+            Z = 0f
+        };
+        engine.LoadPersonalContainers(player.Id, InventoryRules.BuildDefaultPersonalContainers(player.Id));
+        engine.EnterWorld("conn-tools", player);
+
+        var inv = engine.GetCharacterInventory("conn-tools")!;
+        var backpack = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.Backpack);
+        var sword = Assert.Single(backpack.Items, i => i.ItemDefinitionId == "forged-iron-sword");
+        var shovel = Assert.Single(backpack.Items, i => i.ItemDefinitionId == "iron-shovel");
+
+        Assert.Contains(sword.Actions, a => a.Id == "slash" && a.Kind == ItemActionKinds.Attack);
+        Assert.Contains(shovel.Actions, a => a.Id == "dig" && a.Kind == ItemActionKinds.Dig);
+        Assert.Contains(shovel.Actions, a => a.Id == "flatten" && a.Kind == ItemActionKinds.Flatten);
+
+        // Abilities are locked while the gear sits in storage.
+        Assert.False(engine.TryUseItemAction("conn-tools", backpack.ContainerId, sword.ItemId, "slash", out var lockedRes, out _, out _));
+        Assert.Contains("Equip", lockedRes.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(engine.BuildWorldSnapshotForConnection("conn-tools")!.SelfCore!.EquippedActions ?? []);
+
+        // Equipment cannot be filled by a plain transfer; it must go through Equip.
+        var equipmentId = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.Equipment).ContainerId;
+        Assert.False(engine.TryTransferItem("conn-tools", backpack.ContainerId, sword.ItemId, equipmentId, 1, out _, out _));
+
+        Assert.True(engine.TryEquipItem("conn-tools", backpack.ContainerId, sword.ItemId, out var equipSword, out var equipTouched));
+        Assert.True(equipSword.Success);
+        Assert.Contains(equipTouched, c => c.ContainerType == ContainerTypes.Equipment);
+        var equipment = Assert.Single(equipSword.Inventory!.Containers, c => c.ContainerType == ContainerTypes.Equipment);
+        var equippedSword = Assert.Single(equipment.Items, i => i.ItemDefinitionId == "forged-iron-sword");
+        Assert.DoesNotContain(
+            Assert.Single(equipSword.Inventory.Containers, c => c.ContainerType == ContainerTypes.Backpack).Items,
+            i => i.ItemDefinitionId == "forged-iron-sword");
+
+        var hotbarActions = engine.BuildWorldSnapshotForConnection("conn-tools")!.SelfCore!.EquippedActions!;
+        Assert.Contains(hotbarActions, a => a.ActionId == "slash" && a.EquipSlot == EquipSlots.Weapon);
+        Assert.DoesNotContain(hotbarActions, a => a.ActionId == "dig");
+
+        Assert.True(engine.TryUseItemAction(
+            "conn-tools",
+            equipment.ContainerId,
+            equippedSword.ItemId,
+            "slash",
+            out var slashRes,
+            out var noUpsert,
+            out var noRemoved));
+        Assert.True(slashRes.Success);
+        Assert.Contains("Slash", slashRes.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(noUpsert);
+        Assert.Empty(noRemoved);
+
+        // Equipping the shovel swaps the sword (same Weapon slot) back into the Backpack.
+        Assert.True(engine.TryEquipItem("conn-tools", backpack.ContainerId, shovel.ItemId, out var equipShovel, out _));
+        Assert.Contains("returned", equipShovel.Message, StringComparison.OrdinalIgnoreCase);
+        equipment = Assert.Single(equipShovel.Inventory!.Containers, c => c.ContainerType == ContainerTypes.Equipment);
+        var equippedShovel = Assert.Single(equipment.Items);
+        Assert.Equal("iron-shovel", equippedShovel.ItemDefinitionId);
+        Assert.Contains(
+            Assert.Single(equipShovel.Inventory.Containers, c => c.ContainerType == ContainerTypes.Backpack).Items,
+            i => i.ItemDefinitionId == "forged-iron-sword");
+
+        hotbarActions = engine.BuildWorldSnapshotForConnection("conn-tools")!.SelfCore!.EquippedActions!;
+        Assert.Contains(hotbarActions, a => a.ActionId == "dig");
+        Assert.DoesNotContain(hotbarActions, a => a.ActionId == "slash");
+
+        // Cooldown blocks immediate re-use.
+        Assert.False(engine.TryUseItemAction(
+            "conn-tools",
+            equipment.ContainerId,
+            equippedShovel.ItemId,
+            "dig",
+            out var coolRes,
+            out _,
+            out _));
+        Assert.Contains("recharging", coolRes.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Advance sim time past the sword cooldown so Dig can run.
+        for (var i = 0; i < 20; i++)
+        {
+            engine.StepOnce();
+        }
+
+        // Face north so Dig targets a predictable vertex ahead of the player.
+        engine.SetPlayerInput("conn-tools", new MovementInput(0f, 1f));
+        engine.StepOnce();
+        engine.SetPlayerInput("conn-tools", MovementInput.Zero);
+
+        Assert.True(engine.TryUseItemAction(
+            "conn-tools",
+            equipment.ContainerId,
+            equippedShovel.ItemId,
+            "dig",
+            out var digRes,
+            out var upserted,
+            out _));
+        Assert.True(digRes.Success);
+        Assert.Contains("Dig", digRes.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.NotEmpty(upserted);
+
+        Assert.True(engine.TryUnequipItem("conn-tools", equippedShovel.ItemId, null, out var unequipRes, out _));
+        Assert.True(unequipRes.Success);
+        Assert.Empty(Assert.Single(unequipRes.Inventory!.Containers, c => c.ContainerType == ContainerTypes.Equipment).Items);
+        Assert.Empty(engine.BuildWorldSnapshotForConnection("conn-tools")!.SelfCore!.EquippedActions ?? []);
+
+        var pickaxeDef = Assert.Single(InventoryRules.BuildStarterItemDefinitions(), d => d.Id == "quarry-pickaxe");
+        Assert.Contains(ItemActionCatalog.Parse(pickaxeDef.ActionsJson), a => a.Kind == ItemActionKinds.Mine);
+        var spearDef = Assert.Single(InventoryRules.BuildStarterItemDefinitions(), d => d.Id == "iron-spear");
+        Assert.Contains(ItemActionCatalog.Parse(spearDef.ActionsJson), a => a.Id == "thrust");
+    }
 }

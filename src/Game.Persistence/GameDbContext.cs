@@ -274,6 +274,11 @@ public sealed class GameDbContext : DbContext
             entity.Property(i => i.ColorHex)
                 .IsRequired()
                 .HasMaxLength(16);
+
+            entity.Property(i => i.ActionsJson);
+
+            entity.Property(i => i.EquipSlot)
+                .HasMaxLength(16);
         });
 
         modelBuilder.Entity<InventoryContainer>(entity =>
