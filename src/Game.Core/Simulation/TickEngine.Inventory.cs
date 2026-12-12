@@ -1223,15 +1223,19 @@ public sealed partial class TickEngine
             return false;
         }
 
-        var mult = action.BackstabMultiplier > 1.01f ? action.BackstabMultiplier : 1.75f;
+        var physicalType = PhysicalDamageTypes.FromItemActionId(action.Id)
+                           ?? PhysicalDamageTypes.Thrust;
+        var meleePower = PlayerStatRules.ResolveMeleePowerMultiplier(ch, physicalType, _tuning);
+        var backstabMult = action.BackstabMultiplier > 1.01f ? action.BackstabMultiplier : 1.75f;
         ApplyDamageToPlayerLocked(
             best,
             aspect,
             action.Power,
             attackerCore.CoreDensity,
-            powerMultiplier: mult,
+            powerMultiplier: meleePower * backstabMult,
             aspectPotency: 1f,
-            now);
+            now,
+            physicalDamageType: physicalType);
         message = $"{action.Label} catches {best.Character.Name} from behind!";
         return true;
     }
@@ -1470,6 +1474,9 @@ public sealed partial class TickEngine
                 }
                 case ItemActionKinds.Cleave:
                 {
+                    var physicalType = PhysicalDamageTypes.FromItemActionId(action.Id)
+                                       ?? PhysicalDamageTypes.Slash;
+                    var meleePower = PlayerStatRules.ResolveMeleePowerMultiplier(ch, physicalType, _tuning);
                     var radius = action.AreaRadius > 0.05f ? action.AreaRadius : MathF.Max(1.1f, action.Range * 0.75f);
                     var centerX = ch.X + dirX * MathF.Max(0.6f, action.Range * 0.55f);
                     var centerY = ch.Y + dirY * MathF.Max(0.6f, action.Range * 0.55f);
@@ -1483,11 +1490,14 @@ public sealed partial class TickEngine
                         aspect,
                         action.Power,
                         core.CoreDensity,
-                        powerMultiplier: 1f,
+                        powerMultiplier: meleePower,
                         aspectPotency: 1f,
                         damageTerrain: true,
                         now,
-                        damageCaster: false);
+                        damageCaster: false,
+                        physicalDamageType: physicalType);
+                    var cleaveBinding = SkillStatCatalog.GetWeaponBinding(physicalType);
+                    GrantSkillXpLocked(player, cleaveBinding?.SkillActionKind ?? SkillActionKinds.MeleeHit);
                     message = $"{def.Name}: {action.Label} sweeps the area!";
                     break;
                 }
@@ -1507,6 +1517,10 @@ public sealed partial class TickEngine
                         return false;
                     }
 
+                    var backstabType = PhysicalDamageTypes.FromItemActionId(action.Id)
+                                       ?? PhysicalDamageTypes.Thrust;
+                    var backstabBinding = SkillStatCatalog.GetWeaponBinding(backstabType);
+                    GrantSkillXpLocked(player, backstabBinding?.SkillActionKind ?? SkillActionKinds.MeleeHit);
                     message = backstabMsg;
                     break;
                 }

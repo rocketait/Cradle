@@ -40,12 +40,12 @@ public static class PhysicalDamageTypes
         }
 
         var id = actionId.Trim().ToLowerInvariant();
-        if (id is "slash" or "cut" or "cleave")
+        if (id is "slash" or "cut" or "cleave" or "chop")
         {
             return Slash;
         }
 
-        if (id is "thrust" or "stab" or "pierce")
+        if (id is "thrust" or "stab" or "pierce" or "backstab")
         {
             return Thrust;
         }
