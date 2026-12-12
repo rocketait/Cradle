@@ -37,6 +37,22 @@ public sealed class PlayerCharacter
     public float MaxHealth { get; set; } = 100f;
 
     /// <summary>
+    /// Current hunger (0–<see cref="MaxHunger"/>). Food restores; drains slowly out of combat.
+    /// </summary>
+    public float Hunger { get; set; } = 100f;
+
+    /// <summary>Maximum hunger capacity.</summary>
+    public float MaxHunger { get; set; } = 100f;
+
+    /// <summary>
+    /// Current thirst (0–<see cref="MaxThirst"/>). Drink restores; drains a little faster than hunger.
+    /// </summary>
+    public float Thirst { get; set; } = 100f;
+
+    /// <summary>Maximum thirst capacity.</summary>
+    public float MaxThirst { get; set; } = 100f;
+
+    /// <summary>
     /// Dominant madra aspect stored in this character's core (Foundation starts as "Pure").
     /// </summary>
     public string CoreAspect { get; set; } = "Pure";
@@ -270,6 +286,10 @@ public sealed class PlayerCharacter
         Z = Z,
         Health = Health,
         MaxHealth = MaxHealth,
+        Hunger = Hunger,
+        MaxHunger = MaxHunger,
+        Thirst = Thirst,
+        MaxThirst = MaxThirst,
         CoreAspect = CoreAspect,
         AttunementAspect = AttunementAspect,
         AttunementProgress = AttunementProgress,

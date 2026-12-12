@@ -49,6 +49,11 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
    - Axe / hoe / sickle / scythe / butchering knife with Chop/Till/Harvest/Butcher actions; preferred-tool yield bonuses.
    - Compost → stew / herb tonic (Cooking + Alchemy skill stubs); Hunting for butcher.
    - `AuraTree` / `SacredAuraTree` + `SacredBeastRules` Madra-exposure ascent path for future wildlife.
+17. **Valley craft expansion (livestock, ranged, cooking loop, hunger/thirst):**
+   - Domestic livestock as PackAnimal hauler profiles + Lead Rope / Hitch Post; aura-touched animal variants.
+   - Pierce damage + Bows skill; hunting bow / crossbow / throwing knife.
+   - Trapping / Riding / Tailoring tools + recipes; cooking pot loop (stew/bread/tea/rations) restoring Hunger/Thirst.
+   - Aspect flora variants (Fire/Water/Wind/Earth/Sword); climb-first Hunger/Thirst bars + soft move penalty.
 
 ---
 

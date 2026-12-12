@@ -223,7 +223,7 @@ public static class PlayerStatRules
         var crushExtra = 0f;
         var type = PhysicalDamageTypes.NormalizeOrNull(physicalDamageType);
 
-        if (type is PhysicalDamageTypes.Slash or PhysicalDamageTypes.Thrust)
+        if (type is PhysicalDamageTypes.Slash or PhysicalDamageTypes.Thrust or PhysicalDamageTypes.Pierce)
         {
             dexBonus = (stats.Dexterity - BaselineAttribute) * DexterityWeaponPerPoint;
         }
@@ -286,6 +286,8 @@ public static class PlayerStatRules
             PhysicalDamageTypes.Slash => stats.ResistSlash,
             PhysicalDamageTypes.Crush => stats.ResistCrush,
             PhysicalDamageTypes.Thrust => stats.ResistThrust,
+            // Pierce shares thrust resist for now (climb-first — dedicated pierce armor later).
+            PhysicalDamageTypes.Pierce => stats.ResistThrust,
             _ => 0f
         };
 
@@ -298,6 +300,7 @@ public static class PlayerStatRules
             PhysicalDamageTypes.Slash => stats.ResistSlash,
             PhysicalDamageTypes.Crush => stats.ResistCrush,
             PhysicalDamageTypes.Thrust => stats.ResistThrust,
+            PhysicalDamageTypes.Pierce => stats.ResistThrust,
             _ => 0f
         };
 

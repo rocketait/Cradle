@@ -14,6 +14,17 @@ public static class HaulerMobilityProfiles
     /// <summary>Future: pack animals that may use stairs and (when added) ramps.</summary>
     public const string ClimbingRam = "ClimbingRam";
 
+    // Domestic livestock (PackAnimal rows) — follow via shared stepper; rope Lead/Hitch for control.
+    public const string Chicken = "Chicken";
+    public const string Sheep = "Sheep";
+    public const string Goat = "Goat";
+    public const string Cow = "Cow";
+    // Aura-touched livestock variants (radiate aspect Vital Aura while in the world).
+    public const string FireSheep = "FireSheep";
+    public const string LifeGoat = "LifeGoat";
+    public const string WaterChicken = "WaterChicken";
+    public const string EarthCow = "EarthCow";
+
     public static string Normalize(string? profile) =>
         string.IsNullOrWhiteSpace(profile) ? PackMule : profile.Trim();
 
@@ -69,6 +80,54 @@ public static class HaulerMobility
                 CanFollowOntoElevatedSurfaces: true,
                 FollowSpeed: 4.2f,
                 MaxOwnerElevationGap: 3.0f),
+            HaulerMobilityProfiles.Chicken => new(
+                CanUseStairs: false,
+                CanUseRamps: false,
+                CanFollowOntoElevatedSurfaces: false,
+                FollowSpeed: 3.2f,
+                MaxOwnerElevationGap: 0.45f),
+            HaulerMobilityProfiles.Sheep => new(
+                CanUseStairs: false,
+                CanUseRamps: false,
+                CanFollowOntoElevatedSurfaces: false,
+                FollowSpeed: 3.5f,
+                MaxOwnerElevationGap: 0.45f),
+            HaulerMobilityProfiles.Goat => new(
+                CanUseStairs: true,
+                CanUseRamps: false,
+                CanFollowOntoElevatedSurfaces: true,
+                FollowSpeed: 3.8f,
+                MaxOwnerElevationGap: 1.6f),
+            HaulerMobilityProfiles.Cow => new(
+                CanUseStairs: false,
+                CanUseRamps: false,
+                CanFollowOntoElevatedSurfaces: false,
+                FollowSpeed: 3.0f,
+                MaxOwnerElevationGap: 0.45f),
+            HaulerMobilityProfiles.FireSheep => new(
+                CanUseStairs: false,
+                CanUseRamps: false,
+                CanFollowOntoElevatedSurfaces: false,
+                FollowSpeed: 3.55f,
+                MaxOwnerElevationGap: 0.45f),
+            HaulerMobilityProfiles.LifeGoat => new(
+                CanUseStairs: true,
+                CanUseRamps: false,
+                CanFollowOntoElevatedSurfaces: true,
+                FollowSpeed: 3.9f,
+                MaxOwnerElevationGap: 1.6f),
+            HaulerMobilityProfiles.WaterChicken => new(
+                CanUseStairs: false,
+                CanUseRamps: false,
+                CanFollowOntoElevatedSurfaces: false,
+                FollowSpeed: 3.3f,
+                MaxOwnerElevationGap: 0.45f),
+            HaulerMobilityProfiles.EarthCow => new(
+                CanUseStairs: false,
+                CanUseRamps: false,
+                CanFollowOntoElevatedSurfaces: false,
+                FollowSpeed: 2.9f,
+                MaxOwnerElevationGap: 0.45f),
             _ => new(
                 CanUseStairs: false,
                 CanUseRamps: false,

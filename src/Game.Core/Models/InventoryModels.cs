@@ -331,7 +331,8 @@ public sealed record WorldContainerSnapshot(
     string? IconGlyph = null,
     string? ColorHex = null,
     int Quantity = 0,
-    string? EmittedAuraAspect = null);
+    string? EmittedAuraAspect = null,
+    string? HaulerProfile = null);
 
 /// <summary>
 /// Detailed container view returned to the owning player's Inventory UI, including real-time

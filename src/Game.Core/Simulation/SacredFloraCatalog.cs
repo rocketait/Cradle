@@ -32,6 +32,36 @@ public static class SacredFloraCatalog
                 PeakAmount: 1650f,
                 Radius: 5.8f,
                 RegenPerSecond: 1.45f),
+            WorldTileTypes.FireBloom => new(
+                AuraAspects.Fire,
+                PeakDensity: 0.72f,
+                PeakAmount: 640f,
+                Radius: 3.4f,
+                RegenPerSecond: 0.85f),
+            WorldTileTypes.WaterLotus => new(
+                AuraAspects.Water,
+                PeakDensity: 0.74f,
+                PeakAmount: 680f,
+                Radius: 3.5f,
+                RegenPerSecond: 0.88f),
+            WorldTileTypes.WindReed => new(
+                AuraAspects.Wind,
+                PeakDensity: 0.70f,
+                PeakAmount: 620f,
+                Radius: 3.6f,
+                RegenPerSecond: 0.82f),
+            WorldTileTypes.EarthMoss => new(
+                AuraAspects.Earth,
+                PeakDensity: 0.76f,
+                PeakAmount: 700f,
+                Radius: 3.3f,
+                RegenPerSecond: 0.90f),
+            WorldTileTypes.SwordBramble => new(
+                AuraAspects.Sword,
+                PeakDensity: 0.80f,
+                PeakAmount: 740f,
+                Radius: 3.2f,
+                RegenPerSecond: 0.92f),
             _ => null
         };
 
@@ -46,9 +76,17 @@ public static class SacredFloraCatalog
         {
             Id = tile.Id,
             ZoneId = tile.ZoneId,
-            Name = string.Equals(tile.TileType, WorldTileTypes.SacredAuraTree, StringComparison.OrdinalIgnoreCase)
-                ? "Sacred Aura Tree"
-                : "Aura Tree",
+            Name = WorldTileTypes.Normalize(tile.TileType) switch
+            {
+                WorldTileTypes.SacredAuraTree => "Sacred Aura Tree",
+                WorldTileTypes.AuraTree => "Aura Tree",
+                WorldTileTypes.FireBloom => "Fire Bloom",
+                WorldTileTypes.WaterLotus => "Water Lotus",
+                WorldTileTypes.WindReed => "Wind Reed",
+                WorldTileTypes.EarthMoss => "Earth Moss",
+                WorldTileTypes.SwordBramble => "Sword Bramble",
+                _ => "Aura Flora"
+            },
             SourceKind = AuraSourceKind,
             X = tile.TileX + 0.5f,
             Y = tile.TileY + 0.5f,
@@ -100,6 +138,13 @@ public static class SacredFloraCatalog
         Add(-1, -14, WorldTileTypes.AuraTree);
         Add(-4, -15, WorldTileTypes.AuraTree);
         Add(0, -17, WorldTileTypes.SacredAuraTree);
+
+        // Aspect-variant flora ring (affinity paths: Fire / Water / Wind / Earth / Sword).
+        Add(8, -10, WorldTileTypes.FireBloom);
+        Add(9, -12, WorldTileTypes.WaterLotus);
+        Add(7, -14, WorldTileTypes.WindReed);
+        Add(6, -11, WorldTileTypes.EarthMoss);
+        Add(10, -13, WorldTileTypes.SwordBramble);
 
         return list;
     }

@@ -48,10 +48,13 @@ public static class CombatRules
         WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
         WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
         WorldTileTypes.StairsEast or WorldTileTypes.StairsWest or
+        WorldTileTypes.HitchPost or
         WorldTileTypes.Tree or WorldTileTypes.Bush or WorldTileTypes.Sapling or
         WorldTileTypes.Herb or WorldTileTypes.Flower or WorldTileTypes.Vine or
         WorldTileTypes.Thornvine or WorldTileTypes.GrainCrop or
-        WorldTileTypes.AuraTree or WorldTileTypes.SacredAuraTree => DamageTargetMaterial.Wood,
+        WorldTileTypes.AuraTree or WorldTileTypes.SacredAuraTree or
+        WorldTileTypes.FireBloom or WorldTileTypes.WaterLotus or WorldTileTypes.WindReed or
+        WorldTileTypes.EarthMoss or WorldTileTypes.SwordBramble => DamageTargetMaterial.Wood,
         _ => DamageTargetMaterial.Terrain
     };
 

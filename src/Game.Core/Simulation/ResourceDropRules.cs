@@ -32,6 +32,10 @@ public static class ResourceDropRules
     public const string AnimalCarcassId = "animal-carcass";
     public const string SimpleStewId = "simple-stew";
     public const string HerbTonicId = "herb-tonic";
+    public const string TrailBreadId = "trail-bread";
+    public const string RoastedMeatId = "roasted-meat";
+    public const string HerbalTeaId = "herbal-tea";
+    public const string TrailRationsId = "trail-rations";
 
     /// <summary>Reach when scooping from puddles or Water landmark aura sources.</summary>
     public const float BucketWaterReach = 2.2f;
@@ -72,7 +76,8 @@ public static class ResourceDropRules
             WorldTileTypes.StoneWall or WorldTileTypes.StoneFloor => RoughStoneId,
             WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
             WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
-            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => CutWoodId,
+            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest or
+            WorldTileTypes.HitchPost => CutWoodId,
             _ => null
         };
     }
@@ -95,6 +100,7 @@ public static class ResourceDropRules
             WorldTileTypes.WoodFloor or WorldTileTypes.Railing => new BuildCost(CutWoodId, 1),
             WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
             WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => new BuildCost(CutWoodId, 1),
+            WorldTileTypes.HitchPost => new BuildCost(CutWoodId, 2),
             _ => null
         };
     }
@@ -129,11 +135,14 @@ public static class ResourceDropRules
             WorldTileTypes.AuraTree or WorldTileTypes.SacredAuraTree => SkillActionKinds.FellTree,
             WorldTileTypes.GrainCrop => SkillActionKinds.HarvestCrop,
             WorldTileTypes.Bush or WorldTileTypes.Herb or WorldTileTypes.Flower or
-            WorldTileTypes.Vine or WorldTileTypes.Thornvine => SkillActionKinds.BreakBush,
+            WorldTileTypes.Vine or WorldTileTypes.Thornvine or
+            WorldTileTypes.FireBloom or WorldTileTypes.WaterLotus or WorldTileTypes.WindReed or
+            WorldTileTypes.EarthMoss or WorldTileTypes.SwordBramble => SkillActionKinds.BreakBush,
             WorldTileTypes.Rock or WorldTileTypes.Boulder => SkillActionKinds.BreakRock,
             WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
             WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
-            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => SkillActionKinds.FellTree,
+            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest or
+            WorldTileTypes.HitchPost => SkillActionKinds.FellTree,
             WorldTileTypes.StoneWall or WorldTileTypes.StoneFloor => SkillActionKinds.BreakRock,
             _ => null
         };
@@ -193,7 +202,8 @@ public static class ResourceDropRules
                     [new ResourceDrop(CharcoalId, 1 + (roll % 2))],
                 WorldTileTypes.Herb or WorldTileTypes.Flower => [new ResourceDrop(CharcoalId, 1)],
                 WorldTileTypes.WoodWall => [new ResourceDrop(CharcoalId, 2)],
-                WorldTileTypes.WoodFloor or WorldTileTypes.Railing => [new ResourceDrop(CharcoalId, 1)],
+                WorldTileTypes.WoodFloor or WorldTileTypes.Railing or WorldTileTypes.HitchPost =>
+                    [new ResourceDrop(CharcoalId, 1)],
                 WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
                 WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => [new ResourceDrop(CharcoalId, 1)],
                 _ => []
@@ -275,10 +285,41 @@ public static class ResourceDropRules
                 tileX,
                 tileY,
                 chanceMod: 1),
+            WorldTileTypes.FireBloom => WithOptionalSeed(
+                [new ResourceDrop(FloraCatalog.HerbLeafId, 1 + (roll % 2) + Math.Min(1, bonus))],
+                ValleyCraftExpansionCatalog.FireBloomSeedId,
+                tileX,
+                tileY,
+                chanceMod: 2),
+            WorldTileTypes.WaterLotus => WithOptionalSeed(
+                [new ResourceDrop(FloraCatalog.HerbLeafId, 1 + (roll % 2) + Math.Min(1, bonus))],
+                ValleyCraftExpansionCatalog.WaterLotusSeedId,
+                tileX,
+                tileY,
+                chanceMod: 2),
+            WorldTileTypes.WindReed => WithOptionalSeed(
+                [new ResourceDrop(PlantFiberId, 1 + roll + Math.Min(1, bonus))],
+                ValleyCraftExpansionCatalog.WindReedSeedId,
+                tileX,
+                tileY,
+                chanceMod: 2),
+            WorldTileTypes.EarthMoss => WithOptionalSeed(
+                [new ResourceDrop(DirtId, 1 + (roll % 2) + Math.Min(1, bonus))],
+                ValleyCraftExpansionCatalog.EarthMossSeedId,
+                tileX,
+                tileY,
+                chanceMod: 2),
+            WorldTileTypes.SwordBramble => WithOptionalSeed(
+                [new ResourceDrop(PlantFiberId, 2 + roll + Math.Min(1, bonus))],
+                ValleyCraftExpansionCatalog.SwordBrambleSeedId,
+                tileX,
+                tileY,
+                chanceMod: 2),
             WorldTileTypes.StoneWall => [new ResourceDrop(RoughStoneId, 2 + bonus)],
             WorldTileTypes.StoneFloor => [new ResourceDrop(RoughStoneId, 1 + bonus)],
             WorldTileTypes.WoodWall => [new ResourceDrop(CutWoodId, 2 + bonus)],
             WorldTileTypes.WoodFloor or WorldTileTypes.Railing => [new ResourceDrop(CutWoodId, 1 + bonus)],
+            WorldTileTypes.HitchPost => [new ResourceDrop(CutWoodId, 1 + Math.Min(1, bonus))],
             WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
             WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => [new ResourceDrop(CutWoodId, 1 + bonus)],
             _ => Array.Empty<ResourceDrop>()
@@ -385,8 +426,8 @@ public static class ResourceDropRules
         {
             WorldTileTypes.Tree or WorldTileTypes.Sapling or WorldTileTypes.AuraTree or
             WorldTileTypes.SacredAuraTree or WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or
-            WorldTileTypes.Railing or WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
-            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest =>
+            WorldTileTypes.Railing or WorldTileTypes.HitchPost or WorldTileTypes.StairsNorth or
+            WorldTileTypes.StairsSouth or WorldTileTypes.StairsEast or WorldTileTypes.StairsWest =>
                 IsAspect(aspect, AuraAspects.Sword) || IsAspect(aspect, AuraAspects.Force),
             WorldTileTypes.Rock or WorldTileTypes.Boulder or
             WorldTileTypes.StoneWall or WorldTileTypes.StoneFloor =>
@@ -403,6 +444,7 @@ public static class ResourceDropRules
             WorldTileTypes.SacredAuraTree or WorldTileTypes.GrainCrop or WorldTileTypes.Bush or
             WorldTileTypes.Herb or WorldTileTypes.Flower or WorldTileTypes.Vine or WorldTileTypes.Thornvine or
             WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
+            WorldTileTypes.HitchPost or
             WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
             WorldTileTypes.StairsEast or WorldTileTypes.StairsWest;
 

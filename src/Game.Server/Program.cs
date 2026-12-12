@@ -151,6 +151,17 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync("StarterSacredFloraSeeded", "true");
     }
 
+    // Hitch posts near farm / grove clusters (idempotent missing-tile seed).
+    var hitchFlag = await configRepository.GetValueAsync("StarterHitchPostsSeeded");
+    var seededHitchPosts = 0;
+    if (!string.Equals(hitchFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        seededHitchPosts = await worldTileRepository.SeedMissingTilesAsync(
+            gameSettings.StartingZoneId,
+            DomesticAnimalCatalog.BuildStarterHitchPosts(gameSettings.StartingZoneId));
+        await configRepository.SetValueAsync("StarterHitchPostsSeeded", "true");
+    }
+
     var allWorldTiles = await worldTileRepository.GetAllAsync();
     tickEngine.LoadWorldTiles(allWorldTiles);
     var allTerrainVertices = await worldTileRepository.GetAllTerrainVerticesAsync();
@@ -227,11 +238,21 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync("StarterCraftPlaytestMatsSeeded", "true");
     }
 
+    var domesticFlag = await configRepository.GetValueAsync("StarterDomesticAnimalsSeeded");
+    var seededDomesticAnimals = 0;
+    if (!string.Equals(domesticFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        seededDomesticAnimals = await inventoryRepository.SeedMissingDomesticAnimalsAsync(
+            gameSettings.StartingZoneId,
+            DomesticAnimalCatalog.BuildStarterDomesticAnimals(gameSettings.StartingZoneId));
+        await configRepository.SetValueAsync("StarterDomesticAnimalsSeeded", "true");
+    }
+
     var allWorldContainers = await inventoryRepository.GetWorldContainersAsync();
     tickEngine.LoadWorldContainers(allWorldContainers);
 
     app.Logger.LogInformation(
-        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded resource nodes: {SeededResourceNodes}, seeded extra flora: {SeededExtraFlora}, seeded sacred flora: {SeededSacredFlora}, seeded auras: {SeededAuras}, seeded containers: {SeededContainers}, seeded craft stations: {SeededCraftStations}, seeded craft mats: {SeededCraftMats}).",
+        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded resource nodes: {SeededResourceNodes}, seeded extra flora: {SeededExtraFlora}, seeded sacred flora: {SeededSacredFlora}, seeded hitch posts: {SeededHitchPosts}, seeded auras: {SeededAuras}, seeded containers: {SeededContainers}, seeded craft stations: {SeededCraftStations}, seeded craft mats: {SeededCraftMats}, seeded livestock: {SeededDomesticAnimals}).",
         allWorldTiles.Count,
         allTerrainVertices.Count,
         allAuraSources.Count,
@@ -241,10 +262,12 @@ await using (var scope = app.Services.CreateAsyncScope())
         seededResourceNodes,
         seededExtraFlora,
         seededSacredFlora,
+        seededHitchPosts,
         seededAuras,
         seededContainers,
         seededCraftStations,
-        seededCraftMats);
+        seededCraftMats,
+        seededDomesticAnimals);
 }
 
 // Graceful shutdown hook to checkpoint active positions and flush dirty character state before host exit.

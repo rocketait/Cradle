@@ -383,7 +383,11 @@ public sealed record PlayerCoreSnapshot(
     /// <summary>Short label of the active labor action, if any.</summary>
     string? RepairCastLabel = null,
     /// <summary>Celebratory notices to show once (drained each snapshot).</summary>
-    IReadOnlyList<CelebrationNotice>? Celebrations = null);
+    IReadOnlyList<CelebrationNotice>? Celebrations = null,
+    float Hunger = 100f,
+    float MaxHunger = 100f,
+    float Thirst = 100f,
+    float MaxThirst = 100f);
 
 /// <summary>
 /// Stage-filtered world snapshot scoped to a specific player's zone and spatial chunk neighborhood.

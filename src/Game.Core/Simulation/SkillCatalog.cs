@@ -23,6 +23,9 @@ public static class SkillCatalog
         public const string Hunting = "hunting";
         public const string Cooking = "cooking";
         public const string Alchemy = "alchemy";
+        public const string Trapping = "trapping";
+        public const string Riding = "riding";
+        public const string Tailoring = "tailoring";
         public const string ManaManipulation = "mana-manipulation";
 
         // Combat
@@ -30,6 +33,7 @@ public static class SkillCatalog
         public const string Swords = "swords";
         public const string Spears = "spears";
         public const string Crushing = "crushing";
+        public const string Bows = "bows";
 
         // Sacred Artist (practice scales — small from XP; larger from items/buffs later)
         public const string MadraRegen = "madra-regen";
@@ -86,6 +90,15 @@ public static class SkillCatalog
             "Simple tonics and herb work. Soft gates; hidden recipes stay discovery-first. Not Soulsmithing.",
             SkillEffectFlags.Speed | SkillEffectFlags.Quality, SoftGateLevel: 3f,
             RevealRequiresParentLevel: 8f, SortOrder: 104),
+        new(Ids.Trapping, "Trapping", Ids.Hunting,
+            "Snares and cages for small game. Soft gates; catch loop expands later.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Yield, SoftGateLevel: 1f, SortOrder: 106),
+        new(Ids.Riding, "Riding", Ids.Farming,
+            "Bridle and saddle work with livestock. Shared hauler follow — full mounts come later.",
+            SkillEffectFlags.Speed, SoftGateLevel: 1f, SortOrder: 108),
+        new(Ids.Tailoring, "Tailoring", Ids.Farming,
+            "Needle, thread, and hide into cloaks and soft armor. Mundane cloth — not soulforged.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Quality, SoftGateLevel: 1f, SortOrder: 109),
 
         // Combat — soft gates; parent Fighting shares XP from weapon lines.
         new(Ids.Fighting, "Fighting", null,
@@ -100,6 +113,9 @@ public static class SkillCatalog
         new(Ids.Crushing, "Crushing", Ids.Fighting,
             "Blunt weapons: crush damage and crush resilience.",
             SkillEffectFlags.None, SoftGateLevel: 5f, RevealRequiresParentLevel: 10f, SortOrder: 140),
+        new(Ids.Bows, "Bows", Ids.Fighting,
+            "Ranged pierce: bows, crossbows, and thrown blades.",
+            SkillEffectFlags.None, SoftGateLevel: 1f, SortOrder: 145),
 
         // Sacred Artist practice skills — small combat-scale gains from actions; items/buffs remain the large lever.
         // Mana Manipulation stays a soft mirror for settling techniques; Channeling Power is the cast-strength scale.
@@ -141,6 +157,9 @@ public static class SkillCatalog
         new(SkillActionKinds.Butcher, Ids.Hunting, Difficulty: 1.1f, DefaultCastSeconds: 2.2f),
         new(SkillActionKinds.CraftFood, Ids.Cooking, Difficulty: 1.15f, DefaultCastSeconds: 3.2f),
         new(SkillActionKinds.CraftPotion, Ids.Alchemy, Difficulty: 1.25f, DefaultCastSeconds: 3.6f),
+        new(SkillActionKinds.CraftCloth, Ids.Tailoring, Difficulty: 1.2f, DefaultCastSeconds: 3.4f),
+        new(SkillActionKinds.SetTrap, Ids.Trapping, Difficulty: 1.1f, DefaultCastSeconds: 2.4f),
+        new(SkillActionKinds.RideMount, Ids.Riding, Difficulty: 1.05f, DefaultCastSeconds: 1.8f),
         new(SkillActionKinds.RepairWood, Ids.Repairing, Difficulty: 1.1f, DefaultCastSeconds: ResourceDropRules.DefaultRepairCastSeconds),
         new(SkillActionKinds.RepairStone, Ids.Repairing, Difficulty: 1.15f, DefaultCastSeconds: ResourceDropRules.DefaultRepairCastSeconds),
         new(SkillActionKinds.CastTechnique, Ids.ManaManipulation, Difficulty: 0.85f),
@@ -148,6 +167,7 @@ public static class SkillCatalog
         new(SkillActionKinds.WeaponSlash, Ids.Swords, Difficulty: 1.05f),
         new(SkillActionKinds.WeaponThrust, Ids.Spears, Difficulty: 1.05f),
         new(SkillActionKinds.WeaponCrush, Ids.Crushing, Difficulty: 1.1f),
+        new(SkillActionKinds.WeaponPierce, Ids.Bows, Difficulty: 1.08f),
         new(SkillActionKinds.MeleeHit, Ids.Fighting, Difficulty: 0.55f),
         new(SkillActionKinds.CycleMadra, Ids.MadraRegen, Difficulty: 0.35f),
         new(SkillActionKinds.EndureStrain, Ids.ChannelToughness, Difficulty: 0.55f),

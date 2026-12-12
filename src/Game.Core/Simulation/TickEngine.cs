@@ -604,6 +604,8 @@ public sealed partial class TickEngine
                 copy.Z = MathF.Round(_worldMap.GetTerrainHeight(copy.ZoneId, copy.X, copy.Y), 3);
             }
 
+            SurvivalNeedsRules.EnsureDefaults(copy);
+
             _players[connectionId] = new SimulatedPlayer(session, copy, chunk)
             {
                 IsAdmin = isAdmin
@@ -2380,7 +2382,8 @@ public sealed partial class TickEngine
         }
 
         var quicknessMult = PlayerStatRules.ResolveMoveSpeedMultiplier(PlayerStatRules.Resolve(player.Character, _tuning));
-        var speed = ruleSet.BaseMoveSpeed * speedMultiplier * _tuning.MoveSpeedMultiplier * quicknessMult *
+        var needsMult = SurvivalNeedsRules.ResolveMoveSpeedMultiplier(player.Character);
+        var speed = ruleSet.BaseMoveSpeed * speedMultiplier * _tuning.MoveSpeedMultiplier * quicknessMult * needsMult *
                     GetHandsEncumbranceMultiplierLocked(player.Character.Id);
 
         var targetX = player.Character.X + player.Input.MoveX * speed * dt;
@@ -3108,6 +3111,15 @@ public sealed partial class TickEngine
             {
                 var hpRegen = PlayerStatRules.ResolveHealthRegenPerSecond(ch, _tuning);
                 ch.Health = MathF.Min(ch.MaxHealth, ch.Health + hpRegen * dt);
+                player.IsDirtyForPersistence = true;
+            }
+
+            // Climb-first hunger / thirst drain (no death; soft move penalty only when low).
+            var hungerBefore = ch.Hunger;
+            var thirstBefore = ch.Thirst;
+            SurvivalNeedsRules.TickDrain(ch, dt);
+            if (MathF.Abs(ch.Hunger - hungerBefore) > 0.001f || MathF.Abs(ch.Thirst - thirstBefore) > 0.001f)
+            {
                 player.IsDirtyForPersistence = true;
             }
         }
@@ -4733,7 +4745,11 @@ public sealed partial class TickEngine
             RepairCastLabel: viewer.PendingAction is { RemainingSeconds: > 0f }
                 ? viewer.PendingAction.Label
                 : null,
-            Celebrations: DrainCelebrationsLocked(viewer));
+            Celebrations: DrainCelebrationsLocked(viewer),
+            Hunger: MathF.Round(ch.Hunger, 1),
+            MaxHunger: MathF.Round(ch.MaxHunger, 1),
+            Thirst: MathF.Round(ch.Thirst, 1),
+            MaxThirst: MathF.Round(ch.MaxThirst, 1));
 
         IReadOnlyList<VitalAuraCell>? auraCells = ruleSet.CanPerceiveVitalAura
             ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius, GetAuraRelativeZ(ch))

@@ -291,8 +291,14 @@ namespace Game.Persistence.Migrations
                     b.Property<float>("Health")
                         .HasColumnType("real");
 
+                    b.Property<float>("Hunger")
+                        .HasColumnType("real");
+
                     b.Property<DateTime>("LastSeenAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<float>("MaxHunger")
+                        .HasColumnType("real");
 
                     b.Property<float>("MadraCurrent")
                         .HasColumnType("real");
@@ -304,6 +310,9 @@ namespace Game.Persistence.Migrations
                         .HasColumnType("real");
 
                     b.Property<float>("MaxHealth")
+                        .HasColumnType("real");
+
+                    b.Property<float>("MaxThirst")
                         .HasColumnType("real");
 
                     b.Property<string>("Name")
@@ -324,6 +333,9 @@ namespace Game.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<float>("Thirst")
+                        .HasColumnType("real");
 
                     b.Property<float>("UnderchargeFatigue")
                         .HasColumnType("real");

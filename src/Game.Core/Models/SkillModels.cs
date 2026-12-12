@@ -42,6 +42,9 @@ public static class SkillActionKinds
     public const string Butcher = "butcher";
     public const string CraftFood = "craft-food";
     public const string CraftPotion = "craft-potion";
+    public const string CraftCloth = "craft-cloth";
+    public const string SetTrap = "set-trap";
+    public const string RideMount = "ride-mount";
     public const string CastTechnique = "cast-technique";
     public const string WeaveTechnique = "weave-technique";
 
@@ -49,6 +52,7 @@ public static class SkillActionKinds
     public const string WeaponSlash = "weapon-slash";
     public const string WeaponThrust = "weapon-thrust";
     public const string WeaponCrush = "weapon-crush";
+    public const string WeaponPierce = "weapon-pierce";
     public const string MeleeHit = "melee-hit";
 
     // Sacred Artist practice (small skill gains; items/buffs dominate the same scales)

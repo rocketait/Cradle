@@ -24,6 +24,10 @@ public static class ItemActionKinds
     public const string Till = "Till";
     public const string Harvest = "Harvest";
     public const string Butcher = "Butcher";
+    public const string Lead = "Lead";
+    public const string Hitch = "Hitch";
+    public const string Trap = "Trap";
+    public const string Ride = "Ride";
 
     /// <summary>Canonical kind strings — add a new tool verb here (and a TickEngine case) to extend.</summary>
     private static readonly Dictionary<string, string> CanonicalByKey =
@@ -43,7 +47,11 @@ public static class ItemActionKinds
             [Chop] = Chop,
             [Till] = Till,
             [Harvest] = Harvest,
-            [Butcher] = Butcher
+            [Butcher] = Butcher,
+            [Lead] = Lead,
+            [Hitch] = Hitch,
+            [Trap] = Trap,
+            [Ride] = Ride
         };
 
     public static IReadOnlyCollection<string> All => CanonicalByKey.Values;

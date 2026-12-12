@@ -433,6 +433,81 @@ public static class InventoryRules
         },
         new ItemDefinition
         {
+            Id = ValleyCraftExpansionCatalog.FireBloomSeedId,
+            Name = "Fire Bloom Seed",
+            Description = "Plant a Fire-aspected bloom that radiates Fire Vital Aura.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.04f,
+            MaxStack = 12,
+            EmittedAuraAspect = AuraAspects.Fire,
+            EmittedAuraStrength = 0.16f,
+            IconGlyph = "❀",
+            ColorHex = "#f97316"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.WaterLotusSeedId,
+            Name = "Water Lotus Seed",
+            Description = "Plant a Water lotus that radiates Water Vital Aura.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.04f,
+            MaxStack = 12,
+            EmittedAuraAspect = AuraAspects.Water,
+            EmittedAuraStrength = 0.16f,
+            IconGlyph = "✿",
+            ColorHex = "#38bdf8"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.WindReedSeedId,
+            Name = "Wind Reed Seed",
+            Description = "Plant Wind reeds that radiate Wind Vital Aura.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.03f,
+            MaxStack = 16,
+            EmittedAuraAspect = AuraAspects.Wind,
+            EmittedAuraStrength = 0.14f,
+            IconGlyph = "〰",
+            ColorHex = "#94a3b8"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.EarthMossSeedId,
+            Name = "Earth Moss Seed",
+            Description = "Plant Earth moss that radiates Earth Vital Aura.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.03f,
+            MaxStack = 16,
+            EmittedAuraAspect = AuraAspects.Earth,
+            EmittedAuraStrength = 0.15f,
+            IconGlyph = "⁘",
+            ColorHex = "#a16207"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.SwordBrambleSeedId,
+            Name = "Sword Bramble Seed",
+            Description = "Plant Sword bramble that radiates Sword Vital Aura.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.05f,
+            MaxStack = 10,
+            EmittedAuraAspect = AuraAspects.Sword,
+            EmittedAuraStrength = 0.18f,
+            IconGlyph = "❇",
+            ColorHex = "#e2e8f0"
+        },
+        new ItemDefinition
+        {
             Id = ResourceDropRules.CompostId,
             Name = "Compost",
             Description = "Rotted plant matter for cooking and simple alchemy. Feeds stews and herb tonics.",
@@ -517,7 +592,7 @@ public static class InventoryRules
         {
             Id = ResourceDropRules.SimpleStewId,
             Name = "Simple Stew",
-            Description = "Hearty grain-and-meat stew thickened with compost. Restores Health (+35) and a little Madra.",
+            Description = "Hearty grain-and-meat stew. Restores Health (+35), Madra, and Hunger/Thirst.",
             Category = "Consumable",
             SizeCategory = ItemSizeCategories.Small,
             Bulk = 2,
@@ -532,7 +607,7 @@ public static class InventoryRules
         {
             Id = ResourceDropRules.HerbTonicId,
             Name = "Herb Tonic",
-            Description = "Compost-steeped herb tonic. Restores Madra (+40) with a light Life tinge.",
+            Description = "Compost-steeped herb tonic. Restores Madra (+40) with a light Life tinge. Sips of thirst too.",
             Category = "Consumable",
             SizeCategory = ItemSizeCategories.Tiny,
             Bulk = 1,
@@ -543,6 +618,62 @@ public static class InventoryRules
             EmittedAuraStrength = 0.1f,
             IconGlyph = "✧",
             ColorHex = "#86efac"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.TrailBreadId,
+            Name = "Trail Bread",
+            Description = "Dense grain loaf. Fills hunger on the road (+28 Hunger).",
+            Category = "Consumable",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.45f,
+            MaxStack = 12,
+            HealHealth = 8f,
+            IconGlyph = "▤",
+            ColorHex = "#d97706"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.RoastedMeatId,
+            Name = "Roasted Meat",
+            Description = "Camp-roasted cut. Hearty hunger restore (+34 Hunger).",
+            Category = "Consumable",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.55f,
+            MaxStack = 10,
+            HealHealth = 18f,
+            IconGlyph = "▣",
+            ColorHex = "#b91c1c"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.HerbalTeaId,
+            Name = "Herbal Tea",
+            Description = "Steeped herbs. Quenches thirst (+38 Thirst) with a light Madra lift.",
+            Category = "Consumable",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.2f,
+            MaxStack = 12,
+            RestoreMadra = 12f,
+            IconGlyph = "♨",
+            ColorHex = "#84cc16"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.TrailRationsId,
+            Name = "Trail Rations",
+            Description = "Balanced pack food — hunger and thirst for the long walk.",
+            Category = "Consumable",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.5f,
+            MaxStack = 10,
+            HealHealth = 12f,
+            IconGlyph = "▦",
+            ColorHex = "#ca8a04"
         },
         new ItemDefinition
         {
@@ -955,6 +1086,351 @@ public static class InventoryRules
         },
         new ItemDefinition
         {
+            Id = DomesticAnimalCatalog.LeadRopeId,
+            Name = "Lead Rope",
+            Description = "Lead livestock on the shared follow path, or Hitch them to a Hitch Post. Carts and pack mules still hitch without a rope.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.8f,
+            MaxStack = 1,
+            IconGlyph = "➰",
+            ColorHex = "#a16207",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "lead",
+                    "Lead",
+                    ItemActionKinds.Lead,
+                    Power: 1f,
+                    Range: 3.2f,
+                    Aspect: AuraAspects.Earth,
+                    CooldownSeconds: 0.45f),
+                new ItemActionSpec(
+                    "hitch",
+                    "Hitch",
+                    ItemActionKinds.Hitch,
+                    Power: 1f,
+                    Range: 3.2f,
+                    Aspect: AuraAspects.Earth,
+                    CooldownSeconds: 0.55f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.HuntingBowId,
+            Name = "Hunting Bow",
+            Description = "Simple laminated bow. Long-range Pierce — trains the Bows skill.",
+            Category = "Weapon",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 5,
+            Weight = 1.4f,
+            MaxStack = 1,
+            IconGlyph = "🏹",
+            ColorHex = "#92400e",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "shoot",
+                    "Shoot",
+                    ItemActionKinds.Attack,
+                    Power: 24f,
+                    Range: 7.2f,
+                    Aspect: AuraAspects.Sword,
+                    CooldownSeconds: 0.85f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.LightCrossbowId,
+            Name = "Light Crossbow",
+            Description = "Stocked crossbow. Stronger Pierce bolts with a longer wind-up.",
+            Category = "Weapon",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 6,
+            Weight = 2.8f,
+            MaxStack = 1,
+            IconGlyph = "⌖",
+            ColorHex = "#57534e",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "bolt",
+                    "Loose Bolt",
+                    ItemActionKinds.Attack,
+                    Power: 36f,
+                    Range: 7.8f,
+                    Aspect: AuraAspects.Force,
+                    CooldownSeconds: 1.35f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.ThrowingKnifeId,
+            Name = "Throwing Knife",
+            Description = "Balanced blade for short-range Pierce throws.",
+            Category = "Weapon",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.45f,
+            MaxStack = 1,
+            IconGlyph = "🗡",
+            ColorHex = "#94a3b8",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "throw",
+                    "Throw",
+                    ItemActionKinds.Attack,
+                    Power: 18f,
+                    Range: 4.5f,
+                    Aspect: AuraAspects.Sword,
+                    CooldownSeconds: 0.45f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.WoodenArrowBundleId,
+            Name = "Wooden Arrow Bundle",
+            Description = "Spare shafts for the hunting bow. Soft ammo stock — not consumed yet.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.6f,
+            MaxStack = 20,
+            IconGlyph = "⫽",
+            ColorHex = "#a16207"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.SnareKitId,
+            Name = "Snare Kit",
+            Description = "Cord and pegs to arm a ground snare. Trapping practice — catch loop expands later.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 3,
+            Weight = 0.9f,
+            MaxStack = 1,
+            IconGlyph = "⚬",
+            ColorHex = "#78716c",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "set-snare",
+                    "Set Snare",
+                    ItemActionKinds.Trap,
+                    Power: 1f,
+                    Range: 2.0f,
+                    Aspect: AuraAspects.Earth,
+                    CooldownSeconds: 0.8f,
+                    CastSeconds: 2.2f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.ArmedSnareId,
+            Name = "Armed Snare",
+            Description = "A set snare on the ground. Wildlife catch loop is a future tick — still useful for Trapping XP.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.7f,
+            MaxStack = 5,
+            IconGlyph = "◎",
+            ColorHex = "#57534e"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.TrapCageId,
+            Name = "Trap Cage",
+            Description = "Woven cage for small game. Place with a snare kit nearby for better Trapping soft gates later.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 6,
+            Weight = 3.2f,
+            MaxStack = 2,
+            IconGlyph = "▣",
+            ColorHex = "#a8a29e"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.SimpleBridleId,
+            Name = "Simple Bridle",
+            Description = "Bit and reins for livestock Riding practice. Uses the shared follow path.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 3,
+            Weight = 1.1f,
+            MaxStack = 1,
+            IconGlyph = "⌁",
+            ColorHex = "#92400e",
+            EquipSlot = EquipSlots.Weapon,
+            ActionsJson = ItemActionCatalog.Serialize(
+            [
+                new ItemActionSpec(
+                    "bridle",
+                    "Bridle",
+                    ItemActionKinds.Ride,
+                    Power: 1f,
+                    Range: 3.2f,
+                    Aspect: AuraAspects.Earth,
+                    CooldownSeconds: 0.6f,
+                    CastSeconds: 1.6f)
+            ])
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.RidingSaddleId,
+            Name = "Riding Saddle",
+            Description = "Padded saddle for livestock. Riding skill soft-gates deeper mount work later.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 7,
+            Weight = 4.5f,
+            MaxStack = 1,
+            IconGlyph = "⌂",
+            ColorHex = "#78350f"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.CookingPotId,
+            Name = "Cooking Pot",
+            Description = "Iron pot for kitchen work. Recipes return the pot — cook stews, bread, and tea.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 6,
+            Weight = 3.8f,
+            MaxStack = 1,
+            IconGlyph = "⊚",
+            ColorHex = "#57534e"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.WoodenLadleId,
+            Name = "Wooden Ladle",
+            Description = "Kitchen ladle. Soft Cooking quality aid in recipes that list it.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.35f,
+            MaxStack = 1,
+            IconGlyph = "匙",
+            ColorHex = "#b45309"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.CuttingBoardId,
+            Name = "Cutting Board",
+            Description = "Hardwood board for prep. Used in trail ration recipes.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 4,
+            Weight = 1.2f,
+            MaxStack = 1,
+            IconGlyph = "▭",
+            ColorHex = "#a16207"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.BoneNeedleId,
+            Name = "Bone Needle",
+            Description = "Fine bone needle for Tailoring cloaks and soft armor.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.05f,
+            MaxStack = 5,
+            IconGlyph = "┊",
+            ColorHex = "#e7e5e4"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.TailorShearsId,
+            Name = "Tailor Shears",
+            Description = "Sharp shears for cloth and hide work.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.55f,
+            MaxStack = 1,
+            IconGlyph = "✂",
+            ColorHex = "#94a3b8"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.SpoolOfThreadId,
+            Name = "Spool of Thread",
+            Description = "Twisted plant-fiber thread for stitching.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.08f,
+            MaxStack = 40,
+            IconGlyph = "◍",
+            ColorHex = "#fef3c7"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.ClothScrapId,
+            Name = "Cloth Scrap",
+            Description = "Rough cloth from fiber. Tailoring feedstock.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.12f,
+            MaxStack = 40,
+            IconGlyph = "▦",
+            ColorHex = "#d6d3d1"
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.LinenCloakId,
+            Name = "Linen Cloak",
+            Description = "Light travel cloak. Soft armor slot for Tailoring graduates.",
+            Category = "Armor",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 4,
+            Weight = 1.2f,
+            MaxStack = 1,
+            IconGlyph = "◈",
+            ColorHex = "#cbd5e1",
+            EquipSlot = EquipSlots.Robe
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.HideVestId,
+            Name = "Hide Vest",
+            Description = "Stitched animal hide vest. Mundane protection — not soulforged.",
+            Category = "Armor",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 5,
+            Weight = 2.4f,
+            MaxStack = 1,
+            IconGlyph = "▣",
+            ColorHex = "#9a3412",
+            EquipSlot = EquipSlots.Robe
+        },
+        new ItemDefinition
+        {
+            Id = ValleyCraftExpansionCatalog.PaddedJacketId,
+            Name = "Padded Jacket",
+            Description = "Cloth-and-hide padded jacket. Tailoring soft gate at the workbench.",
+            Category = "Armor",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 6,
+            Weight = 2.8f,
+            MaxStack = 1,
+            IconGlyph = "▦",
+            ColorHex = "#78716c",
+            EquipSlot = EquipSlots.Robe
+        },
+        new ItemDefinition
+        {
             Id = "sacred-artist-robes",
             Name = "Sacred Artist Robes",
             Description = "Woven sect robes reinforced to endure stray Madra sparks.",
@@ -1210,7 +1686,15 @@ public static class InventoryRules
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.IronSickleId, Quantity = 1, SlotIndex = 18, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.ButcheringKnifeId, Quantity = 1, SlotIndex = 19, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.AnimalCarcassId, Quantity = 1, SlotIndex = 20, UpdatedAt = now },
-            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = FloraCatalog.GrainSeedId, Quantity = 4, SlotIndex = 21, UpdatedAt = now }
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = FloraCatalog.GrainSeedId, Quantity = 4, SlotIndex = 21, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = DomesticAnimalCatalog.LeadRopeId, Quantity = 1, SlotIndex = 22, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ValleyCraftExpansionCatalog.HuntingBowId, Quantity = 1, SlotIndex = 23, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ValleyCraftExpansionCatalog.SnareKitId, Quantity = 1, SlotIndex = 24, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ValleyCraftExpansionCatalog.SimpleBridleId, Quantity = 1, SlotIndex = 25, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ValleyCraftExpansionCatalog.CookingPotId, Quantity = 1, SlotIndex = 26, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ValleyCraftExpansionCatalog.BoneNeedleId, Quantity = 2, SlotIndex = 27, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ValleyCraftExpansionCatalog.FireBloomSeedId, Quantity = 2, SlotIndex = 28, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.TrailBreadId, Quantity = 2, SlotIndex = 29, UpdatedAt = now }
         ]);
 
         var cartDef = ContainerTypes.GetDefaults(ContainerTypes.Cart);
