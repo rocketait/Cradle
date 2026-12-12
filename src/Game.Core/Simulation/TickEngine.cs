@@ -506,7 +506,7 @@ public sealed partial class TickEngine
         }
     }
 
-    public ActiveSession EnterWorld(string connectionId, PlayerCharacter character)
+    public ActiveSession EnterWorld(string connectionId, PlayerCharacter character, bool isAdmin = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
         ArgumentNullException.ThrowIfNull(character);
@@ -550,7 +550,10 @@ public sealed partial class TickEngine
                 copy.Z = MathF.Round(_worldMap.GetTerrainHeight(copy.ZoneId, copy.X, copy.Y), 3);
             }
 
-            _players[connectionId] = new SimulatedPlayer(session, copy, chunk);
+            _players[connectionId] = new SimulatedPlayer(session, copy, chunk)
+            {
+                IsAdmin = isAdmin
+            };
             _spatialGrid.Add(copy.ZoneId, chunk, connectionId);
         }
 
@@ -4559,6 +4562,8 @@ public sealed partial class TickEngine
 
         public ActiveSession Session { get; }
         public PlayerCharacter Character { get; }
+        /// <summary>Copied from <see cref="Account.IsAdmin"/> at EnterWorld — visibility-only for craft book, etc.</summary>
+        public bool IsAdmin { get; set; }
         public PersonalPathSignature PathSignature { get; }
         public CyclingCirculator Circulator { get; }
         public TechniqueWeaver Weaver { get; }

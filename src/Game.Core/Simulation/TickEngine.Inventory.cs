@@ -404,16 +404,20 @@ public sealed partial class TickEngine
         var character = player.Character;
         SkillCatalog.EnsurePlayerSkills(character);
         var discovered = CraftRecipeCatalog.GetDiscoveredRecipeIds(character);
-        var skillVisible = CraftRecipeCatalog.GetSkillVisibleRecipes(character, discovered);
+        var isAdmin = player.IsAdmin;
+        var listing = CraftRecipeCatalog.GetListingRecipes(character, discovered, revealAllForAdmin: isAdmin);
         var inv = InventoryForLocked(player);
         var cards = new List<CraftRecipeSnapshot>();
 
-        foreach (var recipe in skillVisible)
+        foreach (var recipe in listing)
         {
             var hasItems = recipe.Inputs.All(i => inv.Has(i.ItemDefinitionId, i.Quantity));
-            if (!hasItems)
+            var isDiscovered = CraftRecipeCatalog.IsRecipeDiscovered(recipe, discovered);
+            var meetsSkill = CraftRecipeCatalog.PassesSoftSkillGate(character, recipe);
+
+            if (!isAdmin && !hasItems)
             {
-                // Item-aware listing: only show what they can make (materials ready).
+                // Non-admin item-aware listing: only show what they can make (materials ready).
                 continue;
             }
 
@@ -423,7 +427,24 @@ public sealed partial class TickEngine
             string? blocked = null;
             var canAttempt = true;
 
-            if (CraftStationKinds.HardRequiresStation(recipe.RequiredStationKind, recipe.AllowsHandCraft)
+            if (!isDiscovered)
+            {
+                canAttempt = false;
+                blocked = "Undiscovered recipe.";
+            }
+            else if (!meetsSkill)
+            {
+                canAttempt = false;
+                blocked = binding is null
+                    ? "Skill requirement not met."
+                    : $"Requires {binding.PrimarySkillId} {recipe.SoftGateSkillLevel:0.#}+.";
+            }
+            else if (!hasItems)
+            {
+                canAttempt = false;
+                blocked = "Missing materials.";
+            }
+            else if (CraftStationKinds.HardRequiresStation(recipe.RequiredStationKind, recipe.AllowsHandCraft)
                 && !stationInReach)
             {
                 canAttempt = false;
@@ -456,10 +477,14 @@ public sealed partial class TickEngine
                         ResolveItemDisplayNameLocked(o.ItemDefinitionId),
                         o.Quantity))
                     .ToArray(),
-                SortOrder: recipe.SortOrder));
+                SortOrder: recipe.SortOrder,
+                RequiresDiscovery: recipe.RequiresDiscovery,
+                IsDiscovered: isDiscovered,
+                MeetsSkillGate: meetsSkill,
+                HasMaterials: hasItems));
         }
 
-        return new CraftBookSnapshot(cards, CraftExecutionEnabled: true);
+        return new CraftBookSnapshot(cards, CraftExecutionEnabled: true, IsAdminView: isAdmin);
     }
 
     private float ResolveCraftCastSecondsLocked(

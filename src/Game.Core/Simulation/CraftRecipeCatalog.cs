@@ -144,22 +144,13 @@ public static class CraftRecipeCatalog
             : null;
 
     /// <summary>
-    /// Soft skill gate + discovery filter. Item checks belong to the caller (inventory-aware listing).
+    /// Soft skill gate only (no discovery). Used for admin listing state badges.
     /// </summary>
-    public static bool PassesSkillAndDiscovery(
-        PlayerCharacter character,
-        CraftRecipeDefinition recipe,
-        IReadOnlySet<string>? discoveredRecipeIds = null)
+    public static bool PassesSoftSkillGate(PlayerCharacter character, CraftRecipeDefinition recipe)
     {
         ArgumentNullException.ThrowIfNull(character);
         ArgumentNullException.ThrowIfNull(recipe);
         SkillCatalog.EnsurePlayerSkills(character);
-        discoveredRecipeIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        if (recipe.RequiresDiscovery && !discoveredRecipeIds.Contains(recipe.Id))
-        {
-            return false;
-        }
 
         var binding = SkillCatalog.GetActionBinding(recipe.SkillActionKind);
         if (binding is null)
@@ -169,6 +160,35 @@ public static class CraftRecipeCatalog
 
         var level = SkillRules.GetSkillValue(character, binding.PrimarySkillId);
         return level + 0.001f >= recipe.SoftGateSkillLevel;
+    }
+
+    /// <summary>True when the recipe does not require discovery, or the id is in the discovered set.</summary>
+    public static bool IsRecipeDiscovered(
+        CraftRecipeDefinition recipe,
+        IReadOnlySet<string>? discoveredRecipeIds = null)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        if (!recipe.RequiresDiscovery)
+        {
+            return true;
+        }
+
+        discoveredRecipeIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return discoveredRecipeIds.Contains(recipe.Id);
+    }
+
+    /// <summary>
+    /// Soft skill gate + discovery filter. Item checks belong to the caller (inventory-aware listing).
+    /// </summary>
+    public static bool PassesSkillAndDiscovery(
+        PlayerCharacter character,
+        CraftRecipeDefinition recipe,
+        IReadOnlySet<string>? discoveredRecipeIds = null)
+    {
+        ArgumentNullException.ThrowIfNull(character);
+        ArgumentNullException.ThrowIfNull(recipe);
+        return IsRecipeDiscovered(recipe, discoveredRecipeIds)
+            && PassesSoftSkillGate(character, recipe);
     }
 
     /// <summary>
@@ -182,6 +202,27 @@ public static class CraftRecipeCatalog
             .OrderBy(r => r.SortOrder)
             .ThenBy(r => r.Name)
             .ToArray();
+
+    /// <summary>
+    /// Craft-book candidate list. Admins get every catalog recipe (visibility only);
+    /// non-admins keep soft gate + discovery filtering.
+    /// </summary>
+    public static IReadOnlyList<CraftRecipeDefinition> GetListingRecipes(
+        PlayerCharacter character,
+        IReadOnlySet<string>? discoveredRecipeIds = null,
+        bool revealAllForAdmin = false)
+    {
+        ArgumentNullException.ThrowIfNull(character);
+        if (revealAllForAdmin)
+        {
+            return Recipes
+                .OrderBy(r => r.SortOrder)
+                .ThenBy(r => r.Name)
+                .ToArray();
+        }
+
+        return GetSkillVisibleRecipes(character, discoveredRecipeIds);
+    }
 
     /// <summary>Legacy helper: skill/discovery only (no item filter).</summary>
     public static IReadOnlyList<CraftRecipeDefinition> GetVisibleRecipes(

@@ -209,11 +209,16 @@ export interface CraftRecipeSnapshot {
     inputs: CraftIngredientSnapshot[];
     outputs: CraftIngredientSnapshot[];
     sortOrder: number;
+    requiresDiscovery?: boolean;
+    isDiscovered?: boolean;
+    meetsSkillGate?: boolean;
+    hasMaterials?: boolean;
 }
 
 export interface CraftBookSnapshot {
     recipes: CraftRecipeSnapshot[];
     craftExecutionEnabled: boolean;
+    isAdminView?: boolean;
 }
 
 export interface CelebrationNotice {
