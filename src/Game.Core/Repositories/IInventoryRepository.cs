@@ -30,6 +30,12 @@ public interface IInventoryRepository
     /// <summary>Inserts Workbench/Sawmill/Forge rows missing from the zone. Returns how many were added.</summary>
     Task<int> SeedMissingCraftStationsAsync(string zoneId, IEnumerable<InventoryContainer> stations, CancellationToken ct = default);
 
+    /// <summary>
+    /// One-shot playtest feedstock into the zone WorldChest (Cut Wood / Fiber / Scrap / Planks)
+    /// when scrap metal is still missing from world storage.
+    /// </summary>
+    Task<int> SeedCraftPlaytestMatsIfNeededAsync(string zoneId, CancellationToken ct = default);
+
     Task<InventoryContainer> UpsertContainerAsync(InventoryContainer container, CancellationToken ct = default);
 
     Task SaveContainersAsync(IEnumerable<InventoryContainer> containers, CancellationToken ct = default);

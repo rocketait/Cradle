@@ -646,7 +646,12 @@ public static class InventoryRules
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "iron-spear", Quantity = 1, SlotIndex = 6, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "quarry-pickaxe", Quantity = 1, SlotIndex = 7, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.IronHammerId, Quantity = 1, SlotIndex = 8, UpdatedAt = now },
-            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.WoodenBucketId, Quantity = 1, SlotIndex = 9, UpdatedAt = now }
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.WoodenBucketId, Quantity = 1, SlotIndex = 9, UpdatedAt = now },
+            // Mundane craft playtest feedstock (sawmill / workbench / forge recipes).
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.CutWoodId, Quantity = 12, SlotIndex = 10, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.PlantFiberId, Quantity = 10, SlotIndex = 11, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = CraftRecipeCatalog.ScrapMetalId, Quantity = 6, SlotIndex = 12, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = CraftRecipeCatalog.WoodPlankId, Quantity = 4, SlotIndex = 13, UpdatedAt = now }
         ]);
 
         var cartDef = ContainerTypes.GetDefaults(ContainerTypes.Cart);

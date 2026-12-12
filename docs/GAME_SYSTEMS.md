@@ -156,6 +156,7 @@ Implemented in `InventoryModels.cs`, `InventoryRules.cs`, `TickEngine.Inventory.
 | **Soulspace** (`Soulspace`) | Personal | Strictly **private & unstealable** (`IsPrivate = true`, `IsStealable = false`). Locked at Foundation stage; temporarily sealed during **Channel Burn**; unavailable when knocked out. |
 | **WorldChest** | World | Stationary shared/nearby storage (`3.5`-tile horizontal reach, `1.25` vertical delta). |
 | **Cart** & **PackAnimal** | World | High-capacity haulers for bulky goods; players can **Follow Me (Hitch)** or **Park** them (`ToggleContainerFollow`) so they travel alongside you in 3D space. |
+| **Workbench / Sawmill / Forge** | World | Mundane craft stations (tiny non-stealable storage). Stand in reach and open **Craft (R)** — most recipes hard-require a matching station; hand-craft recipes gain speed/quality when nearby. Seeded once via `StarterCraftStationsSeeded`. |
 | **GroundItem** | World | Zero-migration placed/dropped item persisted as an `InventoryContainer` (`ContainerType = "GroundItem"`). |
 
 ### Drop, Place, Pick Up & Dynamic Item Vital Aura

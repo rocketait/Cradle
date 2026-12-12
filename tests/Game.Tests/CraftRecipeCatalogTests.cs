@@ -80,6 +80,12 @@ public sealed class CraftRecipeCatalogTests
         Assert.Contains(stations, s => s.ContainerType == ContainerTypes.Sawmill);
         Assert.Contains(stations, s => s.ContainerType == ContainerTypes.Forge);
         Assert.Equal(CraftStationKinds.Sawmill, CraftStationKinds.FromContainerType(ContainerTypes.Sawmill));
+
+        var chest = InventoryRules.BuildStarterWorldContainers()
+            .First(c => c.ContainerType == ContainerTypes.WorldChest);
+        Assert.Contains(chest.Items, i => i.ItemDefinitionId == CraftRecipeCatalog.ScrapMetalId && i.Quantity >= 1);
+        Assert.Contains(chest.Items, i => i.ItemDefinitionId == ResourceDropRules.CutWoodId && i.Quantity >= 1);
+        Assert.Contains(chest.Items, i => i.ItemDefinitionId == ResourceDropRules.PlantFiberId && i.Quantity >= 1);
     }
 
     [Fact]

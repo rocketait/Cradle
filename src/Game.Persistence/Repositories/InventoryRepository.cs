@@ -338,6 +338,76 @@ public sealed class InventoryRepository : IInventoryRepository
         return toAdd.Count;
     }
 
+    public async Task<int> SeedCraftPlaytestMatsIfNeededAsync(
+        string zoneId,
+        CancellationToken ct = default)
+    {
+        var normalizedZone = zoneId.Trim();
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        var alreadyHasScrap = await db.InventoryItems
+            .AsNoTracking()
+            .AnyAsync(
+                i => i.ItemDefinitionId == CraftRecipeCatalog.ScrapMetalId &&
+                     db.InventoryContainers.Any(c =>
+                         c.Id == i.ContainerId &&
+                         c.ZoneId == normalizedZone &&
+                         (c.ContainerType == ContainerTypes.WorldChest ||
+                          c.ContainerType == ContainerTypes.Workbench ||
+                          c.ContainerType == ContainerTypes.Sawmill ||
+                          c.ContainerType == ContainerTypes.Forge ||
+                          c.ContainerType == ContainerTypes.Cart ||
+                          c.ContainerType == ContainerTypes.PackAnimal ||
+                          c.ContainerType == ContainerTypes.GroundItem)),
+                ct)
+            .ConfigureAwait(false);
+
+        if (alreadyHasScrap)
+        {
+            return 0;
+        }
+
+        var chest = await db.InventoryContainers
+            .Include(c => c.Items)
+            .Where(c => c.ZoneId == normalizedZone && c.ContainerType == ContainerTypes.WorldChest)
+            .OrderBy(c => c.Name)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+        if (chest is null)
+        {
+            return 0;
+        }
+
+        var nextSlot = chest.Items.Count == 0 ? 0 : chest.Items.Max(i => i.SlotIndex) + 1;
+        var now = DateTime.UtcNow;
+        var stacks = new (string Id, int Qty)[]
+        {
+            (ResourceDropRules.CutWoodId, 12),
+            (ResourceDropRules.PlantFiberId, 10),
+            (CraftRecipeCatalog.ScrapMetalId, 6),
+            (CraftRecipeCatalog.WoodPlankId, 4)
+        };
+
+        var added = 0;
+        foreach (var (id, qty) in stacks)
+        {
+            db.InventoryItems.Add(new InventoryItem
+            {
+                Id = Guid.NewGuid(),
+                ContainerId = chest.Id,
+                ItemDefinitionId = id,
+                Quantity = qty,
+                SlotIndex = nextSlot++,
+                UpdatedAt = now
+            });
+            added++;
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return added;
+    }
+
     public async Task<InventoryContainer> UpsertContainerAsync(
         InventoryContainer container,
         CancellationToken ct = default)
