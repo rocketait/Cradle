@@ -105,6 +105,7 @@ public sealed partial class TickEngine
         }
 
         InitializeDefaultInventoryCatalog();
+        InitializeStarterNpcsLocked();
     }
 
     /// <summary>
@@ -523,6 +524,7 @@ public sealed partial class TickEngine
             StepActiveEffects(dt);
             StepFollowingContainersLocked(dt);
             StepExpiringHaulersLocked(now);
+            StepNpcsLocked(dt);
             _auraField.StepRegeneration(dt * _tuning.AuraRegenMultiplier);
         }
 
@@ -3970,6 +3972,19 @@ public sealed partial class TickEngine
             }
         }
 
+        ApplyDamageToNpcsAlongRayLocked(
+            caster,
+            casterCore,
+            attackAspect,
+            baseDamage,
+            powerMultiplier,
+            aspectPotency,
+            dirX,
+            dirY,
+            clippedRange,
+            now,
+            physicalDamageType);
+
         // 2. If the ray struck a solid wall, damage/shatter that wall (Fire shreds WoodWall, Earth/Force shatter StoneWall!)
         if (hitTile is not null)
         {
@@ -4121,6 +4136,32 @@ public sealed partial class TickEngine
                     physicalDamageType);
             }
         }
+
+        SimulatedPlayer? npcCaster = null;
+        foreach (var p in _players.Values)
+        {
+            if (p.Character.Id == casterCharacterId)
+            {
+                npcCaster = p;
+                break;
+            }
+        }
+
+        ApplyDamageToNpcsInAreaLocked(
+            casterCharacterId,
+            zoneId,
+            centerX,
+            centerY,
+            centerZ,
+            radius,
+            attackAspect,
+            baseDamage,
+            casterCoreDensity,
+            powerMultiplier,
+            aspectPotency,
+            now,
+            physicalDamageType,
+            npcCaster);
 
         // 2. Damage nearby walls/railings/floors inside the area (capped per pulse so huge domains don't spam events)
         var nearbyTiles = _worldMap.GetTilesInRadius(zoneId, centerX, centerY, centerZ, MathF.Min(radius, 4.5f));
@@ -4286,6 +4327,8 @@ public sealed partial class TickEngine
         {
             return;
         }
+
+        RegisterHomeVandalismLocked(striker, tile, destroyed);
 
         if (destroyed)
         {
@@ -4814,6 +4857,7 @@ public sealed partial class TickEngine
         }
 
         var visibleWorldContainers = GetVisibleWorldContainersLocked(viewer, ruleSet.PerceptionChunkRadius);
+        var visibleNpcs = GetVisibleNpcsLocked(viewer, ruleSet.PerceptionChunkRadius);
 
         var raw = new WorldStateSnapshot(
             ServerTick: tick,
@@ -4831,7 +4875,8 @@ public sealed partial class TickEngine
             WorldTiles: visibleTiles,
             TerrainVertices: visibleTerrain.Count > 0 ? visibleTerrain : null,
             DamageEvents: visibleDamageEvents,
-            WorldContainers: visibleWorldContainers.Count > 0 ? visibleWorldContainers : null);
+            WorldContainers: visibleWorldContainers.Count > 0 ? visibleWorldContainers : null,
+            Npcs: visibleNpcs.Count > 0 ? visibleNpcs : null);
 
         return ruleSet.FilterSnapshot(raw);
     }

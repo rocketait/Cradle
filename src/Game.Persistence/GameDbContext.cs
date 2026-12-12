@@ -92,6 +92,10 @@ public sealed class GameDbContext : DbContext
                 .IsRequired()
                 .HasMaxLength(4000);
 
+            entity.Property(c => c.QuestProgressJson)
+                .IsRequired()
+                .HasMaxLength(4000);
+
             // Optimistic concurrency token prevents silent overwrites during write-behind flushes.
             entity.Property(c => c.Version)
                 .IsConcurrencyToken();

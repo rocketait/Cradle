@@ -20,6 +20,8 @@ import {
     ServerStatusSnapshot,
     SkillTreeSnapshot,
     CraftBookSnapshot,
+    NpcInteractResult,
+    QuestLogEntrySnapshot,
     TechniqueBlueprint,
     TechniquePathAnalysis,
     WorldStateSnapshot
@@ -1092,6 +1094,233 @@ async function craftRecipe(recipeId: string): Promise<InventoryActionResult> {
 
 const openSkillsButton = byId<HTMLButtonElement>("btn-open-skills");
 const openCraftButton = byId<HTMLButtonElement>("btn-open-craft");
+const openQuestsButton = byId<HTMLButtonElement>("btn-open-quests");
+const npcModal = byId<HTMLElement>("npc-modal");
+const npcModalTitle = byId<HTMLElement>("npc-modal-title");
+const npcModalRole = byId<HTMLElement>("npc-modal-role");
+const npcGreeting = byId<HTMLParagraphElement>("npc-greeting");
+const npcQuestSection = byId<HTMLElement>("npc-quest-section");
+const npcShopSection = byId<HTMLElement>("npc-shop-section");
+const npcGiftSection = byId<HTMLElement>("npc-gift-section");
+const btnCloseNpc = byId<HTMLButtonElement>("btn-close-npc");
+const btnNpcGiftWood = byId<HTMLButtonElement>("btn-npc-gift-wood");
+const questModal = byId<HTMLElement>("quest-modal");
+const questList = byId<HTMLElement>("quest-list");
+const questFeedback = byId<HTMLParagraphElement>("quest-feedback");
+const btnCloseQuests = byId<HTMLButtonElement>("btn-close-quests");
+const btnRefreshQuests = byId<HTMLButtonElement>("btn-refresh-quests");
+
+let activeNpcId: string | null = null;
+let npcModalOpen = false;
+let questModalOpen = false;
+
+function anyOverlayOpen(): boolean {
+    return (
+        characterWindow.opened ||
+        inventoryWindow.opened ||
+        skillsWindow.opened ||
+        craftWindow.opened ||
+        npcModalOpen ||
+        questModalOpen
+    );
+}
+
+function refreshInputPause(): void {
+    worldCanvas.setInputPaused(anyOverlayOpen());
+}
+
+function closeNpcModal(): void {
+    npcModal.classList.add("hidden");
+    npcModalOpen = false;
+    activeNpcId = null;
+    refreshInputPause();
+}
+
+function closeQuestModal(): void {
+    questModal.classList.add("hidden");
+    questModalOpen = false;
+    refreshInputPause();
+}
+
+function escapeNpcHtml(text: string): string {
+    return text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+async function talkToNpc(npcId: string): Promise<void> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    try {
+        const result = await hubConnection.invoke<NpcInteractResult>("TalkToNpc", npcId);
+        if (!result.success) {
+            worldCanvas.showToast(result.message, true);
+            return;
+        }
+        activeNpcId = result.npcId ?? npcId;
+        npcModalTitle.textContent = result.npcName ?? "NPC";
+        npcModalRole.textContent = result.role ?? "Villager";
+        npcGreeting.textContent = result.message;
+        npcQuestSection.innerHTML = "";
+        npcShopSection.innerHTML = "";
+
+        const available = result.availableQuests ?? [];
+        const active = result.activeQuests ?? [];
+        if (available.length > 0 || active.length > 0) {
+            const title = document.createElement("h3");
+            title.textContent = "Tasks";
+            title.style.margin = "0.4rem 0";
+            npcQuestSection.appendChild(title);
+        }
+        for (const q of available) {
+            const row = document.createElement("div");
+            row.className = "craft-recipe-card";
+            row.innerHTML = `<strong>${escapeNpcHtml(q.title)}</strong><p>${escapeNpcHtml(q.description)}</p>`;
+            const accept = document.createElement("button");
+            accept.type = "button";
+            accept.className = "btn-primary btn-compact";
+            accept.textContent = "Accept";
+            accept.addEventListener("click", () => void acceptNpcQuest(npcId, q.questId));
+            row.appendChild(accept);
+            npcQuestSection.appendChild(row);
+        }
+        for (const q of active) {
+            const row = document.createElement("div");
+            row.className = "craft-recipe-card";
+            row.innerHTML = `<strong>${escapeNpcHtml(q.title)}</strong><p>${escapeNpcHtml(String(q.progress))} / ${escapeNpcHtml(String(q.requiredCount))}</p>`;
+            const turnIn = document.createElement("button");
+            turnIn.type = "button";
+            turnIn.className = "btn-secondary btn-compact";
+            turnIn.textContent = "Turn In";
+            turnIn.addEventListener("click", () => void turnInNpcQuest(npcId, q.questId));
+            row.appendChild(turnIn);
+            npcQuestSection.appendChild(row);
+        }
+
+        const offers = result.shopOffers ?? [];
+        if (result.offersShop && offers.length > 0) {
+            const title = document.createElement("h3");
+            title.textContent = "Shop (Lowgrade Scales)";
+            title.style.margin = "0.4rem 0";
+            npcShopSection.appendChild(title);
+            for (const offer of offers) {
+                const row = document.createElement("div");
+                row.className = "craft-recipe-card";
+                row.innerHTML = `<strong>${escapeNpcHtml(offer.itemName)}</strong><p>Buy ${offer.buyPriceScales} / Sell ${offer.sellPriceScales} · Stock ${offer.stockRemaining}</p>`;
+                const buy = document.createElement("button");
+                buy.type = "button";
+                buy.className = "btn-primary btn-compact";
+                buy.textContent = "Buy 1";
+                buy.disabled = offer.stockRemaining <= 0;
+                buy.addEventListener("click", () => void shopBuy(npcId, offer.itemDefinitionId, 1));
+                const sell = document.createElement("button");
+                sell.type = "button";
+                sell.className = "btn-secondary btn-compact";
+                sell.textContent = "Sell 1";
+                sell.style.marginLeft = "0.35rem";
+                sell.addEventListener("click", () => void shopSell(npcId, offer.itemDefinitionId, 1));
+                row.appendChild(buy);
+                row.appendChild(sell);
+                npcShopSection.appendChild(row);
+            }
+        }
+
+        // Silent gift path for Elder Mira invisible kindling (no quest spoiler text).
+        const showGift = (result.role ?? "").toLowerCase() === "villager";
+        npcGiftSection.classList.toggle("hidden", !showGift);
+
+        npcModal.classList.remove("hidden");
+        npcModalOpen = true;
+        refreshInputPause();
+    } catch (err) {
+        worldCanvas.showToast((err as Error).message, true);
+    }
+}
+
+async function acceptNpcQuest(npcId: string, questId: string): Promise<void> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    const result = await hubConnection.invoke<NpcInteractResult>("AcceptNpcQuest", npcId, questId);
+    npcGreeting.textContent = result.message;
+    if (result.success) {
+        await talkToNpc(npcId);
+    }
+}
+
+async function turnInNpcQuest(npcId: string, questId: string): Promise<void> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    const result = await hubConnection.invoke<NpcInteractResult>("TurnInNpcQuest", npcId, questId);
+    npcGreeting.textContent = result.message;
+    if (result.success) {
+        await talkToNpc(npcId);
+    }
+}
+
+async function shopBuy(npcId: string, itemDefinitionId: string, quantity: number): Promise<void> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    const result = await hubConnection.invoke<InventoryActionResult>("ShopBuy", npcId, itemDefinitionId, quantity);
+    npcGreeting.textContent = result.message;
+    if (result.success) {
+        await talkToNpc(npcId);
+    }
+}
+
+async function shopSell(npcId: string, itemDefinitionId: string, quantity: number): Promise<void> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    const result = await hubConnection.invoke<InventoryActionResult>("ShopSell", npcId, itemDefinitionId, quantity);
+    npcGreeting.textContent = result.message;
+    if (result.success) {
+        await talkToNpc(npcId);
+    }
+}
+
+async function refreshQuestLog(): Promise<void> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        questFeedback.textContent = "Not connected.";
+        return;
+    }
+    try {
+        const entries = await hubConnection.invoke<QuestLogEntrySnapshot[]>("GetQuestLog");
+        questList.innerHTML = "";
+        if (!entries || entries.length === 0) {
+            questFeedback.textContent = "No known quests yet.";
+            return;
+        }
+        questFeedback.textContent = `${entries.length} known task(s).`;
+        for (const q of entries) {
+            const row = document.createElement("div");
+            row.className = "craft-recipe-card";
+            row.innerHTML = `<strong>${escapeNpcHtml(q.title)}</strong>
+                <p>${escapeNpcHtml(q.description)}</p>
+                <p>${escapeNpcHtml(q.status)} · ${q.progress}/${q.requiredCount}${q.giverName ? ` · ${escapeNpcHtml(q.giverName)}` : ""}</p>`;
+            questList.appendChild(row);
+        }
+    } catch (err) {
+        questFeedback.textContent = (err as Error).message;
+    }
+}
+
+function openQuestModal(): void {
+    if (characterWindow.opened) characterWindow.close();
+    if (inventoryWindow.opened) inventoryWindow.close();
+    if (skillsWindow.opened) skillsWindow.close();
+    if (craftWindow.opened) craftWindow.close();
+    closeNpcModal();
+    questModal.classList.remove("hidden");
+    questModalOpen = true;
+    refreshInputPause();
+    void refreshQuestLog();
+}
 
 const skillsWindow = new SkillsWindow(
     {
@@ -1156,6 +1385,41 @@ function openCraftBookFromInventory(): void {
     void craftWindow.openWindow();
 }
 
+worldCanvas.setTalkToNpcHandler((npcId) => {
+    if (characterWindow.opened) {
+        characterWindow.close();
+    }
+    if (skillsWindow.opened) {
+        skillsWindow.close();
+    }
+    if (craftWindow.opened) {
+        craftWindow.close();
+    }
+    if (inventoryWindow.opened) {
+        inventoryWindow.close();
+    }
+    closeQuestModal();
+    void talkToNpc(npcId);
+});
+
+btnCloseNpc.addEventListener("click", () => closeNpcModal());
+btnCloseQuests.addEventListener("click", () => closeQuestModal());
+btnRefreshQuests.addEventListener("click", () => void refreshQuestLog());
+btnNpcGiftWood.addEventListener("click", () => {
+    if (!activeNpcId || !hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    void hubConnection
+        .invoke<NpcInteractResult>("OfferGiftToNpc", activeNpcId, "cut-wood", 5)
+        .then((result) => {
+            npcGreeting.textContent = result.message;
+            if (result.success && activeNpcId) {
+                void talkToNpc(activeNpcId);
+            }
+        });
+});
+openQuestsButton.addEventListener("click", () => openQuestModal());
+
 worldCanvas.setOpenInventoryHandler((containerId) => {
     if (characterWindow.opened) {
         characterWindow.close();
@@ -1166,6 +1430,8 @@ worldCanvas.setOpenInventoryHandler((containerId) => {
     if (craftWindow.opened) {
         craftWindow.close();
     }
+    closeNpcModal();
+    closeQuestModal();
     void inventoryWindow.open(containerId);
 });
 
@@ -1707,6 +1973,8 @@ openCraftButton.addEventListener("click", () => {
     if (skillsWindow.opened) {
         skillsWindow.close();
     }
+    closeNpcModal();
+    closeQuestModal();
     craftWindow.toggle();
 });
 
@@ -1718,8 +1986,21 @@ window.addEventListener("keydown", (event) => {
     if (state.screen !== "world") {
         return;
     }
-    if (event.key === "Escape" && (inventoryWindow.opened || skillsWindow.opened || craftWindow.opened)) {
+    if (event.key === "j" || event.key === "J") {
+        if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) {
+            event.preventDefault();
+            openQuestModal();
+            return;
+        }
+    }
+    if (event.key === "Escape" && (inventoryWindow.opened || skillsWindow.opened || craftWindow.opened || npcModalOpen || questModalOpen)) {
         event.preventDefault();
+        if (npcModalOpen) {
+            closeNpcModal();
+        }
+        if (questModalOpen) {
+            closeQuestModal();
+        }
         if (inventoryWindow.opened) {
             inventoryWindow.close();
         }

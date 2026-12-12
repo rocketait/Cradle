@@ -1,0 +1,237 @@
+using Game.Core.Spatial;
+
+namespace Game.Core.Models;
+
+/// <summary>Stable role tags for valley NPCs.</summary>
+public static class NpcRoles
+{
+    public const string Villager = "Villager";
+    public const string Farmer = "Farmer";
+    public const string Crafter = "Crafter";
+    public const string Guard = "Guard";
+    public const string Merchant = "Merchant";
+    public const string Vermin = "Vermin";
+}
+
+/// <summary>Duty kinds resolved from schedule hour-of-day.</summary>
+public static class NpcDutyKinds
+{
+    public const string Idle = "Idle";
+    public const string Farm = "Farm";
+    public const string Craft = "Craft";
+    public const string Patrol = "Patrol";
+    public const string GuardPost = "GuardPost";
+    public const string Shop = "Shop";
+}
+
+/// <summary>Quest taxonomy. Invisible quests stay out of UI until discovered or completed.</summary>
+public static class QuestKinds
+{
+    public const string Kill = "Kill";
+    public const string Deliver = "Deliver";
+    public const string Invisible = "Invisible";
+}
+
+/// <summary>Per-character quest progress statuses persisted in <c>QuestProgressJson</c>.</summary>
+public static class QuestStatuses
+{
+    public const string Hidden = "Hidden";
+    public const string Available = "Available";
+    public const string Active = "Active";
+    public const string Completed = "Completed";
+}
+
+/// <summary>One scheduled duty window for an NPC (hours wrap across midnight).</summary>
+public sealed record NpcScheduleEntry(
+    float StartHourInclusive,
+    float EndHourExclusive,
+    string DutyKind,
+    float WaypointX,
+    float WaypointY,
+    float WaypointZ = 0f);
+
+/// <summary>Authoring seed for a valley NPC (catalog → runtime <see cref="NpcActor"/>).</summary>
+public sealed record NpcDefinition(
+    Guid Id,
+    string TemplateId,
+    string Name,
+    string Role,
+    string ZoneId,
+    float HomeX,
+    float HomeY,
+    float HomeZ,
+    float MaxHealth,
+    bool IsHostile,
+    bool CanTalk,
+    bool OffersShop,
+    string? ShopId,
+    IReadOnlyList<string> OfferedQuestIds,
+    IReadOnlyList<NpcScheduleEntry> Schedule,
+    string Greeting,
+    string IconGlyph = "☺",
+    string ColorHex = "#fbbf24");
+
+/// <summary>Live in-memory NPC simulated inside <c>TickEngine</c>.</summary>
+public sealed class NpcActor
+{
+    public Guid Id { get; init; }
+    public string TemplateId { get; init; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Role { get; set; } = NpcRoles.Villager;
+    public string ZoneId { get; set; } = "StartingValley_Center";
+    public float X { get; set; }
+    public float Y { get; set; }
+    public float Z { get; set; }
+    public float HomeX { get; set; }
+    public float HomeY { get; set; }
+    public float HomeZ { get; set; }
+    public float FacingX { get; set; }
+    public float FacingY { get; set; } = 1f;
+    public float Health { get; set; } = 40f;
+    public float MaxHealth { get; set; } = 40f;
+    public bool IsHostile { get; set; }
+    public bool CanTalk { get; set; } = true;
+    public bool OffersShop { get; set; }
+    public string? ShopId { get; set; }
+    public IReadOnlyList<string> OfferedQuestIds { get; set; } = Array.Empty<string>();
+    public IReadOnlyList<NpcScheduleEntry> Schedule { get; set; } = Array.Empty<NpcScheduleEntry>();
+    public string Greeting { get; set; } = string.Empty;
+    public string IconGlyph { get; set; } = "☺";
+    public string ColorHex { get; set; } = "#fbbf24";
+    public string CurrentDuty { get; set; } = NpcDutyKinds.Idle;
+    public float TargetX { get; set; }
+    public float TargetY { get; set; }
+    public float TargetZ { get; set; }
+    public Guid? AggroCharacterId { get; set; }
+    public float AttackCooldownRemaining { get; set; }
+    public float RespawnSecondsRemaining { get; set; }
+    public ChunkCoord Chunk => ChunkCoord.FromPosition(X, Y);
+
+    public WorldNpcSnapshot ToSnapshot() => new(
+        NpcId: Id,
+        TemplateId: TemplateId,
+        Name: Name,
+        Role: Role,
+        ZoneId: ZoneId,
+        X: MathF.Round(X, 2),
+        Y: MathF.Round(Y, 2),
+        Z: MathF.Round(Z, 2),
+        FacingX: MathF.Round(FacingX, 2),
+        FacingY: MathF.Round(FacingY, 2),
+        ChunkX: Chunk.X,
+        ChunkY: Chunk.Y,
+        Health: MathF.Round(Health, 1),
+        MaxHealth: MathF.Round(MaxHealth, 1),
+        CurrentDuty: CurrentDuty,
+        IsHostile: IsHostile,
+        CanTalk: CanTalk && RespawnSecondsRemaining <= 0f,
+        OffersShop: OffersShop,
+        IconGlyph: IconGlyph,
+        ColorHex: ColorHex,
+        IsAlive: RespawnSecondsRemaining <= 0f && Health > 0.05f);
+}
+
+/// <summary>Authoritative NPC entity included in world snapshots.</summary>
+public sealed record WorldNpcSnapshot(
+    Guid NpcId,
+    string TemplateId,
+    string Name,
+    string Role,
+    string ZoneId,
+    float X,
+    float Y,
+    float Z,
+    float FacingX,
+    float FacingY,
+    int ChunkX,
+    int ChunkY,
+    float Health,
+    float MaxHealth,
+    string CurrentDuty,
+    bool IsHostile,
+    bool CanTalk,
+    bool OffersShop,
+    string IconGlyph,
+    string ColorHex,
+    bool IsAlive);
+
+/// <summary>One authored quest definition (catalog).</summary>
+public sealed record QuestDefinition(
+    string Id,
+    string Title,
+    string Description,
+    string Kind,
+    string? GiverNpcTemplateId,
+    string? TargetTemplateId,
+    string? DeliverItemDefinitionId,
+    int RequiredCount,
+    string? RewardItemDefinitionId,
+    int RewardQuantity,
+    int RewardScales,
+    bool IsInvisible,
+    string CompletionMessage);
+
+/// <summary>Persisted per-character quest row inside <c>QuestProgressJson</c>.</summary>
+public sealed class PlayerQuestProgress
+{
+    public string QuestId { get; set; } = string.Empty;
+    public string Status { get; set; } = QuestStatuses.Hidden;
+    public int Progress { get; set; }
+    public bool Discovered { get; set; }
+}
+
+/// <summary>Client-safe quest row (invisible quests omitted until discovered/completed).</summary>
+public sealed record QuestLogEntrySnapshot(
+    string QuestId,
+    string Title,
+    string Description,
+    string Kind,
+    string Status,
+    int Progress,
+    int RequiredCount,
+    string? GiverName);
+
+/// <summary>One shop stock line.</summary>
+public sealed record ShopStockEntry(
+    string ItemDefinitionId,
+    int BuyPriceScales,
+    int SellPriceScales,
+    int StockQuantity);
+
+/// <summary>Shop catalog seed.</summary>
+public sealed record ShopDefinition(
+    string Id,
+    string Name,
+    IReadOnlyList<ShopStockEntry> Stock);
+
+/// <summary>Client shop offer row.</summary>
+public sealed record ShopOfferSnapshot(
+    string ItemDefinitionId,
+    string ItemName,
+    int BuyPriceScales,
+    int SellPriceScales,
+    int StockRemaining);
+
+/// <summary>Dialogue / interact payload returned by TalkToNpc.</summary>
+public sealed record NpcInteractResult(
+    bool Success,
+    string Message,
+    Guid? NpcId = null,
+    string? NpcName = null,
+    string? Role = null,
+    bool OffersShop = false,
+    string? ShopId = null,
+    IReadOnlyList<QuestLogEntrySnapshot>? AvailableQuests = null,
+    IReadOnlyList<QuestLogEntrySnapshot>? ActiveQuests = null,
+    IReadOnlyList<ShopOfferSnapshot>? ShopOffers = null,
+    IReadOnlyList<QuestLogEntrySnapshot>? QuestLog = null);
+
+/// <summary>Citizen home AABB guarded by valley guards.</summary>
+public sealed record GuardHomeZone(
+    string ZoneId,
+    float MinX,
+    float MaxX,
+    float MinY,
+    float MaxY,
+    float MinZ,
+    float MaxZ);

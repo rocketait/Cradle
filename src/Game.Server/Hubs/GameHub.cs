@@ -866,6 +866,99 @@ public sealed class GameHub : Hub
         return new BreakthroughResult(true, message, updated);
     }
 
+    /// <summary>Talk to a nearby NPC (dialogue, offered quests, shop preview).</summary>
+    public Task<NpcInteractResult> TalkToNpc(Guid npcId) =>
+        Task.FromResult(_tickEngine.TalkToNpc(Context.ConnectionId, npcId));
+
+    /// <summary>Accept a visible quest from an NPC.</summary>
+    public async Task<NpcInteractResult> AcceptNpcQuest(Guid npcId, string questId)
+    {
+        var result = _tickEngine.AcceptNpcQuest(Context.ConnectionId, npcId, questId);
+        if (result.Success)
+        {
+            await PersistNpcSideEffectsAsync().ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>Turn in a quest (kill or deliver). Invisible quests may complete here without prior UI listing.</summary>
+    public async Task<NpcInteractResult> TurnInNpcQuest(Guid npcId, string questId)
+    {
+        var result = _tickEngine.TurnInNpcQuest(Context.ConnectionId, npcId, questId);
+        if (result.Success)
+        {
+            await PersistNpcSideEffectsAsync().ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>Silent gift for invisible deliver quests (anti-wiki discovery path).</summary>
+    public async Task<NpcInteractResult> OfferGiftToNpc(Guid npcId, string itemDefinitionId, int quantity)
+    {
+        var result = _tickEngine.OfferGiftToNpc(Context.ConnectionId, npcId, itemDefinitionId, quantity);
+        if (result.Success)
+        {
+            await PersistNpcSideEffectsAsync().ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>Buy from a shop NPC for Lowgrade Scales.</summary>
+    public async Task<InventoryActionResult> ShopBuy(Guid npcId, string itemDefinitionId, int quantity)
+    {
+        var result = _tickEngine.ShopBuy(Context.ConnectionId, npcId, itemDefinitionId, quantity);
+        if (result.Success)
+        {
+            await PersistNpcSideEffectsAsync().ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>Sell to a shop NPC for Lowgrade Scales.</summary>
+    public async Task<InventoryActionResult> ShopSell(Guid npcId, string itemDefinitionId, int quantity)
+    {
+        var result = _tickEngine.ShopSell(Context.ConnectionId, npcId, itemDefinitionId, quantity);
+        if (result.Success)
+        {
+            await PersistNpcSideEffectsAsync().ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>Visible quest log only (invisible quests omitted until discovered/completed).</summary>
+    public Task<IReadOnlyList<QuestLogEntrySnapshot>> GetQuestLog() =>
+        Task.FromResult(_tickEngine.GetQuestLog(Context.ConnectionId));
+
+    private async Task PersistNpcSideEffectsAsync()
+    {
+        if (_tickEngine.TryGetCharacterState(Context.ConnectionId, out var character) && character is not null)
+        {
+            _playerRepository.MarkStateUpdated(character);
+        }
+
+        var dirtyContainers = _tickEngine.DrainDirtyContainers();
+        if (dirtyContainers.Count > 0)
+        {
+            await _inventoryRepository.SaveContainersAsync(dirtyContainers).ConfigureAwait(false);
+        }
+
+        foreach (var deletedId in _tickEngine.DrainDeletedContainerIds())
+        {
+            await _inventoryRepository.DeleteContainerAsync(deletedId).ConfigureAwait(false);
+        }
+
+        var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+        if (snap is not null)
+        {
+            await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>
     /// Detaches the active character from <see cref="TickEngine"/> and flushes its final position to SQL.
     /// </summary>
