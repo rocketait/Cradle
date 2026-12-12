@@ -1068,6 +1068,17 @@ async function fetchCraftBook(): Promise<CraftBookSnapshot | null> {
     }
 }
 
+async function craftRecipe(recipeId: string): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        return await hubConnection.invoke<InventoryActionResult>("CraftRecipe", recipeId);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
 const openSkillsButton = byId<HTMLButtonElement>("btn-open-skills");
 const openCraftButton = byId<HTMLButtonElement>("btn-open-craft");
 
@@ -1098,6 +1109,7 @@ const craftWindow = new CraftWindow(
     },
     {
         fetchCraftBook,
+        craftRecipe,
         onOpenChanged: (isOpen) =>
             worldCanvas.setInputPaused(
                 isOpen || characterWindow.opened || inventoryWindow.opened || skillsWindow.opened

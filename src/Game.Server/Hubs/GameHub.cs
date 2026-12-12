@@ -361,10 +361,19 @@ public sealed class GameHub : Hub
         _tickEngine.GetSkillTree(Context.ConnectionId);
 
     /// <summary>
-    /// Returns the caller's soft-gated mundane craft book (combine/process). Execution may still be stubbed.
+    /// Returns the caller's soft-gated mundane craft book (combine/process).
     /// </summary>
     public CraftBookSnapshot? GetCraftBook() =>
         _tickEngine.GetCraftBook(Context.ConnectionId);
+
+    /// <summary>
+    /// Starts a mundane craft recipe (timed cast → spend/deposit via inventory access).
+    /// </summary>
+    public InventoryActionResult CraftRecipe(string recipeId)
+    {
+        _ = _tickEngine.TryCraftRecipe(Context.ConnectionId, recipeId, out var result);
+        return result;
+    }
 
     /// <summary>
     /// Transfers items between two accessible containers (enforcing bulk, weight, slot, availability,

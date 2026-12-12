@@ -249,7 +249,10 @@ public sealed class InventoryRepository : IInventoryRepository
             .Where(c => c.ContainerType == ContainerTypes.WorldChest ||
                         c.ContainerType == ContainerTypes.Cart ||
                         c.ContainerType == ContainerTypes.PackAnimal ||
-                        c.ContainerType == ContainerTypes.GroundItem);
+                        c.ContainerType == ContainerTypes.GroundItem ||
+                        c.ContainerType == ContainerTypes.Workbench ||
+                        c.ContainerType == ContainerTypes.Sawmill ||
+                        c.ContainerType == ContainerTypes.Forge);
 
         if (!string.IsNullOrWhiteSpace(zoneId))
         {
@@ -296,6 +299,43 @@ public sealed class InventoryRepository : IInventoryRepository
         db.InventoryContainers.AddRange(list);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return true;
+    }
+
+    /// <summary>
+    /// Inserts craft stations whose <see cref="ContainerTypes"/> are missing in the zone (idempotent).
+    /// </summary>
+    public async Task<int> SeedMissingCraftStationsAsync(
+        string zoneId,
+        IEnumerable<InventoryContainer> stations,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(stations);
+        var normalizedZone = zoneId.Trim();
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var existingTypes = await db.InventoryContainers
+            .AsNoTracking()
+            .Where(c => c.ZoneId == normalizedZone &&
+                        (c.ContainerType == ContainerTypes.Workbench ||
+                         c.ContainerType == ContainerTypes.Sawmill ||
+                         c.ContainerType == ContainerTypes.Forge))
+            .Select(c => c.ContainerType)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var existing = existingTypes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var toAdd = stations
+            .Where(s => !string.IsNullOrWhiteSpace(s.ContainerType) && !existing.Contains(s.ContainerType))
+            .Select(s => s.Clone())
+            .ToList();
+        if (toAdd.Count == 0)
+        {
+            return 0;
+        }
+
+        db.InventoryContainers.AddRange(toAdd);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return toAdd.Count;
     }
 
     public async Task<InventoryContainer> UpsertContainerAsync(

@@ -1,4 +1,4 @@
-import { CraftBookSnapshot, CraftRecipeSnapshot } from "./models.js";
+import { CraftBookSnapshot, CraftRecipeSnapshot, InventoryActionResult } from "./models.js";
 
 export interface CraftWindowElements {
     modal: HTMLElement;
@@ -10,6 +10,7 @@ export interface CraftWindowElements {
 
 export interface CraftCallbacks {
     fetchCraftBook: () => Promise<CraftBookSnapshot | null>;
+    craftRecipe: (recipeId: string) => Promise<InventoryActionResult>;
     onOpenChanged: (isOpen: boolean) => void;
 }
 
@@ -32,6 +33,7 @@ export class CraftWindow {
     private readonly callbacks: CraftCallbacks;
     private open = false;
     private book: CraftBookSnapshot | null = null;
+    private busy = false;
 
     constructor(elements: CraftWindowElements, callbacks: CraftCallbacks) {
         this.elements = elements;
@@ -45,6 +47,18 @@ export class CraftWindow {
             if (event.target === this.elements.modal) {
                 this.close();
             }
+        });
+        this.elements.listRoot.addEventListener("click", (event) => {
+            const target = event.target as HTMLElement | null;
+            const btn = target?.closest<HTMLButtonElement>("button.craft-attempt-btn");
+            if (!btn || btn.disabled || this.busy) {
+                return;
+            }
+            const recipeId = btn.dataset.recipeId;
+            if (!recipeId) {
+                return;
+            }
+            void this.attemptCraft(recipeId);
         });
     }
 
@@ -88,12 +102,26 @@ export class CraftWindow {
                 this.elements.listRoot.innerHTML = "";
                 return;
             }
-            this.elements.feedback.textContent = this.book.craftExecutionEnabled
-                ? ""
-                : "Recipes listed — crafting execution still scaffolding.";
+            this.elements.feedback.textContent =
+                this.book.recipes.length === 0
+                    ? "No craftable recipes right now — gather materials or approach a station."
+                    : "";
             this.render();
         } catch (error) {
             this.elements.feedback.textContent = (error as Error).message || "Failed to load craft book.";
+        }
+    }
+
+    private async attemptCraft(recipeId: string): Promise<void> {
+        this.busy = true;
+        try {
+            const result = await this.callbacks.craftRecipe(recipeId);
+            this.elements.feedback.textContent = result.message;
+            await this.reload();
+        } catch (error) {
+            this.elements.feedback.textContent = (error as Error).message || "Craft failed.";
+        } finally {
+            this.busy = false;
         }
     }
 
@@ -106,24 +134,29 @@ export class CraftWindow {
 
         if (book.recipes.length === 0) {
             this.elements.listRoot.innerHTML =
-                `<p class="guide-hint">No recipes unlocked yet. Raise Carpentry or Blacksmithing, or gather starter materials.</p>`;
+                `<p class="guide-hint">Nothing you can make with current materials. Raise skills, gather items, or discover hidden recipes.</p>`;
             return;
         }
 
         this.elements.listRoot.innerHTML = book.recipes
             .map((recipe) => {
                 const kindLabel = recipe.kind === "process" ? "Process" : "Combine";
-                const station =
-                    recipe.requiredStationKind && recipe.requiredStationKind !== "none"
-                        ? `<span class="craft-chip">Station: ${escapeHtml(recipe.requiredStationKind)}</span>`
-                        : `<span class="craft-chip">Anywhere</span>`;
+                const stationKind = recipe.requiredStationKind && recipe.requiredStationKind !== "none"
+                    ? recipe.requiredStationKind
+                    : null;
+                const stationChip = stationKind
+                    ? `<span class="craft-chip">${recipe.stationInReach ? "At" : "Need"} ${escapeHtml(stationKind)}</span>`
+                    : `<span class="craft-chip">Anywhere</span>`;
+                const handChip = recipe.allowsHandCraft
+                    ? `<span class="craft-chip">Hand craft OK</span>`
+                    : "";
                 const skill = recipe.primarySkillId
                     ? `<span class="craft-chip">${escapeHtml(recipe.primarySkillId)}</span>`
                     : "";
                 const blocked = recipe.blockedReason
                     ? `<p class="craft-blocked">${escapeHtml(recipe.blockedReason)}</p>`
                     : "";
-                const disabled = recipe.canAttempt ? "" : "disabled";
+                const disabled = recipe.canAttempt && book.craftExecutionEnabled ? "" : "disabled";
                 return `
                 <article class="craft-card" data-recipe-id="${escapeHtml(recipe.recipeId)}">
                     <div class="craft-card-head">
@@ -133,9 +166,9 @@ export class CraftWindow {
                     <p class="craft-desc">${escapeHtml(recipe.description)}</p>
                     <p class="craft-io"><strong>In</strong> ${formatStacks(recipe, "inputs")}</p>
                     <p class="craft-io"><strong>Out</strong> ${formatStacks(recipe, "outputs")}</p>
-                    <div class="craft-chips">${station}${skill}<span class="craft-chip">${recipe.defaultCastSeconds.toFixed(1)}s</span></div>
+                    <div class="craft-chips">${stationChip}${handChip}${skill}<span class="craft-chip">${recipe.defaultCastSeconds.toFixed(1)}s</span></div>
                     ${blocked}
-                    <button type="button" class="btn-primary craft-attempt-btn" ${disabled} title="Spend path not wired yet">Craft</button>
+                    <button type="button" class="btn-primary craft-attempt-btn" data-recipe-id="${escapeHtml(recipe.recipeId)}" ${disabled}>Craft</button>
                 </article>`;
             })
             .join("");

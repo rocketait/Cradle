@@ -206,6 +206,8 @@ public sealed record CraftRecipeSnapshot(
     string SkillActionKind,
     string? PrimarySkillId,
     string RequiredStationKind,
+    bool AllowsHandCraft,
+    bool StationInReach,
     float SoftGateSkillLevel,
     float DefaultCastSeconds,
     bool CanAttempt,

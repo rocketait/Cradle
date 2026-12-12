@@ -19,7 +19,7 @@ public static class CraftRecipeCatalog
         new(
             Id: "process-cut-wood-planks",
             Name: "Saw Planks",
-            Description: "Split Cut Wood into workable planks.",
+            Description: "Rip Cut Wood into planks at a sawmill.",
             Kind: CraftRecipeKinds.Process,
             SkillActionKind: SkillActionKinds.ProcessWood,
             Inputs:
@@ -30,6 +30,10 @@ public static class CraftRecipeCatalog
             [
                 new CraftIngredient(WoodPlankId, 1)
             ],
+            RequiredStationKind: CraftStationKinds.Sawmill,
+            AllowsHandCraft: false,
+            StationSpeedBonus: 0.2f,
+            StationQualityBonus: 0.1f,
             SoftGateSkillLevel: 1f,
             DefaultCastSeconds: 2.2f,
             SortOrder: 10),
@@ -37,7 +41,7 @@ public static class CraftRecipeCatalog
         new(
             Id: "combine-plank-bucket",
             Name: "Assemble Wooden Bucket",
-            Description: "Bind planks with plant fiber into an empty wooden bucket.",
+            Description: "Fit planks and fiber into a bucket at a workbench.",
             Kind: CraftRecipeKinds.Combine,
             SkillActionKind: SkillActionKinds.CraftWood,
             Inputs:
@@ -49,6 +53,8 @@ public static class CraftRecipeCatalog
             [
                 new CraftIngredient(ResourceDropRules.WoodenBucketId, 1)
             ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
             SoftGateSkillLevel: 3f,
             DefaultCastSeconds: 3f,
             SortOrder: 20),
@@ -56,7 +62,7 @@ public static class CraftRecipeCatalog
         new(
             Id: "combine-scrap-hammer",
             Name: "Forge Iron Hammer",
-            Description: "Haft scrap metal onto a timber handle. Anywhere for now; forge station reserved later.",
+            Description: "Haft scrap metal onto a timber handle at a forge.",
             Kind: CraftRecipeKinds.Combine,
             SkillActionKind: SkillActionKinds.CraftMetal,
             Inputs:
@@ -68,7 +74,10 @@ public static class CraftRecipeCatalog
             [
                 new CraftIngredient(ResourceDropRules.IronHammerId, 1)
             ],
-            RequiredStationKind: CraftStationKinds.None,
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            StationSpeedBonus: 0.3f,
+            StationQualityBonus: 0.15f,
             SoftGateSkillLevel: 1f,
             DefaultCastSeconds: 3.5f,
             SortOrder: 30),
@@ -76,7 +85,7 @@ public static class CraftRecipeCatalog
         new(
             Id: "process-fiber-cordage",
             Name: "Twist Cordage",
-            Description: "Spin plant fiber into durable cordage.",
+            Description: "Spin plant fiber into cordage by hand — a workbench makes it faster and cleaner.",
             Kind: CraftRecipeKinds.Process,
             SkillActionKind: SkillActionKinds.CraftWood,
             Inputs:
@@ -87,11 +96,15 @@ public static class CraftRecipeCatalog
             [
                 new CraftIngredient("cordage", 1)
             ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            StationSpeedBonus: 0.3f,
+            StationQualityBonus: 0.12f,
             SoftGateSkillLevel: 2f,
             DefaultCastSeconds: 1.8f,
             SortOrder: 40),
 
-        // Discovery-flagged sample — hidden until discovery plumbing lands; keeps the anti-wiki hook warm.
+        // Discovery-flagged sample — hidden until discovery plumbing lands.
         new(
             Id: "combine-fine-haft",
             Name: "Fine Weapon Haft",
@@ -107,6 +120,8 @@ public static class CraftRecipeCatalog
             [
                 new CraftIngredient("weapon-haft", 1)
             ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
             SoftGateSkillLevel: 15f,
             RequiresDiscovery: true,
             DefaultCastSeconds: 4f,
@@ -124,42 +139,48 @@ public static class CraftRecipeCatalog
             : null;
 
     /// <summary>
-    /// Recipes visible in the Craft book: soft-gated by primary skill; discovery-flagged recipes omitted until known.
+    /// Soft skill gate + discovery filter. Item checks belong to the caller (inventory-aware listing).
     /// </summary>
-    public static IReadOnlyList<CraftRecipeDefinition> GetVisibleRecipes(
+    public static bool PassesSkillAndDiscovery(
         PlayerCharacter character,
+        CraftRecipeDefinition recipe,
         IReadOnlySet<string>? discoveredRecipeIds = null)
     {
         ArgumentNullException.ThrowIfNull(character);
+        ArgumentNullException.ThrowIfNull(recipe);
         SkillCatalog.EnsurePlayerSkills(character);
         discoveredRecipeIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var list = new List<CraftRecipeDefinition>();
-        foreach (var recipe in Recipes.OrderBy(r => r.SortOrder).ThenBy(r => r.Name))
+        if (recipe.RequiresDiscovery && !discoveredRecipeIds.Contains(recipe.Id))
         {
-            if (recipe.RequiresDiscovery
-                && !discoveredRecipeIds.Contains(recipe.Id))
-            {
-                continue;
-            }
-
-            var binding = SkillCatalog.GetActionBinding(recipe.SkillActionKind);
-            var skillId = binding?.PrimarySkillId;
-            if (skillId is null)
-            {
-                list.Add(recipe);
-                continue;
-            }
-
-            var level = SkillRules.GetSkillValue(character, skillId);
-            if (level + 0.001f < recipe.SoftGateSkillLevel)
-            {
-                continue;
-            }
-
-            list.Add(recipe);
+            return false;
         }
 
-        return list;
+        var binding = SkillCatalog.GetActionBinding(recipe.SkillActionKind);
+        if (binding is null)
+        {
+            return true;
+        }
+
+        var level = SkillRules.GetSkillValue(character, binding.PrimarySkillId);
+        return level + 0.001f >= recipe.SoftGateSkillLevel;
     }
+
+    /// <summary>
+    /// Recipes visible after soft gate + discovery (item filter applied by TickEngine).
+    /// </summary>
+    public static IReadOnlyList<CraftRecipeDefinition> GetSkillVisibleRecipes(
+        PlayerCharacter character,
+        IReadOnlySet<string>? discoveredRecipeIds = null) =>
+        Recipes
+            .Where(r => PassesSkillAndDiscovery(character, r, discoveredRecipeIds))
+            .OrderBy(r => r.SortOrder)
+            .ThenBy(r => r.Name)
+            .ToArray();
+
+    /// <summary>Legacy helper: skill/discovery only (no item filter).</summary>
+    public static IReadOnlyList<CraftRecipeDefinition> GetVisibleRecipes(
+        PlayerCharacter character,
+        IReadOnlySet<string>? discoveredRecipeIds = null) =>
+        GetSkillVisibleRecipes(character, discoveredRecipeIds);
 }

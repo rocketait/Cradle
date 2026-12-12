@@ -187,6 +187,8 @@ export interface CraftRecipeSnapshot {
     skillActionKind: string;
     primarySkillId: string | null;
     requiredStationKind: string;
+    allowsHandCraft: boolean;
+    stationInReach: boolean;
     softGateSkillLevel: number;
     defaultCastSeconds: number;
     canAttempt: boolean;

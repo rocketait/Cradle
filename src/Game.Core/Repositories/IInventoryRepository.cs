@@ -27,6 +27,9 @@ public interface IInventoryRepository
 
     Task<bool> SeedWorldContainersIfEmptyAsync(string zoneId, IEnumerable<InventoryContainer> containers, CancellationToken ct = default);
 
+    /// <summary>Inserts Workbench/Sawmill/Forge rows missing from the zone. Returns how many were added.</summary>
+    Task<int> SeedMissingCraftStationsAsync(string zoneId, IEnumerable<InventoryContainer> stations, CancellationToken ct = default);
+
     Task<InventoryContainer> UpsertContainerAsync(InventoryContainer container, CancellationToken ct = default);
 
     Task SaveContainersAsync(IEnumerable<InventoryContainer> containers, CancellationToken ct = default);

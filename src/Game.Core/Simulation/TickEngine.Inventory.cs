@@ -266,7 +266,7 @@ public sealed partial class TickEngine
     }
 
     /// <summary>
-    /// Returns the caller's soft-gated mundane craft book. Execution is stubbed until spend/cast lands.
+    /// Returns the caller's craft book: soft skill gate + has inputs; discovery recipes stay hidden.
     /// </summary>
     public CraftBookSnapshot? GetCraftBook(string connectionId)
     {
@@ -286,45 +286,158 @@ public sealed partial class TickEngine
         }
     }
 
+    /// <summary>
+    /// Starts a timed mundane craft (or completes instantly for very short casts).
+    /// </summary>
+    public bool TryCraftRecipe(
+        string connectionId,
+        string recipeId,
+        out InventoryActionResult result)
+    {
+        result = new InventoryActionResult(false, "No active character session.", null);
+        if (string.IsNullOrWhiteSpace(connectionId) || string.IsNullOrWhiteSpace(recipeId))
+        {
+            return false;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                result = new InventoryActionResult(false, "No active character session.", null);
+                return false;
+            }
+
+            if (player.RespawnSecondsRemaining > 0f)
+            {
+                result = new InventoryActionResult(false, "You cannot craft while knocked out.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            if (player.PendingAction is not null)
+            {
+                result = new InventoryActionResult(
+                    false,
+                    $"Already {player.PendingAction.Label}.",
+                    BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var recipe = CraftRecipeCatalog.GetRecipe(recipeId);
+            if (recipe is null)
+            {
+                result = new InventoryActionResult(false, "Unknown recipe.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            if (!CraftRecipeCatalog.PassesSkillAndDiscovery(player.Character, recipe))
+            {
+                result = new InventoryActionResult(false, "You have not unlocked that recipe.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var inv = InventoryForLocked(player);
+            foreach (var input in recipe.Inputs)
+            {
+                if (!inv.Has(input.ItemDefinitionId, input.Quantity))
+                {
+                    var label = ResolveItemDisplayNameLocked(input.ItemDefinitionId);
+                    result = new InventoryActionResult(
+                        false,
+                        $"Need {input.Quantity}× {label}.",
+                        BuildInventorySnapshotLocked(player));
+                    return false;
+                }
+            }
+
+            var station = FindCraftStationInReachLocked(player.Character, recipe.RequiredStationKind);
+            var stationInReach = station is not null;
+            if (CraftStationKinds.HardRequiresStation(recipe.RequiredStationKind, recipe.AllowsHandCraft)
+                && !stationInReach)
+            {
+                result = new InventoryActionResult(
+                    false,
+                    $"Requires a {recipe.RequiredStationKind} nearby.",
+                    BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var duration = ResolveCraftCastSecondsLocked(player.Character, recipe, stationInReach);
+            var ch = player.Character;
+            var labelCraft = recipe.Name;
+            if (duration <= 0.12f)
+            {
+                if (!CompleteCraftSpendDepositLocked(player, recipe, stationInReach, out var completeMsg))
+                {
+                    result = new InventoryActionResult(false, completeMsg, BuildInventorySnapshotLocked(player));
+                    return false;
+                }
+
+                result = new InventoryActionResult(true, completeMsg, BuildInventorySnapshotLocked(player));
+                return true;
+            }
+
+            // Station-required crafts stay anchored to the station; hand-crafts follow the player so walking is OK.
+            var useStationAnchor = station is not null && !recipe.AllowsHandCraft;
+            var anchorX = useStationAnchor ? station!.X : ch.X;
+            var anchorY = useStationAnchor ? station!.Y : ch.Y;
+            var anchorZ = useStationAnchor ? station!.Z : ch.Z;
+            player.PendingAction = new PendingWorldAction
+            {
+                Kind = PendingActionKind.Craft,
+                Label = $"Crafting {labelCraft}",
+                TotalSeconds = duration,
+                RemainingSeconds = duration,
+                ZoneId = ch.ZoneId,
+                AnchorX = anchorX,
+                AnchorY = anchorY,
+                AnchorZ = anchorZ,
+                MaxReach = useStationAnchor
+                    ? InventoryRules.WorldContainerReachDistance
+                    : 1.25f,
+                CraftRecipeId = recipe.Id,
+                CraftUsedStation = stationInReach,
+                CraftQualityBonus = stationInReach ? MathF.Max(0f, recipe.StationQualityBonus) : 0f
+            };
+
+            ch.LastSeenAt = DateTime.UtcNow;
+            result = new InventoryActionResult(
+                true,
+                $"{labelCraft}… ({duration:0.0}s)",
+                BuildInventorySnapshotLocked(player));
+            return true;
+        }
+    }
+
     private CraftBookSnapshot BuildCraftBookSnapshotLocked(SimulatedPlayer player)
     {
         var character = player.Character;
         SkillCatalog.EnsurePlayerSkills(character);
         // Discovery persistence comes later — empty set keeps RequiresDiscovery recipes hidden.
-        var visible = CraftRecipeCatalog.GetVisibleRecipes(character);
+        var skillVisible = CraftRecipeCatalog.GetSkillVisibleRecipes(character);
         var inv = InventoryForLocked(player);
-        var cards = new List<CraftRecipeSnapshot>(visible.Count);
+        var cards = new List<CraftRecipeSnapshot>();
 
-        foreach (var recipe in visible)
+        foreach (var recipe in skillVisible)
         {
+            var hasItems = recipe.Inputs.All(i => inv.Has(i.ItemDefinitionId, i.Quantity));
+            if (!hasItems)
+            {
+                // Item-aware listing: only show what they can make (materials ready).
+                continue;
+            }
+
             var binding = SkillCatalog.GetActionBinding(recipe.SkillActionKind);
+            var station = FindCraftStationInReachLocked(character, recipe.RequiredStationKind);
+            var stationInReach = station is not null;
             string? blocked = null;
             var canAttempt = true;
 
-            if (CraftStationKinds.RequiresStation(recipe.RequiredStationKind))
+            if (CraftStationKinds.HardRequiresStation(recipe.RequiredStationKind, recipe.AllowsHandCraft)
+                && !stationInReach)
             {
                 canAttempt = false;
                 blocked = $"Requires a {recipe.RequiredStationKind} nearby.";
-            }
-            else
-            {
-                foreach (var input in recipe.Inputs)
-                {
-                    if (!inv.Has(input.ItemDefinitionId, input.Quantity))
-                    {
-                        canAttempt = false;
-                        var label = ResolveItemDisplayNameLocked(input.ItemDefinitionId);
-                        blocked = $"Need {input.Quantity}× {label}.";
-                        break;
-                    }
-                }
-            }
-
-            // Scaffolding: book is read-only until TryCraftRecipe lands.
-            if (canAttempt)
-            {
-                canAttempt = false;
-                blocked = "Crafting execution coming soon.";
             }
 
             cards.Add(new CraftRecipeSnapshot(
@@ -335,8 +448,10 @@ public sealed partial class TickEngine
                 SkillActionKind: recipe.SkillActionKind,
                 PrimarySkillId: binding?.PrimarySkillId,
                 RequiredStationKind: recipe.RequiredStationKind,
+                AllowsHandCraft: recipe.AllowsHandCraft,
+                StationInReach: stationInReach,
                 SoftGateSkillLevel: recipe.SoftGateSkillLevel,
-                DefaultCastSeconds: recipe.DefaultCastSeconds,
+                DefaultCastSeconds: ResolveCraftCastSecondsLocked(character, recipe, stationInReach),
                 CanAttempt: canAttempt,
                 BlockedReason: blocked,
                 Inputs: recipe.Inputs
@@ -354,7 +469,145 @@ public sealed partial class TickEngine
                 SortOrder: recipe.SortOrder));
         }
 
-        return new CraftBookSnapshot(cards, CraftExecutionEnabled: false);
+        return new CraftBookSnapshot(cards, CraftExecutionEnabled: true);
+    }
+
+    private float ResolveCraftCastSecondsLocked(
+        PlayerCharacter character,
+        CraftRecipeDefinition recipe,
+        bool stationInReach)
+    {
+        var baseSeconds = recipe.DefaultCastSeconds > 0.05f
+            ? recipe.DefaultCastSeconds
+            : SkillCatalog.GetDefaultCastSeconds(recipe.SkillActionKind) ?? 2f;
+        var duration = SkillRules.ResolveActionCastSeconds(
+            character,
+            recipe.SkillActionKind,
+            _tuning,
+            _skillTuning,
+            baseSeconds);
+        if (stationInReach && CraftStationKinds.IsStation(recipe.RequiredStationKind))
+        {
+            var speed = Math.Clamp(recipe.StationSpeedBonus, 0f, 0.75f);
+            duration *= 1f - speed;
+        }
+
+        return MathF.Max(0.1f, duration);
+    }
+
+    private InventoryContainer? FindCraftStationInReachLocked(PlayerCharacter ch, string? stationKind)
+    {
+        var containerType = CraftStationKinds.ToContainerType(stationKind);
+        if (containerType is null)
+        {
+            return null;
+        }
+
+        InventoryContainer? best = null;
+        var bestDistSq = float.MaxValue;
+        foreach (var container in _worldContainers.Values)
+        {
+            if (!string.Equals(container.ContainerType, containerType, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!string.Equals(container.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var (available, _, dist) = InventoryRules.EvaluateAvailability(
+                container,
+                ch,
+                isBurned: false,
+                isKnockedOut: false);
+            if (!available)
+            {
+                continue;
+            }
+
+            var d = dist ?? 0f;
+            var distSq = d * d;
+            if (distSq < bestDistSq)
+            {
+                bestDistSq = distSq;
+                best = container;
+            }
+        }
+
+        return best;
+    }
+
+    private bool CompleteCraftSpendDepositLocked(
+        SimulatedPlayer player,
+        CraftRecipeDefinition recipe,
+        bool usedStation,
+        out string message)
+    {
+        var ch = player.Character;
+        var inv = InventoryForLocked(player);
+        foreach (var input in recipe.Inputs)
+        {
+            if (!inv.Has(input.ItemDefinitionId, input.Quantity))
+            {
+                var label = ResolveItemDisplayNameLocked(input.ItemDefinitionId);
+                message = $"Need {input.Quantity}× {label}.";
+                return false;
+            }
+        }
+
+        foreach (var input in recipe.Inputs)
+        {
+            var spend = inv.TrySpend(input.ItemDefinitionId, input.Quantity);
+            if (!spend.Success)
+            {
+                message = string.IsNullOrWhiteSpace(spend.Message) ? "Could not spend materials." : spend.Message;
+                return false;
+            }
+        }
+
+        foreach (var output in recipe.Outputs)
+        {
+            inv.TryDeposit(output.ItemDefinitionId, output.Quantity, ch.X, ch.Y, ch.Z);
+        }
+
+        var qualityScale = 1f + (usedStation ? MathF.Max(0f, recipe.StationQualityBonus) : 0f);
+        GrantSkillXpLocked(player, recipe.SkillActionKind, difficultyScale: qualityScale);
+        player.IsDirtyForPersistence = true;
+        ch.LastSeenAt = DateTime.UtcNow;
+
+        var outSummary = string.Join(
+            ", ",
+            recipe.Outputs.Select(o => $"{o.Quantity}× {ResolveItemDisplayNameLocked(o.ItemDefinitionId)}"));
+        var stationNote = usedStation ? " (station bonus)" : recipe.AllowsHandCraft ? " (hand craft)" : "";
+        message = $"Crafted {outSummary}.{stationNote}";
+        return true;
+    }
+
+    private void CompletePendingCraftLocked(SimulatedPlayer player, PendingWorldAction pending)
+    {
+        if (string.IsNullOrWhiteSpace(pending.CraftRecipeId))
+        {
+            return;
+        }
+
+        var recipe = CraftRecipeCatalog.GetRecipe(pending.CraftRecipeId);
+        if (recipe is null)
+        {
+            return;
+        }
+
+        if (CraftStationKinds.HardRequiresStation(recipe.RequiredStationKind, recipe.AllowsHandCraft))
+        {
+            var station = FindCraftStationInReachLocked(player.Character, recipe.RequiredStationKind);
+            if (station is null)
+            {
+                return;
+            }
+        }
+
+        _ = CompleteCraftSpendDepositLocked(player, recipe, pending.CraftUsedStation, out _);
     }
 
     private string ResolveItemDisplayNameLocked(string itemDefinitionId) =>
@@ -2453,6 +2706,19 @@ public sealed partial class TickEngine
             return;
         }
 
+        if (pending.Kind == PendingActionKind.Craft &&
+            !string.IsNullOrWhiteSpace(pending.CraftRecipeId))
+        {
+            var craftRecipe = CraftRecipeCatalog.GetRecipe(pending.CraftRecipeId);
+            if (craftRecipe is not null &&
+                CraftStationKinds.HardRequiresStation(craftRecipe.RequiredStationKind, craftRecipe.AllowsHandCraft) &&
+                FindCraftStationInReachLocked(ch, craftRecipe.RequiredStationKind) is null)
+            {
+                player.PendingAction = null;
+                return;
+            }
+        }
+
         pending.RemainingSeconds = MathF.Max(0f, pending.RemainingSeconds - dt);
         if (pending.RemainingSeconds > 0f)
         {
@@ -2491,6 +2757,9 @@ public sealed partial class TickEngine
                 break;
             case PendingActionKind.Build:
                 CompletePendingBuildLocked(player, pending);
+                break;
+            case PendingActionKind.Craft:
+                CompletePendingCraftLocked(player, pending);
                 break;
         }
     }

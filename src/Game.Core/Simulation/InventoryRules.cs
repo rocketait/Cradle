@@ -664,6 +664,46 @@ public static class InventoryRules
     }
 
     /// <summary>
+    /// Starter craft stations for the valley (Workbench, Sawmill, Forge). Seeded once via
+    /// <c>StarterCraftStationsSeeded</c> — separate from chest/cart seed so existing DBs still get them.
+    /// </summary>
+    public static IReadOnlyList<InventoryContainer> BuildStarterCraftStations(string zoneId = "StartingValley_Center")
+    {
+        var now = DateTime.UtcNow;
+
+        InventoryContainer Station(string type, string name, float x, float y)
+        {
+            var def = ContainerTypes.GetDefaults(type);
+            return new InventoryContainer
+            {
+                Id = Guid.NewGuid(),
+                OwnerCharacterId = null,
+                ContainerType = type,
+                Name = name,
+                MaxSlots = def.MaxSlots,
+                MaxWeight = def.MaxWeight,
+                MaxItemBulk = def.MaxItemBulk,
+                IsStealable = def.IsStealable,
+                IsPrivate = def.IsPrivate,
+                IsEquipped = false,
+                IsFollowing = false,
+                ZoneId = zoneId,
+                X = x,
+                Y = y,
+                Z = 0f,
+                UpdatedAt = now
+            };
+        }
+
+        return
+        [
+            Station(ContainerTypes.Workbench, "Carpenter's Workbench", 4.5f, 1.5f),
+            Station(ContainerTypes.Sawmill, "Valley Sawmill", 5.5f, -1.0f),
+            Station(ContainerTypes.Forge, "Valley Forge", 1.0f, 5.0f)
+        ];
+    }
+
+    /// <summary>
     /// Evaluates whether <paramref name="container"/> can be used right now by <paramref name="character"/>.
     /// Explains clearly when a container is temporarily unavailable (KO, Foundation Soulspace lock,
     /// Channel Burn sealing Soulspace, unequipped Backpack, or out-of-range Chest/Cart/Pack Animal).

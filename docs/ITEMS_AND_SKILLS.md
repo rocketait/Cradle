@@ -128,7 +128,7 @@ Stable strings used by simulation. Prefer new tags + catalog bindings over hard-
 | `process-metal` / `craft-metal` | Blacksmithing | Mundane metal combines (not Soulsmithing) |
 | `cast-technique` / `weave-technique` | Mana Manipulation (mirror) | Sacred Arts (display XP only) |
 
-Mundane crafting recipes live in `CraftRecipeCatalog` (`combine` / `process`). Soft skill gates + optional `RequiresDiscovery`. Spend/deposit will use `IInventoryAccess` when execution lands. UI: Craft (R) → `GetCraftBook`. Condensed Stone is never a mundane input.
+Mundane crafting recipes live in `CraftRecipeCatalog` (`combine` / `process`). Soft skill gates + item-aware Craft book listing; `RequiresDiscovery` stays hidden. Most recipes hard-require a world station (`Workbench` / `Sawmill` / `Forge` container types); `AllowsHandCraft` opts into walking crafts with optional station speed/quality bonus. Execution: `TryCraftRecipe` / hub `CraftRecipe` → pending Craft cast → `IInventoryAccess` spend/deposit. UI: Craft (R). Condensed Stone is never a mundane input.
 
 Helpers:
 
