@@ -147,6 +147,13 @@ public sealed class WorldMap
         return tile.Clone();
     }
 
+    public WorldTile? GetTile(string zoneId, int tileX, int tileY, float z)
+    {
+        var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        var key = new TileKey(normalizedZone, tileX, tileY, WorldTileTypes.ToZKey(z));
+        return _tiles.TryGetValue(key, out var tile) ? tile.Clone() : null;
+    }
+
     public bool RemoveTile(string zoneId, int tileX, int tileY, float z)
     {
         var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
@@ -705,6 +712,57 @@ public sealed class WorldMap
         return true;
     }
 
+    /// <summary>Living flora tiles (trees, herbs, thornvines, …) for growth / hazard pulses.</summary>
+    public IReadOnlyList<WorldTile> SnapshotLivingFlora()
+    {
+        var list = new List<WorldTile>();
+        foreach (var tile in _tiles.Values)
+        {
+            if (WorldTileTypes.IsLivingFlora(tile.TileType))
+            {
+                list.Add(tile.Clone());
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Promotes a mature sapling (full HP) into its adult form. Returns false when not eligible.
+    /// </summary>
+    public bool TryPromoteFlora(
+        string zoneId,
+        int tileX,
+        int tileY,
+        float z,
+        out WorldTile? promoted)
+    {
+        var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        var key = new TileKey(normalizedZone, tileX, tileY, WorldTileTypes.ToZKey(z));
+        if (!_tiles.TryGetValue(key, out var tile))
+        {
+            promoted = null;
+            return false;
+        }
+
+        var mature = FloraCatalog.MatureForm(tile.TileType);
+        if (mature is null || tile.Health < tile.MaxHealth - 0.05f)
+        {
+            promoted = tile.Clone();
+            return false;
+        }
+
+        promoted = SetTile(
+            tile.ZoneId,
+            tile.TileX,
+            tile.TileY,
+            tile.Z,
+            mature,
+            tile.Id,
+            DateTime.UtcNow);
+        return promoted is not null;
+    }
+
     /// <summary>
     /// Applies damage to a terrain ground vertex (e.g., Earth/Force shockwaves).
     /// When the vertex's durability reaches 0, it craters downward by -0.25 Z (persisted to TerrainVertices)
@@ -1078,6 +1136,11 @@ public sealed class WorldMap
         Add(-10, 3, WorldTileTypes.Bush);
         Add(-8, 8, WorldTileTypes.Bush);
         Add(9, 7, WorldTileTypes.Bush);
+
+        foreach (var flora in FloraCatalog.BuildStarterExtraFlora(zoneId))
+        {
+            list.Add(flora);
+        }
 
         return list;
     }

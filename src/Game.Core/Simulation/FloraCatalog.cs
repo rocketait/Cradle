@@ -1,0 +1,126 @@
+using Game.Core.Models;
+
+namespace Game.Core.Simulation;
+
+/// <summary>
+/// Plantable seeds, living flora tile helpers, natural growth, and the Thornvine living weapon.
+/// </summary>
+public static class FloraCatalog
+{
+    public const string TreeSeedId = "tree-seed";
+    public const string BushSeedId = "bush-seed";
+    public const string HerbSeedId = "herb-seed";
+    public const string FlowerSeedId = "flower-seed";
+    public const string VineSeedId = "vine-seed";
+    public const string ThornvineSeedId = "thornvine-seed";
+    public const string HerbLeafId = "herb-leaf";
+    public const string WoodenPegsId = "wooden-pegs";
+
+    public const float NaturalGrowthPerSecond = 1.8f;
+    public const float PlantCastSeconds = 2.4f;
+    public const float PlantReach = 1.6f;
+
+    public const float ThornvinePulseSeconds = 1.25f;
+    public const float ThornvineRadius = 1.55f;
+    public const float ThornvineBaseDamage = 7.5f;
+    public const float ThornvineVerticalDelta = 1.0f;
+
+    public static readonly IReadOnlyList<string> AllSeedIds =
+    [
+        TreeSeedId,
+        BushSeedId,
+        HerbSeedId,
+        FlowerSeedId,
+        VineSeedId,
+        ThornvineSeedId
+    ];
+
+    public static bool IsSeed(string? itemDefinitionId) =>
+        !string.IsNullOrWhiteSpace(itemDefinitionId) &&
+        AllSeedIds.Any(id => string.Equals(id, itemDefinitionId.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Tile type planted from a seed (Sapling for trees; mature forms for small plants).</summary>
+    public static string? PlantedTileTypeForSeed(string? seedId)
+    {
+        if (string.IsNullOrWhiteSpace(seedId))
+        {
+            return null;
+        }
+
+        return seedId.Trim().ToLowerInvariant() switch
+        {
+            TreeSeedId => WorldTileTypes.Sapling,
+            BushSeedId => WorldTileTypes.Bush,
+            HerbSeedId => WorldTileTypes.Herb,
+            FlowerSeedId => WorldTileTypes.Flower,
+            VineSeedId => WorldTileTypes.Vine,
+            ThornvineSeedId => WorldTileTypes.Thornvine,
+            _ => null
+        };
+    }
+
+    /// <summary>Starting health fraction when a seed is planted (growth / Life Madra fills the rest).</summary>
+    public static float PlantedHealthFraction(string? tileType) =>
+        WorldTileTypes.Normalize(tileType) switch
+        {
+            WorldTileTypes.Sapling => 0.55f,
+            WorldTileTypes.Thornvine => 0.70f,
+            _ => 0.40f
+        };
+
+    public static string? MatureForm(string? tileType) =>
+        WorldTileTypes.Normalize(tileType) switch
+        {
+            WorldTileTypes.Sapling => WorldTileTypes.Tree,
+            _ => null
+        };
+
+    public static string? SeedDropForTile(string? tileType) =>
+        WorldTileTypes.Normalize(tileType) switch
+        {
+            WorldTileTypes.Tree or WorldTileTypes.Sapling => TreeSeedId,
+            WorldTileTypes.Bush => BushSeedId,
+            WorldTileTypes.Herb => HerbSeedId,
+            WorldTileTypes.Flower => FlowerSeedId,
+            WorldTileTypes.Vine => VineSeedId,
+            WorldTileTypes.Thornvine => ThornvineSeedId,
+            _ => null
+        };
+
+    /// <summary>
+    /// Extra flora nodes for existing valleys (seeded once via <c>StarterExtraFloraSeeded</c>).
+    /// </summary>
+    public static IReadOnlyList<WorldTile> BuildStarterExtraFlora(string zoneId = "StartingValley_Center")
+    {
+        var list = new List<WorldTile>();
+        var now = DateTime.UtcNow;
+
+        void Add(int x, int y, string type)
+        {
+            var maxHp = WorldTileTypes.GetDefaultMaxHealth(type);
+            list.Add(new WorldTile
+            {
+                Id = Guid.NewGuid(),
+                ZoneId = zoneId,
+                TileX = x,
+                TileY = y,
+                Z = 0f,
+                TileType = type,
+                Health = maxHp,
+                MaxHealth = maxHp,
+                UpdatedAt = now
+            });
+        }
+
+        Add(2, 9, WorldTileTypes.Herb);
+        Add(-6, 7, WorldTileTypes.Herb);
+        Add(8, 9, WorldTileTypes.Flower);
+        Add(-4, 10, WorldTileTypes.Flower);
+        Add(12, 2, WorldTileTypes.Vine);
+        Add(-13, 3, WorldTileTypes.Vine);
+        Add(15, 8, WorldTileTypes.Thornvine);
+        Add(-14, 8, WorldTileTypes.Thornvine);
+
+        return list;
+    }
+}

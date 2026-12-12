@@ -104,8 +104,9 @@ public static class ResourceDropRules
         var type = WorldTileTypes.Normalize(tileType);
         return type switch
         {
-            WorldTileTypes.Tree => SkillActionKinds.FellTree,
-            WorldTileTypes.Bush => SkillActionKinds.BreakBush,
+            WorldTileTypes.Tree or WorldTileTypes.Sapling => SkillActionKinds.FellTree,
+            WorldTileTypes.Bush or WorldTileTypes.Herb or WorldTileTypes.Flower or
+            WorldTileTypes.Vine or WorldTileTypes.Thornvine => SkillActionKinds.BreakBush,
             WorldTileTypes.Rock or WorldTileTypes.Boulder => SkillActionKinds.BreakRock,
             WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
             WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
@@ -160,8 +161,10 @@ public static class ResourceDropRules
         {
             return type switch
             {
-                WorldTileTypes.Tree => [new ResourceDrop(CharcoalId, 2 + roll)],
-                WorldTileTypes.Bush => [new ResourceDrop(CharcoalId, 1 + (roll % 2))],
+                WorldTileTypes.Tree or WorldTileTypes.Sapling => [new ResourceDrop(CharcoalId, 2 + roll)],
+                WorldTileTypes.Bush or WorldTileTypes.Vine or WorldTileTypes.Thornvine =>
+                    [new ResourceDrop(CharcoalId, 1 + (roll % 2))],
+                WorldTileTypes.Herb or WorldTileTypes.Flower => [new ResourceDrop(CharcoalId, 1)],
                 WorldTileTypes.WoodWall => [new ResourceDrop(CharcoalId, 2)],
                 WorldTileTypes.WoodFloor or WorldTileTypes.Railing => [new ResourceDrop(CharcoalId, 1)],
                 WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
@@ -171,20 +174,92 @@ public static class ResourceDropRules
         }
 
         var bonus = IsPreferredHarvestAspect(type, aspect) ? PreferredHarvestBonus : 0;
-        return type switch
+        var drops = type switch
         {
-            WorldTileTypes.Tree => [new ResourceDrop(CutWoodId, 2 + roll + bonus)],
+            WorldTileTypes.Tree => WithOptionalSeed(
+                [new ResourceDrop(CutWoodId, 2 + roll + bonus)],
+                FloraCatalog.TreeSeedId,
+                tileX,
+                tileY,
+                chanceMod: 3),
+            WorldTileTypes.Sapling => WithOptionalSeed(
+                [new ResourceDrop(CutWoodId, 1 + (roll % 2))],
+                FloraCatalog.TreeSeedId,
+                tileX,
+                tileY,
+                chanceMod: 2),
             WorldTileTypes.Rock => [new ResourceDrop(RoughStoneId, 2 + (roll % 2) + bonus)],
             WorldTileTypes.Boulder => [new ResourceDrop(RoughStoneId, 4 + roll + bonus)],
-            WorldTileTypes.Bush => [new ResourceDrop(PlantFiberId, 1 + roll + bonus)],
+            WorldTileTypes.Bush => WithOptionalSeed(
+                [new ResourceDrop(PlantFiberId, 1 + roll + bonus)],
+                FloraCatalog.BushSeedId,
+                tileX,
+                tileY,
+                chanceMod: 2),
+            WorldTileTypes.Herb => WithOptionalSeed(
+                [
+                    new ResourceDrop(FloraCatalog.HerbLeafId, 1 + (roll % 2) + bonus),
+                    new ResourceDrop(PlantFiberId, 1)
+                ],
+                FloraCatalog.HerbSeedId,
+                tileX,
+                tileY,
+                chanceMod: 2),
+            WorldTileTypes.Flower => WithOptionalSeed(
+                [new ResourceDrop(PlantFiberId, 1 + (roll % 2))],
+                FloraCatalog.FlowerSeedId,
+                tileX,
+                tileY,
+                chanceMod: 1),
+            WorldTileTypes.Vine => WithOptionalSeed(
+                [new ResourceDrop(PlantFiberId, 2 + roll + bonus)],
+                FloraCatalog.VineSeedId,
+                tileX,
+                tileY,
+                chanceMod: 2),
+            WorldTileTypes.Thornvine => WithOptionalSeed(
+                [
+                    new ResourceDrop(PlantFiberId, 1 + roll + bonus),
+                    new ResourceDrop(FloraCatalog.ThornvineSeedId, 1)
+                ],
+                null,
+                tileX,
+                tileY,
+                chanceMod: 1),
             WorldTileTypes.StoneWall => [new ResourceDrop(RoughStoneId, 2 + bonus)],
             WorldTileTypes.StoneFloor => [new ResourceDrop(RoughStoneId, 1 + bonus)],
             WorldTileTypes.WoodWall => [new ResourceDrop(CutWoodId, 2 + bonus)],
             WorldTileTypes.WoodFloor or WorldTileTypes.Railing => [new ResourceDrop(CutWoodId, 1 + bonus)],
             WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
             WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => [new ResourceDrop(CutWoodId, 1 + bonus)],
-            _ => []
+            _ => Array.Empty<ResourceDrop>()
         };
+        return drops;
+    }
+
+    private static IReadOnlyList<ResourceDrop> WithOptionalSeed(
+        IReadOnlyList<ResourceDrop> baseDrops,
+        string? seedId,
+        int tileX,
+        int tileY,
+        int chanceMod)
+    {
+        if (string.IsNullOrWhiteSpace(seedId))
+        {
+            return baseDrops;
+        }
+
+        // Deterministic light chance so harvests occasionally yield plantable seeds.
+        var roll = Math.Abs(unchecked(tileX * 13 + tileY * 29)) % Math.Max(1, chanceMod);
+        if (roll != 0)
+        {
+            return baseDrops;
+        }
+
+        var list = new List<ResourceDrop>(baseDrops.Count + 1);
+        list.AddRange(baseDrops);
+        list.Add(new ResourceDrop(seedId, 1));
+        return list;
     }
 
     /// <summary>
@@ -201,22 +276,24 @@ public static class ResourceDropRules
         var aspect = AuraAspects.Normalize(attackAspect);
         return type switch
         {
-            WorldTileTypes.Tree or WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
-            WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
+            WorldTileTypes.Tree or WorldTileTypes.Sapling or WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or
+            WorldTileTypes.Railing or WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
             WorldTileTypes.StairsEast or WorldTileTypes.StairsWest =>
                 IsAspect(aspect, AuraAspects.Sword) || IsAspect(aspect, AuraAspects.Force),
             WorldTileTypes.Rock or WorldTileTypes.Boulder or
             WorldTileTypes.StoneWall or WorldTileTypes.StoneFloor =>
                 IsAspect(aspect, AuraAspects.Earth) || IsAspect(aspect, AuraAspects.Force),
-            WorldTileTypes.Bush =>
+            WorldTileTypes.Bush or WorldTileTypes.Herb or WorldTileTypes.Flower or
+            WorldTileTypes.Vine or WorldTileTypes.Thornvine =>
                 IsAspect(aspect, AuraAspects.Life) || IsAspect(aspect, AuraAspects.Sword),
             _ => false
         };
     }
 
     private static bool YieldsCharcoalWhenBurned(string type) =>
-        type is WorldTileTypes.Tree or WorldTileTypes.Bush or WorldTileTypes.WoodWall or
-            WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
+        type is WorldTileTypes.Tree or WorldTileTypes.Sapling or WorldTileTypes.Bush or
+            WorldTileTypes.Herb or WorldTileTypes.Flower or WorldTileTypes.Vine or WorldTileTypes.Thornvine or
+            WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
             WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
             WorldTileTypes.StairsEast or WorldTileTypes.StairsWest;
 

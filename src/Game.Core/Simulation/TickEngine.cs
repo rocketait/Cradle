@@ -72,6 +72,8 @@ public sealed partial class TickEngine
         SkillTuningStore.FromConfigDictionary(null);
     private int _tickRatePerSecond;
     private long _currentTick;
+    private float _floraGrowthAccumulator;
+    private float _thornvinePulseTimer;
 
     public TickEngine(
         int tickRatePerSecond = 30,
@@ -1085,11 +1087,13 @@ public sealed partial class TickEngine
                 if (string.Equals(castAspect, AuraAspects.Life, StringComparison.OrdinalIgnoreCase))
                 {
                     var life = TechniqueEffectCatalog.ResolveLifeStrike(power * armBoost);
+                    var growth = TechniqueEffectCatalog.ResolveLifeGrowth(power * armBoost);
                     ApplyLifeHealLocked(player, life.HealAmount, life.OverhealFraction);
                     ApplyRayLifeWitherLocked(
                         player,
                         core,
                         life,
+                        growth,
                         aspectPotency,
                         dirX,
                         dirY,
@@ -1099,7 +1103,7 @@ public sealed partial class TickEngine
                         impactX,
                         impactY,
                         DateTime.UtcNow);
-                    message = $"Cast Striker: {technique.Name} (Life heal/wither, Mastery {technique.BindingMastery:F0}%).";
+                    message = $"Cast Striker: {technique.Name} (Life heal/wither/growth, Mastery {technique.BindingMastery:F0}%).";
                 }
                 else
                 {
@@ -1278,7 +1282,9 @@ public sealed partial class TickEngine
 
                 if (isLifeSanctuary)
                 {
+                    var growth = TechniqueEffectCatalog.ResolveLifeGrowth(power);
                     ApplyAreaLifeHealLocked(ch.Id, ch.ZoneId, ch.X, ch.Y, ch.Z, zoneRadius, healAmount: 14f * power, overhealFraction: 0.35f);
+                    ApplyAreaFloraHealLocked(ch.ZoneId, ch.X, ch.Y, ch.Z, zoneRadius, growth.AreaFloraHealAmount);
                 }
                 else
                 {
@@ -3065,6 +3071,9 @@ public sealed partial class TickEngine
             }
         }
 
+        TickFloraGrowthLocked(dt);
+        TickThornvineHazardsLocked(dt, now);
+
         for (var i = _rulerZones.Count - 1; i >= 0; i--)
         {
             var zone = _rulerZones[i];
@@ -3448,10 +3457,150 @@ public sealed partial class TickEngine
         }
     }
 
+    private void ApplyAreaFloraHealLocked(
+        string zoneId,
+        float centerX,
+        float centerY,
+        float centerZ,
+        float radius,
+        float healAmount)
+    {
+        if (healAmount <= 0f)
+        {
+            return;
+        }
+
+        foreach (var tile in _worldMap.GetTilesInRadius(
+                     zoneId,
+                     centerX,
+                     centerY,
+                     centerZ,
+                     radius,
+                     InventoryRules.WorldContainerMaxVerticalDelta))
+        {
+            if (!WorldTileTypes.IsLivingFlora(tile.TileType))
+            {
+                continue;
+            }
+
+            TryHealFloraLocked(tile, healAmount);
+        }
+    }
+
+    private bool TryHealFloraLocked(WorldTile tile, float healAmount)
+    {
+        if (!WorldTileTypes.IsLivingFlora(tile.TileType) || healAmount <= 0f)
+        {
+            return false;
+        }
+
+        var healed = false;
+        if (_worldMap.TryRestoreTileHealth(
+                tile.ZoneId,
+                tile.TileX,
+                tile.TileY,
+                tile.Z,
+                healAmount,
+                out var updated) &&
+            updated is not null)
+        {
+            _dirtyUpsertedTiles.Add(updated);
+            healed = true;
+            tile = updated;
+        }
+
+        if (FloraCatalog.MatureForm(tile.TileType) is not null &&
+            tile.Health >= tile.MaxHealth - 0.05f &&
+            _worldMap.TryPromoteFlora(tile.ZoneId, tile.TileX, tile.TileY, tile.Z, out var promoted) &&
+            promoted is not null)
+        {
+            _dirtyUpsertedTiles.Add(promoted);
+            healed = true;
+        }
+
+        return healed;
+    }
+
+    private void TickFloraGrowthLocked(float dt)
+    {
+        _floraGrowthAccumulator += dt;
+        if (_floraGrowthAccumulator < 0.5f)
+        {
+            return;
+        }
+
+        var step = _floraGrowthAccumulator;
+        _floraGrowthAccumulator = 0f;
+        var heal = FloraCatalog.NaturalGrowthPerSecond * step;
+        foreach (var tile in _worldMap.SnapshotLivingFlora())
+        {
+            if (tile.Health >= tile.MaxHealth - 0.05f)
+            {
+                if (FloraCatalog.MatureForm(tile.TileType) is not null)
+                {
+                    TryHealFloraLocked(tile, 0.01f);
+                }
+
+                continue;
+            }
+
+            TryHealFloraLocked(tile, heal);
+        }
+    }
+
+    private void TickThornvineHazardsLocked(float dt, DateTime now)
+    {
+        _thornvinePulseTimer += dt;
+        if (_thornvinePulseTimer < FloraCatalog.ThornvinePulseSeconds)
+        {
+            return;
+        }
+
+        _thornvinePulseTimer = 0f;
+        foreach (var tile in _worldMap.SnapshotLivingFlora())
+        {
+            if (!string.Equals(tile.TileType, WorldTileTypes.Thornvine, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var cx = tile.TileX + 0.5f;
+            var cy = tile.TileY + 0.5f;
+            var radiusSq = FloraCatalog.ThornvineRadius * FloraCatalog.ThornvineRadius;
+            foreach (var target in _players.Values)
+            {
+                if (target.RespawnSecondsRemaining > 0f ||
+                    !string.Equals(target.Character.ZoneId, tile.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+                    MathF.Abs(target.Character.Z - tile.Z) > FloraCatalog.ThornvineVerticalDelta)
+                {
+                    continue;
+                }
+
+                var dx = target.Character.X - cx;
+                var dy = target.Character.Y - cy;
+                if (dx * dx + dy * dy > radiusSq)
+                {
+                    continue;
+                }
+
+                // Thorns are Force-flavored — Life users plant the weapon; it does not use Life damage.
+                ApplyDamageToPlayerLocked(
+                    target,
+                    AuraAspects.Force,
+                    baseDamage: FloraCatalog.ThornvineBaseDamage,
+                    casterCoreDensity: 100f,
+                    powerMultiplier: 1f,
+                    aspectPotency: 1f,
+                    now: now);
+            }
+        }
+    }
+
     private void ApplyRayLifeWitherLocked(
         SimulatedPlayer caster,
         PlayerCore casterCore,
         LifeStrikeEffectSpec life,
+        LifeGrowthEffectSpec growth,
         float aspectPotency,
         float dirX,
         float dirY,
@@ -3503,6 +3652,13 @@ public sealed partial class TickEngine
                 powerMultiplier: 1f,
                 aspectPotency: aspectPotency,
                 now: now);
+        }
+
+        // Living flora: nurture (heal / mature) instead of scraping wood.
+        if (hitTile is not null && WorldTileTypes.IsLivingFlora(hitTile.TileType))
+        {
+            TryHealFloraLocked(hitTile, growth.FloraHealAmount);
+            hitLiving = true;
         }
 
         // Life is intentionally weak vs non-living; still allow a soft scrape so the ray feels present.
@@ -4680,7 +4836,8 @@ public sealed partial class TickEngine
         Raise,
         Flatten,
         Build,
-        Craft
+        Craft,
+        Plant
     }
 
     private sealed class PendingWorldAction
@@ -4706,6 +4863,8 @@ public sealed partial class TickEngine
         public string? CraftRecipeId { get; init; }
         public bool CraftUsedStation { get; init; }
         public float CraftQualityBonus { get; init; }
+        public string? PlantSeedItemId { get; init; }
+        public string? PlantTileType { get; init; }
     }
 
     private sealed class ActiveForgedConstruct(

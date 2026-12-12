@@ -74,6 +74,9 @@ public sealed class CraftRecipeCatalogTests
         Assert.Contains("cordage", ids);
         Assert.Contains(ResourceDropRules.WoodenBucketId, ids);
         Assert.Contains(ResourceDropRules.CondensedStoneId, ids);
+        Assert.Contains(CraftStationKitCatalog.WorkbenchKitId, ids);
+        Assert.Contains(CraftStationKitCatalog.SawmillKitId, ids);
+        Assert.Contains(CraftStationKitCatalog.ForgeKitId, ids);
 
         var stations = InventoryRules.BuildStarterCraftStations();
         Assert.Contains(stations, s => s.ContainerType == ContainerTypes.Workbench);

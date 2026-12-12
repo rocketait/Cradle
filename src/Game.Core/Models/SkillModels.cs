@@ -35,6 +35,7 @@ public static class SkillActionKinds
     public const string CraftStone = "craft-stone";
     public const string ProcessMetal = "process-metal";
     public const string CraftMetal = "craft-metal";
+    public const string PlantSeed = "plant-seed";
     public const string CastTechnique = "cast-technique";
     public const string WeaveTechnique = "weave-technique";
 }

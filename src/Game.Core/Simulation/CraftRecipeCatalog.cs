@@ -16,6 +16,28 @@ public static class CraftRecipeCatalog
 
     private static readonly CraftRecipeDefinition[] Recipes =
     [
+        // --- Bootstrap: hand-lash a rough workbench so a fresh character can start with zero stations ---
+        new(
+            Id: "combine-rough-workbench",
+            Name: "Lash Rough Workbench",
+            Description: "Bind Cut Wood with cordage into a portable workbench kit. Place it in the world to open station crafts.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftWood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 5),
+                new CraftIngredient("cordage", 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(CraftStationKitCatalog.WorkbenchKitId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.None,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 3.2f,
+            SortOrder: 5),
+
         new(
             Id: "process-cut-wood-planks",
             Name: "Saw Planks",
@@ -39,6 +61,27 @@ public static class CraftRecipeCatalog
             SortOrder: 10),
 
         new(
+            Id: "process-plank-pegs",
+            Name: "Whittle Wooden Pegs",
+            Description: "Carve fastening pegs from a plank by hand — useful bindings for later station frames.",
+            Kind: CraftRecipeKinds.Process,
+            SkillActionKind: SkillActionKinds.CraftWood,
+            Inputs:
+            [
+                new CraftIngredient(WoodPlankId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(FloraCatalog.WoodenPegsId, 4)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            StationSpeedBonus: 0.25f,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 1.6f,
+            SortOrder: 15),
+
+        new(
             Id: "combine-plank-bucket",
             Name: "Assemble Wooden Bucket",
             Description: "Fit planks and fiber into a bucket at a workbench.",
@@ -58,6 +101,51 @@ public static class CraftRecipeCatalog
             SoftGateSkillLevel: 3f,
             DefaultCastSeconds: 3f,
             SortOrder: 20),
+
+        new(
+            Id: "combine-sawmill-kit",
+            Name: "Frame Sawmill",
+            Description: "Build a portable sawmill frame at a workbench from timber, cordage bindings, and scrap fittings.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftWood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 6),
+                new CraftIngredient("cordage", 2),
+                new CraftIngredient(ScrapMetalId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(CraftStationKitCatalog.SawmillKitId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 4f,
+            SortOrder: 25),
+
+        new(
+            Id: "combine-forge-kit",
+            Name: "Stack Field Forge",
+            Description: "Stack rough stone, scrap, and charcoal into a portable forge kit at a workbench.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftStone,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.RoughStoneId, 4),
+                new CraftIngredient(ScrapMetalId, 2),
+                new CraftIngredient(ResourceDropRules.CharcoalId, 1),
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(CraftStationKitCatalog.ForgeKitId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 4.2f,
+            SortOrder: 28),
 
         new(
             Id: "combine-scrap-hammer",
@@ -83,6 +171,49 @@ public static class CraftRecipeCatalog
             SortOrder: 30),
 
         new(
+            Id: "combine-scrap-shovel",
+            Name: "Forge Iron Shovel",
+            Description: "Shape a digging blade from scrap and seat it on a timber haft at a forge.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1),
+                new CraftIngredient(ScrapMetalId, 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient("iron-shovel", 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.8f,
+            SortOrder: 32),
+
+        new(
+            Id: "combine-scrap-pickaxe",
+            Name: "Forge Quarry Pickaxe",
+            Description: "Forge a heavy pick head and bind it to a timber handle.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1),
+                new CraftIngredient(ScrapMetalId, 2),
+                new CraftIngredient(ResourceDropRules.RoughStoneId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient("quarry-pickaxe", 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 3f,
+            DefaultCastSeconds: 4.2f,
+            SortOrder: 34),
+
+        new(
             Id: "process-fiber-cordage",
             Name: "Twist Cordage",
             Description: "Spin plant fiber into cordage by hand — a workbench makes it faster and cleaner.",
@@ -100,11 +231,33 @@ public static class CraftRecipeCatalog
             AllowsHandCraft: true,
             StationSpeedBonus: 0.3f,
             StationQualityBonus: 0.12f,
-            SoftGateSkillLevel: 2f,
+            SoftGateSkillLevel: 1f,
             DefaultCastSeconds: 1.8f,
             SortOrder: 40),
 
-        // Discovery-flagged sample — hidden until discovery plumbing lands.
+        new(
+            Id: "combine-herb-salve",
+            Name: "Mix Herb Poultice",
+            Description: "Crush herb leaves with fiber into a simple healing salve. Hand-workable; a workbench helps.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftWood,
+            Inputs:
+            [
+                new CraftIngredient(FloraCatalog.HerbLeafId, 2),
+                new CraftIngredient(ResourceDropRules.PlantFiberId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient("healing-salve", 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            StationSpeedBonus: 0.2f,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 2.4f,
+            SortOrder: 45),
+
+        // Discovery-flagged — find by staging inputs in workbench storage.
         new(
             Id: "combine-fine-haft",
             Name: "Fine Weapon Haft",
@@ -125,7 +278,29 @@ public static class CraftRecipeCatalog
             SoftGateSkillLevel: 5f,
             RequiresDiscovery: true,
             DefaultCastSeconds: 4f,
-            SortOrder: 200)
+            SortOrder: 200),
+
+        new(
+            Id: "combine-hafted-spear",
+            Name: "Seat Spearhead",
+            Description: "Seat scrap onto a fine haft for a thrusting spear. Discover by staging mats at a forge.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient("weapon-haft", 1),
+                new CraftIngredient(ScrapMetalId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient("iron-spear", 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 4f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 4.5f,
+            SortOrder: 210)
     ];
 
     private static readonly System.Text.Json.JsonSerializerOptions DiscoveryJsonOptions = new()

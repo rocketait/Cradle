@@ -256,31 +256,148 @@ public static class InventoryRules
         },
         new ItemDefinition
         {
-            Id = ResourceDropRules.WoodenBucketId,
-            Name = "Wooden Bucket",
-            Description = "Empty wooden bucket assembled from planks and cordage fiber.",
-            Category = "Tool",
+            Id = FloraCatalog.WoodenPegsId,
+            Name = "Wooden Pegs",
+            Description = "Hand-whittled pegs for fastening frames and station kits.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.08f,
+            MaxStack = 40,
+            IconGlyph = "┊",
+            ColorHex = "#a16207"
+        },
+        new ItemDefinition
+        {
+            Id = FloraCatalog.HerbLeafId,
+            Name = "Herb Leaf",
+            Description = "Fragrant leaves pulled from valley herbs. Mix into a poultice or keep for later alchemy.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.05f,
+            MaxStack = 30,
+            IconGlyph = "☘",
+            ColorHex = "#4d7c0f"
+        },
+        new ItemDefinition
+        {
+            Id = FloraCatalog.TreeSeedId,
+            Name = "Tree Seed",
+            Description = "Plant ahead of you to grow a sapling. Life Madra and time mature it into a tree.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.04f,
+            MaxStack = 20,
+            IconGlyph = "◉",
+            ColorHex = "#365314"
+        },
+        new ItemDefinition
+        {
+            Id = FloraCatalog.BushSeedId,
+            Name = "Bush Seed",
+            Description = "Plant ahead of you to raise a fiber bush.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.03f,
+            MaxStack = 20,
+            IconGlyph = "◎",
+            ColorHex = "#3f6212"
+        },
+        new ItemDefinition
+        {
+            Id = FloraCatalog.HerbSeedId,
+            Name = "Herb Seed",
+            Description = "Plant ahead of you to raise medicinal herbs.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.02f,
+            MaxStack = 25,
+            IconGlyph = "✿",
+            ColorHex = "#65a30d"
+        },
+        new ItemDefinition
+        {
+            Id = FloraCatalog.FlowerSeedId,
+            Name = "Flower Seed",
+            Description = "Plant ahead of you to raise valley wildflowers.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.02f,
+            MaxStack = 25,
+            IconGlyph = "❀",
+            ColorHex = "#e879f9"
+        },
+        new ItemDefinition
+        {
+            Id = FloraCatalog.VineSeedId,
+            Name = "Vine Seed",
+            Description = "Plant ahead of you to raise clinging vines (good fiber).",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.03f,
+            MaxStack = 20,
+            IconGlyph = "⌘",
+            ColorHex = "#15803d"
+        },
+        new ItemDefinition
+        {
+            Id = FloraCatalog.ThornvineSeedId,
+            Name = "Thornvine Seed",
+            Description = "Plant a hostile thornvine — a living weapon that lashes nearby Sacred Artists. Handle carefully.",
+            Category = "Seed",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.05f,
+            MaxStack = 10,
+            EmittedAuraAspect = AuraAspects.Life,
+            EmittedAuraStrength = 0.12f,
+            IconGlyph = "✸",
+            ColorHex = "#b91c1c"
+        },
+        new ItemDefinition
+        {
+            Id = CraftStationKitCatalog.WorkbenchKitId,
+            Name = "Workbench Kit",
+            Description = "Collapsed carpenter's bench. Place it in the world to deploy a Workbench craft station.",
+            Category = "Station",
             SizeCategory = ItemSizeCategories.Medium,
-            Bulk = 4,
-            Weight = 1.6f,
+            Bulk = 8,
+            Weight = 12f,
             MaxStack = 1,
-            IconGlyph = "⊔",
+            IconGlyph = "▣",
             ColorHex = "#b45309"
         },
         new ItemDefinition
         {
-            Id = ResourceDropRules.CondensedStoneId,
-            Name = "Condensed Stone",
-            Description = "Earth Madra packed into stone-like mass. Looks like Rough Stone, but crafting/build recipes can exclude it until refined.",
-            Category = "Material",
-            SizeCategory = ItemSizeCategories.Small,
-            Bulk = 2,
-            Weight = 2.5f,
-            MaxStack = 20,
-            EmittedAuraAspect = AuraAspects.Earth,
-            EmittedAuraStrength = 0.08f,
-            IconGlyph = "◆",
-            ColorHex = "#78716c"
+            Id = CraftStationKitCatalog.SawmillKitId,
+            Name = "Sawmill Kit",
+            Description = "Portable saw frame. Place it in the world to deploy a Sawmill craft station.",
+            Category = "Station",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 9,
+            Weight = 16f,
+            MaxStack = 1,
+            IconGlyph = "▤",
+            ColorHex = "#92400e"
+        },
+        new ItemDefinition
+        {
+            Id = CraftStationKitCatalog.ForgeKitId,
+            Name = "Forge Kit",
+            Description = "Packed field forge stones and fittings. Place it in the world to deploy a Forge craft station.",
+            Category = "Station",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 10,
+            Weight = 22f,
+            MaxStack = 1,
+            IconGlyph = "▥",
+            ColorHex = "#7c2d12"
         },
 
         // --- Medium (ideal for Backpack & Soulspace!) ---
