@@ -14,10 +14,11 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
 3. **Build 3 — Sacred Arts Cultivation & Multi-Core System:**
    - Single continuous `CoreDensity` scale, Madra fullness/overcharge/negative deficit, Channel Strain & Channel Burn, per-character stats, multi-core splitting (40/40), mixed aspect cores with Pure watering-down, Path Goals (target ratios), 7 cycling techniques, and depletable/regenerating SQL-backed Vital Aura (no Pure world aura).
 4. **Paper Doll Cycling & Sacred Arts Technique Crafting:**
-   - Interactive Character Paper Doll circulatory mini-game (Pressure, Breath rhythm, Rotate toggle, Expand/Contract).
+   - Interactive Character Paper Doll circulatory mini-game (Pressure, Breath rhythm, **Flip** CW/CCW or path-order reverse in Techniques mode, Expand/Contract).
    - 4 Sacred Arts pillars (Striker, Enforcer, Forger, Ruler) with aspect blueprints, arc-length path resampling, `PersonalPathSignature` offsets, Ruler ambient aura validation, and per-core skill binding.
-   - Technique effect catalog (speed flavors, Life heal/wither/overheal, Condensed Stone, Phantom Hands hauler, hauler mobility profiles).
-   - Ephemeral world field effects (Burn/Puddle with caps/TTL/evaporate; bucket + Water extinguish; Storm/Portal reserved for later SQL promote). Blink/leap still next.
+   - `TechniqueEffectCatalog` (Enforcer flavors, Life heal/Wither/Vital Overflow, Condensed Stone, Phantom Hands); `HaulerMobility` profiles (Cart / PackMule / Phantom Hands / Climbing Ram reserved).
+   - Ephemeral world fields (Burn/Puddle caps/TTL; creator takes hazard DoT; resist quench on stone/terrain + fuel on wood; bucket + Water extinguish; Storm/Portal promote reserved).
+   - Admin split: `/admin` settings vs `/admin/players` accounts/sessions. Deep dive: `docs/SACRED_ARTS_EFFECTS.md`. Blink/leap still next.
 5. **3D `(X, Y, Z)` World, Rolling Terrain & In-World Tools:**
    - Multi-elevation walls, floors, railings, and continuous stair ramps; sculpted rolling terrain vertex heightmap; relative-Z Vital Aura; roof/overhang ghosting; toggleable Copper Sight; in-world Inspect card; live Admin Build & Terrain Sculpt brushes.
 6. **Health, Density-Scaled Combat, Destructible World & SQL Tuning Presets:**

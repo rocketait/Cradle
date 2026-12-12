@@ -12,6 +12,7 @@ Keep this file concise; consult the deep-dive docs in `docs/` when working on a 
 
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Solution dependency graph, simulation loop (`GameLoop` / `TickEngine`), write-behind persistence, all 11 SQL tables, REST + SignalR `/gamehub` API surface, and TypeScript WebClient layout.
 - **[docs/GAME_SYSTEMS.md](docs/GAME_SYSTEMS.md)** — Complete game-design rules for Cultivation/Cores, Vital Aura, Paper Doll Cycling & Technique Weaving, 3D World & Rolling Terrain, Combat/Tuning Presets, and Multi-Container Inventory + Ground Props.
+- **[docs/SACRED_ARTS_EFFECTS.md](docs/SACRED_ARTS_EFFECTS.md)** — TechniqueEffectCatalog, Life heal/Wither/overflow, WorldFields Burn/Puddle, hazard quench + self-damage, Flip path order, Condensed Stone, Phantom Hands / hauler mobility, `/admin` vs `/admin/players`.
 - **[docs/ITEMS_AND_SKILLS.md](docs/ITEMS_AND_SKILLS.md)** — How to extend items (`ActionsJson`), trade skills (`SkillCatalog` / `SkillActionKinds`), labor timers, loot/build tables, and admin `SkillTune:*` overrides.
 - **[docs/INVENTORY_ACCESS.md](docs/INVENTORY_ACCESS.md)** — Generic `IInventoryAccess` façade (`Count` / `Has` / `FindStack` / `TrySpend` / `TryDeposit`) for gameplay systems — prefer this over hand-rolling bag/cart/ground reach logic.
 - **[docs/ROADMAP.md](docs/ROADMAP.md)** — Completed milestones, known quirks/placeholders, and planned upcoming systems.
@@ -73,7 +74,7 @@ Always use **`CradleRpg.sln`**.
   - **Do NOT use `--urls http://localhost:5150`**: binding only to `localhost` blocks testing from phones and other LAN devices. Always bind to `0.0.0.0:5150` and pass `--no-launch-profile` so `launchSettings.json` doesn't override the URL.
   - **Updating UI/CSS while running:** edit files in `src/Game.WebClient/` and run `dotnet build src/Game.WebClient/Game.WebClient.csproj --no-restore` to sync `src/Game.Server/wwwroot/` without restarting the server.
   - Player client: `http://mars:5150` or `http://192.168.3.33:5150` (local: `http://localhost:5150`)
-  - Admin Console: `http://mars:5150/admin` (seeded SQL admin account: **`TestAdmin`**, no password yet)
+  - Admin Console: `http://mars:5150/admin` (tuning / world tools); Accounts & Players: `http://mars:5150/admin/players` (seeded SQL admin: **`TestAdmin`**, no password yet)
 - **Database:**
   - Local dev uses SQL Server LocalDB: `(localdb)\mssqllocaldb`, database `CradleRpgDb`.
   - Migrations auto-apply on startup when `Database:AutoMigrateOnStartup` is `true` (`appsettings.json`).
