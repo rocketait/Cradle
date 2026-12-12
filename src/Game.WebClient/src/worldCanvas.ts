@@ -17,7 +17,13 @@ import {
     WorldStateSnapshot,
     WorldTileSnapshot
 } from "./models.js";
-import { getTerrainVertexZ, resolveGroundedPropZ, sampleTerrainHeight } from "./terrainHeightmap.js";
+import {
+    getTerrainVertexZ,
+    isOutdoorSurfaceFlush,
+    isWorldObjectVisible,
+    resolveGroundedPropZ,
+    sampleTerrainHeight
+} from "./terrainHeightmap.js";
 
 /**
  * Spatial grid constants matching Game.Core.Spatial.ChunkCoord (16x16 units per chunk).
@@ -1295,7 +1301,16 @@ export class WorldCanvasRenderer {
         let bestEntityDist = 26;
         for (const entity of this.entities.values()) {
             const eTerrainZ = this.getTerrainHeight(entity.renderX, entity.renderY);
-            if (!isUnderground && entity.renderZ < eTerrainZ - 0.15 && !entity.isLocal) {
+            if (
+                !entity.isLocal &&
+                !isWorldObjectVisible(
+                    entity.renderZ,
+                    eTerrainZ,
+                    selfZ,
+                    selfTerrainZ,
+                    this.upperLayerVisibility
+                )
+            ) {
                 continue;
             }
             const ex = this.worldToScreenX(entity.renderX, w);
@@ -1319,17 +1334,22 @@ export class WorldCanvasRenderer {
             return;
         }
 
-        // 1.5 Check World Storage Containers (Chests, Carts, Pack Animals)
+        // 1.5 Check World Storage Containers (Chests, Carts, Pack Animals, ground drops)
         for (const wc of this.worldContainers) {
+            const wcZ = wc.z ?? 0;
+            const wcGroundZ = this.getTerrainHeight(wc.x, wc.y);
+            if (!isWorldObjectVisible(wcZ, wcGroundZ, selfZ, selfTerrainZ, this.upperLayerVisibility)) {
+                continue;
+            }
             const cx = this.worldToScreenX(wc.x, w);
-            const cy = this.worldToScreenY(wc.y, h, wc.z ?? 0);
+            const cy = this.worldToScreenY(wc.y, h, wcZ);
             if (Math.hypot(sx - cx, sy - cy) <= 28) {
                 this.inspectedTarget = {
                     kind: "container",
                     containerId: wc.containerId,
                     tileX: Math.floor(wc.x),
                     tileY: Math.floor(wc.y),
-                    focusZ: wc.z ?? 0
+                    focusZ: wcZ
                 };
                 this.renderInspectCard(true);
                 return;
@@ -1338,15 +1358,20 @@ export class WorldCanvasRenderer {
 
         // 2. Check active Forged Constructs
         for (const c of this.forgedConstructs) {
+            const cZ = c.z ?? 0;
+            const cTerrainZ = this.getTerrainHeight(c.x, c.y);
+            if (!isWorldObjectVisible(cZ, cTerrainZ, selfZ, selfTerrainZ, this.upperLayerVisibility)) {
+                continue;
+            }
             const cx = this.worldToScreenX(c.x, w);
-            const cy = this.worldToScreenY(c.y, h, c.z ?? 0);
+            const cy = this.worldToScreenY(c.y, h, cZ);
             if (Math.hypot(sx - cx, sy - cy) <= Math.max(22, c.radius * PIXELS_PER_UNIT * 0.55)) {
                 this.inspectedTarget = {
                     kind: "construct",
                     constructId: c.constructId,
                     tileX: Math.floor(c.x),
                     tileY: Math.floor(c.y),
-                    focusZ: c.z ?? 0
+                    focusZ: cZ
                 };
                 this.renderInspectCard(true);
                 return;
@@ -2510,12 +2535,12 @@ export class WorldCanvasRenderer {
 
             for (const c of this.forgedConstructs) {
                 if (Math.abs(Math.round((c.z ?? 0) * 4) / 4 - layerZ) <= 0.01) {
+                    const cZ = c.z ?? 0;
                     const cTerrainZ = this.getTerrainHeight(c.x, c.y);
-                    const cSubterranean = (c.z ?? 0) < cTerrainZ - 0.15;
-                    if (!isUnderground && cSubterranean) {
+                    if (!isWorldObjectVisible(cZ, cTerrainZ, selfZ, selfTerrainZ, upperStoryAlpha)) {
                         continue;
                     }
-                    const isOutdoorHill = Math.abs((c.z ?? 0) - cTerrainZ) <= 0.35;
+                    const isOutdoorHill = isOutdoorSurfaceFlush(cZ, cTerrainZ, selfZ, selfTerrainZ);
                     drawables.push({
                         sortY: c.y,
                         sortX: c.x,
@@ -2531,12 +2556,13 @@ export class WorldCanvasRenderer {
 
             for (const wc of this.worldContainers) {
                 if (Math.abs(Math.round((wc.z ?? 0) * 4) / 4 - layerZ) <= 0.01) {
+                    const wcZ = wc.z ?? 0;
                     const wcGroundZ = this.getTerrainHeight(wc.x, wc.y);
-                    const wcSubterranean = (wc.z ?? 0) < wcGroundZ - 0.15;
-                    if (!isUnderground && wcSubterranean) {
+                    // Same cutaway as tiles: hide surface chests/drops while in a cave below.
+                    if (!isWorldObjectVisible(wcZ, wcGroundZ, selfZ, selfTerrainZ, upperStoryAlpha)) {
                         continue;
                     }
-                    const isOutdoorHill = Math.abs((wc.z ?? 0) - wcGroundZ) <= 0.35;
+                    const isOutdoorHill = isOutdoorSurfaceFlush(wcZ, wcGroundZ, selfZ, selfTerrainZ);
                     drawables.push({
                         sortY: wc.y + 0.01,
                         sortX: wc.x,
@@ -2553,11 +2579,24 @@ export class WorldCanvasRenderer {
             for (const entity of this.entities.values()) {
                 if (Math.abs(Math.round(entity.renderZ * 4) / 4 - layerZ) <= 0.01) {
                     const eTerrainZ = this.getTerrainHeight(entity.renderX, entity.renderY);
-                    const eSubterranean = entity.renderZ < eTerrainZ - 0.15;
-                    if (!isUnderground && eSubterranean && !entity.isLocal) {
+                    if (
+                        !entity.isLocal &&
+                        !isWorldObjectVisible(
+                            entity.renderZ,
+                            eTerrainZ,
+                            selfZ,
+                            selfTerrainZ,
+                            upperStoryAlpha
+                        )
+                    ) {
                         continue;
                     }
-                    const isOutdoorHill = Math.abs(entity.renderZ - eTerrainZ) <= 0.35;
+                    const isOutdoorHill = isOutdoorSurfaceFlush(
+                        entity.renderZ,
+                        eTerrainZ,
+                        selfZ,
+                        selfTerrainZ
+                    );
                     drawables.push({
                         sortY: entity.renderY + 0.02,
                         sortX: entity.renderX,
