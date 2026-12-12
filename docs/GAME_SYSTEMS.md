@@ -122,6 +122,7 @@ Accessible via the **Cycling / Techniques toggle** inside the Character Paper Do
   - **Stone:** Weak to `Earth` (`1.85x`), `Force` (`1.65x`); resists `Fire` (`0.65x`), `Sword`/`Wind` (`0.75x`).
   - **Terrain:** Weak to `Earth` (`2.40x`), `Force` (`1.75x`), `Water` (`1.35x`); resists `Fire`/`Wind` (`0.55x`), `Sword` (`0.60x`).
   - **Players:** Opposite aspect deals `1.35x`; matching aspect resists (`0.75x`); `Pure` Madra deals `1.15x` (disrupts spirit channels cleanly).
+  - **Destruction loot (`ResourceDropRules`):** Any method that breaks a tree/rock/bush/structure still drops salvage. Preferred harvest aspects add `+2` quantity (`Sword`/`Force` on timber, `Earth`/`Force` on stone, `Life`/`Sword` on brush). **Fire** is the exception on woody targets: trees, bushes, and wooden structures drop **Charcoal** instead of Cut Wood / Plant Fiber (rocks still drop Rough Stone).
 
 ### SQL-Backed Live Tuning & Stateful Presets (`GameTuningOptions.cs`, `TuningPreset.cs`)
 - **22 tunable parameters** live in `dbo.ServerConfigs` under `Tuning:*` and apply immediately in `/admin` with `step="any"` decimal inputs.
@@ -160,6 +161,8 @@ SQL item defs can list interactive actions (JSON array of `ItemActionSpec`). Act
 | **Raise** | Terrain sculpt **Raise** | (extensible via SQL) |
 | **Mine** | Heavy Earth-aspect strike that also gouges terrain | `Quarry Pickaxe` |
 | **Repair** | Timed mend of a damaged built structure in reach (spends Cut Wood or Rough Stone when the cast finishes) | `Iron Hammer` |
+| **Build** | Opens player Build mode to place stone/wood walls, floors, railings, and stairs (spends Rough Stone / Cut Wood in reach) | `Iron Hammer` |
+| **Dig / Raise / Flatten** | Terrain sculpt; Dig & Flatten-down grant **Dirt** (prefer hitching Cart/Pack, then bags); Raise & Flatten-up spend Dirt from bags, carts, or ground piles in reach | `Iron Shovel` |
 
 Actions share a short per-player cooldown (`ItemActionCooldownRemaining`). Repair also uses a ~2.2s cast bar (`RepairCastRemaining`) and requires the hammer equipped; walking out of reach or unequipping cancels it. New characters start with a sword, shovel, and hammer in Backpack; spear and pickaxe ship in the Valley Supply Chest seed (when world containers are first created).
 

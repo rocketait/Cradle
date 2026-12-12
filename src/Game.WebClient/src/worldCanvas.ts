@@ -162,6 +162,7 @@ export type CastTechniqueCallback = (techniqueId: string) => Promise<CoreOperati
 export type SelectCoreCallback = (coreId: string) => void;
 export type TargetRatioCallback = (targetMix: Record<string, number> | null) => Promise<CoreOperationResult>;
 export type SetWorldTileCallback = (tileX: number, tileY: number, z: number, tileType: string) => Promise<CoreOperationResult>;
+export type BuildWorldTileCallback = (tileX: number, tileY: number, z: number, tileType: string) => Promise<{ success: boolean; message: string }>;
 export type SculptTerrainCallback = (vertexX: number, vertexY: number, mode: string, targetZ: number) => Promise<CoreOperationResult>;
 export type RepairStructureCallback = (tileX: number, tileY: number, z: number) => Promise<{ success: boolean; message: string }>;
 
@@ -182,6 +183,7 @@ export class WorldCanvasRenderer {
     private readonly onSetTargetRatio: TargetRatioCallback;
     private readonly onSetWorldTile: SetWorldTileCallback;
     private readonly onSculptTerrain: SculptTerrainCallback;
+    private onBuildWorldTile: BuildWorldTileCallback | null = null;
     private onRepairStructure: RepairStructureCallback | null = null;
 
     private localCharacterId: string | null = null;
@@ -214,9 +216,10 @@ export class WorldCanvasRenderer {
     private viewportWidth = 0;
     private viewportHeight = 0;
 
-    // Admin in-world 3D map builder state
+    // Admin / player in-world 3D map builder state
     private isAdminUser = false;
     private isBuildMode = false;
+    private buildModeKind: "admin" | "player" | null = null;
     private buildBrushType = "StoneWall";
     private buildBrushZ = 0;
     private buildPointerId: number | null = null;
@@ -285,10 +288,14 @@ export class WorldCanvasRenderer {
         this.onRepairStructure = handler;
     }
 
+    public setBuildWorldTileHandler(handler: BuildWorldTileCallback): void {
+        this.onBuildWorldTile = handler;
+    }
+
     public setAdminPermissions(isAdmin: boolean): void {
         this.isAdminUser = isAdmin;
         this.hud.buildToggleButton.classList.toggle("hidden", !isAdmin);
-        if (!isAdmin && this.isBuildMode) {
+        if (!isAdmin && this.buildModeKind === "admin") {
             this.setBuildMode(false);
         }
     }
@@ -929,12 +936,28 @@ export class WorldCanvasRenderer {
         });
     };
 
-    private setBuildMode(enabled: boolean): void {
-        this.isBuildMode = enabled && this.isAdminUser;
+    private setBuildMode(enabled: boolean, kind: "admin" | "player" = "admin"): void {
+        if (!enabled) {
+            this.isBuildMode = false;
+            this.buildModeKind = null;
+        } else if (kind === "admin" && this.isAdminUser) {
+            this.isBuildMode = true;
+            this.buildModeKind = "admin";
+        } else if (kind === "player") {
+            this.isBuildMode = true;
+            this.buildModeKind = "player";
+        } else {
+            this.isBuildMode = false;
+            this.buildModeKind = null;
+        }
+
         document.body.classList.toggle("build-mode-active", this.isBuildMode);
+        document.body.classList.toggle("player-build-mode", this.buildModeKind === "player");
         this.hud.buildBar.classList.toggle("hidden", !this.isBuildMode);
-        this.hud.buildToggleButton.classList.toggle("btn-build-active", this.isBuildMode);
-        this.hud.buildToggleButton.textContent = this.isBuildMode ? "Build ✓" : "Build";
+        this.hud.buildToggleButton.classList.toggle("btn-build-active", this.buildModeKind === "admin");
+        this.hud.buildToggleButton.textContent = this.buildModeKind === "admin" ? "Build ✓" : "Build";
+        this.applyBuildPaletteForMode();
+
         if (!this.isBuildMode) {
             this.buildPointerId = null;
             this.lastPaintedKey = "";
@@ -946,7 +969,40 @@ export class WorldCanvasRenderer {
                 this.buildBrushZ = Math.round(local.targetZ * 2) / 2;
                 this.updateBuildZLabel();
             }
+            if (this.buildModeKind === "player" && !this.isPlayerBuildBrush(this.buildBrushType)) {
+                this.selectBuildBrush("StoneWall");
+            }
         }
+    }
+
+    private applyBuildPaletteForMode(): void {
+        const playerOnly = this.buildModeKind === "player";
+        this.hud.buildBrushPalette.querySelectorAll<HTMLButtonElement>(".build-brush-btn").forEach((btn) => {
+            const allowed = btn.dataset.playerBuild === "1";
+            btn.classList.toggle("hidden", playerOnly && !allowed);
+        });
+    }
+
+    private isPlayerBuildBrush(tileType: string): boolean {
+        return ["Inspect", "StoneWall", "WoodWall", "StoneFloor", "WoodFloor", "Railing",
+            "StairsNorth", "StairsSouth", "StairsEast", "StairsWest"].includes(tileType);
+    }
+
+    private selectBuildBrush(tileType: string): void {
+        this.buildBrushType = tileType;
+        this.hud.buildBrushPalette.querySelectorAll<HTMLButtonElement>(".build-brush-btn").forEach((btn) => {
+            btn.classList.toggle("active", btn.dataset.tileType === tileType);
+        });
+    }
+
+    private togglePlayerBuildMode(): void {
+        if (this.buildModeKind === "player") {
+            this.setBuildMode(false);
+            this.showCastToast("Build mode closed.", false);
+            return;
+        }
+        this.setBuildMode(true, "player");
+        this.showCastToast("Build mode: stone needs Rough Stone, wood needs Cut Wood (in reach).", false);
     }
 
     private updateBuildZLabel(): void {
@@ -955,7 +1011,11 @@ export class WorldCanvasRenderer {
     }
 
     private readonly handleBuildToggle = (): void => {
-        this.setBuildMode(!this.isBuildMode);
+        if (this.buildModeKind === "admin") {
+            this.setBuildMode(false);
+        } else {
+            this.setBuildMode(true, "admin");
+        }
     };
 
     private readonly handleBuildDone = (): void => {
@@ -1054,6 +1114,10 @@ export class WorldCanvasRenderer {
 
     private paintTileAtPointer(clientX: number, clientY: number): void {
         if (this.isTerrainSculptBrush(this.buildBrushType)) {
+            if (this.buildModeKind === "player") {
+                this.showCastToast("Use Dig / Raise / Flatten on your shovel for terrain.", true);
+                return;
+            }
             const { vertexX, vertexY } = this.screenToTerrainVertex(clientX, clientY);
             this.hoverTileX = vertexX;
             this.hoverTileY = vertexY;
@@ -1086,6 +1150,21 @@ export class WorldCanvasRenderer {
             return;
         }
         this.lastPaintedKey = key;
+
+        if (this.buildModeKind === "player") {
+            if (!this.isPlayerBuildBrush(this.buildBrushType) || this.buildBrushType === "Inspect") {
+                return;
+            }
+            if (!this.onBuildWorldTile) {
+                this.showCastToast("Build is not available.", true);
+                return;
+            }
+            void this.onBuildWorldTile(tileX, tileY, this.buildBrushZ, this.buildBrushType).then((res) => {
+                this.showCastToast(res.message, !res.success);
+            });
+            return;
+        }
+
         void this.onSetWorldTile(tileX, tileY, this.buildBrushZ, this.buildBrushType).then((res) => {
             if (!res.success && res.message) {
                 this.showCastToast(res.message, true);
@@ -4085,6 +4164,11 @@ export class WorldCanvasRenderer {
     private triggerHotbarEntry(entry: HotbarEntry): void {
         if (entry.type === "technique") {
             this.triggerBoundTechnique(entry.technique.id);
+            return;
+        }
+
+        if (entry.action.kind === "Build") {
+            this.togglePlayerBuildMode();
             return;
         }
 

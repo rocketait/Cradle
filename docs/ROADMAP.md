@@ -31,6 +31,8 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
    - Item abilities only work while equipped and appear on the 1–8 hotbar after bound techniques.
 10. **Iron Hammer & Timed Repair:**
    - Equipped `Iron Hammer` exposes a Repair hotbar ability; repairs take ~2.2s and spend Cut Wood / Rough Stone on completion.
+11. **Player Terrain Dirt & Hammer Building:**
+   - Shovel Dig/Raise/Flatten transfer Dirt (carts/pack first); hammer Build mode places stone/wood structures with materials in reach.
 
 ---
 

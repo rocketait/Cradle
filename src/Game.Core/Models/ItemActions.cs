@@ -15,6 +15,7 @@ public static class ItemActionKinds
     public const string Raise = "Raise";
     public const string Mine = "Mine";
     public const string Repair = "Repair";
+    public const string Build = "Build";
 
     public static bool IsValid(string? kind) =>
         !string.IsNullOrWhiteSpace(kind) &&
@@ -23,7 +24,8 @@ public static class ItemActionKinds
          string.Equals(kind.Trim(), Flatten, StringComparison.OrdinalIgnoreCase) ||
          string.Equals(kind.Trim(), Raise, StringComparison.OrdinalIgnoreCase) ||
          string.Equals(kind.Trim(), Mine, StringComparison.OrdinalIgnoreCase) ||
-         string.Equals(kind.Trim(), Repair, StringComparison.OrdinalIgnoreCase));
+         string.Equals(kind.Trim(), Repair, StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(kind.Trim(), Build, StringComparison.OrdinalIgnoreCase));
 
     public static string Normalize(string? kind)
     {
@@ -33,6 +35,7 @@ public static class ItemActionKinds
         if (string.Equals(trimmed, Raise, StringComparison.OrdinalIgnoreCase)) return Raise;
         if (string.Equals(trimmed, Mine, StringComparison.OrdinalIgnoreCase)) return Mine;
         if (string.Equals(trimmed, Repair, StringComparison.OrdinalIgnoreCase)) return Repair;
+        if (string.Equals(trimmed, Build, StringComparison.OrdinalIgnoreCase)) return Build;
         return Attack;
     }
 }

@@ -567,6 +567,17 @@ async function sculptTerrain(vertexX: number, vertexY: number, mode: string, tar
     }
 }
 
+async function buildWorldTile(tileX: number, tileY: number, z: number, tileType: string): Promise<InventoryActionResult> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", inventory: null };
+    }
+    try {
+        return await hubConnection.invoke<InventoryActionResult>("BuildWorldTile", tileX, tileY, z, tileType);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, inventory: null };
+    }
+}
+
 async function repairStructure(tileX: number, tileY: number, z: number): Promise<InventoryActionResult> {
     if (!hubConnection || hubConnection.state !== "Connected") {
         return { success: false, message: "Not connected to server.", inventory: null };
@@ -1048,6 +1059,14 @@ worldCanvas.setPickupWorldItemHandler(async (containerId) => {
 
 worldCanvas.setRepairStructureHandler(async (tileX, tileY, z) => {
     const res = await repairStructure(tileX, tileY, z);
+    if (inventoryWindow.opened) {
+        await inventoryWindow.refresh();
+    }
+    return res;
+});
+
+worldCanvas.setBuildWorldTileHandler(async (tileX, tileY, z, tileType) => {
+    const res = await buildWorldTile(tileX, tileY, z, tileType);
     if (inventoryWindow.opened) {
         await inventoryWindow.refresh();
     }

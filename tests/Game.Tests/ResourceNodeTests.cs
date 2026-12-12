@@ -30,6 +30,41 @@ public sealed class ResourceNodeTests
     }
 
     [Fact]
+    public void PreferredAspect_AddsHarvestBonus_FireTurnsWoodIntoCharcoal()
+    {
+        const int x = 5, y = 3;
+        var baseTree = Assert.Single(ResourceDropRules.GetDrops(WorldTileTypes.Tree, x, y));
+        var swordTree = Assert.Single(ResourceDropRules.GetDrops(WorldTileTypes.Tree, x, y, AuraAspects.Sword));
+        var fireTree = Assert.Single(ResourceDropRules.GetDrops(WorldTileTypes.Tree, x, y, AuraAspects.Fire));
+        var windTree = Assert.Single(ResourceDropRules.GetDrops(WorldTileTypes.Tree, x, y, AuraAspects.Wind));
+
+        Assert.Equal(ResourceDropRules.CutWoodId, baseTree.ItemId);
+        Assert.Equal(baseTree.Quantity, windTree.Quantity);
+        Assert.Equal(ResourceDropRules.CutWoodId, swordTree.ItemId);
+        Assert.Equal(baseTree.Quantity + ResourceDropRules.PreferredHarvestBonus, swordTree.Quantity);
+
+        Assert.Equal(ResourceDropRules.CharcoalId, fireTree.ItemId);
+        Assert.Equal(baseTree.Quantity, fireTree.Quantity);
+        Assert.DoesNotContain(
+            ResourceDropRules.GetDrops(WorldTileTypes.Tree, x, y, AuraAspects.Fire),
+            d => d.ItemId == ResourceDropRules.CutWoodId);
+
+        var baseRock = Assert.Single(ResourceDropRules.GetDrops(WorldTileTypes.Rock, 4, 5));
+        var earthRock = Assert.Single(ResourceDropRules.GetDrops(WorldTileTypes.Rock, 4, 5, AuraAspects.Earth));
+        var fireRock = Assert.Single(ResourceDropRules.GetDrops(WorldTileTypes.Rock, 4, 5, AuraAspects.Fire));
+        Assert.Equal(ResourceDropRules.RoughStoneId, earthRock.ItemId);
+        Assert.Equal(baseRock.Quantity + ResourceDropRules.PreferredHarvestBonus, earthRock.Quantity);
+        Assert.Equal(baseRock.Quantity, fireRock.Quantity);
+
+        var fireBush = Assert.Single(ResourceDropRules.GetDrops(WorldTileTypes.Bush, 1, 1, AuraAspects.Fire));
+        Assert.Equal(ResourceDropRules.CharcoalId, fireBush.ItemId);
+
+        var fireWall = Assert.Single(ResourceDropRules.GetDrops(WorldTileTypes.WoodWall, 1, 1, AuraAspects.Fire));
+        Assert.Equal(ResourceDropRules.CharcoalId, fireWall.ItemId);
+        Assert.Equal(2, fireWall.Quantity);
+    }
+
+    [Fact]
     public void BreakingATree_SpawnsCutWood_AndWoodRepairsAWall()
     {
         var map = new WorldMap();
@@ -44,7 +79,7 @@ public sealed class ResourceNodeTests
             AccountId = Guid.NewGuid(),
             Name = "Woodcutter",
             Stage = "Copper",
-            CoreAspect = AuraAspects.Fire,
+            CoreAspect = AuraAspects.Sword,
             CoreDensity = 150f,
             MadraCurrent = 400f,
             MadraMax = 400f,

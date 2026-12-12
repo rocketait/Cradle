@@ -95,6 +95,19 @@ public sealed class InventoryRepository : IInventoryRepository
 
                     changed = true;
                 }
+                else if (!string.IsNullOrWhiteSpace(starter.ActionsJson) &&
+                         ShouldRefreshStarterToolActions(existing.Id, existing.ActionsJson, starter.ActionsJson))
+                {
+                    // Evolve shovel/hammer starter kits (Raise, Build) without wiping custom SQL edits
+                    // that diverge entirely from the starter catalog shape.
+                    existing.ActionsJson = starter.ActionsJson;
+                    if (!string.IsNullOrWhiteSpace(starter.Description))
+                    {
+                        existing.Description = starter.Description;
+                    }
+
+                    changed = true;
+                }
 
                 if (!string.IsNullOrWhiteSpace(starter.EquipSlot) && string.IsNullOrWhiteSpace(existing.EquipSlot))
                 {
@@ -414,5 +427,25 @@ public sealed class InventoryRepository : IInventoryRepository
             .OrderBy(c => OrderOf(c.ContainerType))
             .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+    }
+
+    /// <summary>
+    /// True when a known starter tool is missing a newly shipped action (shovel Raise, hammer Build).
+    /// </summary>
+    private static bool ShouldRefreshStarterToolActions(string itemId, string? existingJson, string starterJson)
+    {
+        if (string.Equals(itemId, "iron-shovel", StringComparison.OrdinalIgnoreCase))
+        {
+            return !existingJson.Contains("\"raise\"", StringComparison.OrdinalIgnoreCase) &&
+                   starterJson.Contains("\"raise\"", StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (string.Equals(itemId, ResourceDropRules.IronHammerId, StringComparison.OrdinalIgnoreCase))
+        {
+            return !existingJson.Contains("\"build\"", StringComparison.OrdinalIgnoreCase) &&
+                   starterJson.Contains("\"build\"", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return false;
     }
 }

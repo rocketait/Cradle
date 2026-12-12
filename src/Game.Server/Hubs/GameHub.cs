@@ -501,6 +501,17 @@ public sealed class GameHub : Hub
                 await _worldTileRepository.DeleteTerrainVerticesAsync(zoneId, terrainRemoved).ConfigureAwait(false);
             }
 
+            var dirtyContainers = _tickEngine.DrainDirtyContainers();
+            if (dirtyContainers.Count > 0)
+            {
+                await _inventoryRepository.SaveContainersAsync(dirtyContainers).ConfigureAwait(false);
+            }
+
+            foreach (var deletedId in _tickEngine.DrainDeletedContainerIds())
+            {
+                await _inventoryRepository.DeleteContainerAsync(deletedId).ConfigureAwait(false);
+            }
+
             var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
             if (snap is not null)
             {
@@ -654,6 +665,48 @@ public sealed class GameHub : Hub
             if (repairedTile is not null)
             {
                 await _worldTileRepository.UpsertAsync(repairedTile).ConfigureAwait(false);
+            }
+
+            var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+            if (snap is not null)
+            {
+                await Clients.Caller.SendAsync(WorldStateEvent, snap).ConfigureAwait(false);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Player hammer build: spends Rough Stone / Cut Wood in reach and places a stone/wood structure.
+    /// </summary>
+    public async Task<InventoryActionResult> BuildWorldTile(int tileX, int tileY, float z, string tileType)
+    {
+        var ok = _tickEngine.TryPlayerBuildTile(
+            Context.ConnectionId,
+            tileX,
+            tileY,
+            z,
+            tileType,
+            out var result,
+            out var placed,
+            out var modified);
+
+        if (ok)
+        {
+            if (modified.Count > 0)
+            {
+                await _inventoryRepository.SaveContainersAsync(modified).ConfigureAwait(false);
+            }
+
+            foreach (var deletedId in _tickEngine.DrainDeletedContainerIds())
+            {
+                await _inventoryRepository.DeleteContainerAsync(deletedId).ConfigureAwait(false);
+            }
+
+            if (placed is not null)
+            {
+                await _worldTileRepository.UpsertAsync(placed).ConfigureAwait(false);
             }
 
             var snap = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);

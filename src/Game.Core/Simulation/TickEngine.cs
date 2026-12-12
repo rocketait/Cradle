@@ -2885,7 +2885,7 @@ public sealed partial class TickEngine
             _dirtyDeletedTiles.Add((tile.ZoneId, tile.TileX, tile.TileY, tile.Z));
             if (affected is not null)
             {
-                SpawnDestructionLootLocked(affected);
+                SpawnDestructionLootLocked(affected, attackAspect);
             }
         }
         else if (affected is not null)

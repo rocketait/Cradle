@@ -120,6 +120,11 @@ public sealed class GameLoop : BackgroundService
                     await _inventoryRepository.SaveContainersAsync(dirtyContainers, stoppingToken).ConfigureAwait(false);
                 }
 
+                foreach (var deletedId in _tickEngine.DrainDeletedContainerIds())
+                {
+                    await _inventoryRepository.DeleteContainerAsync(deletedId, stoppingToken).ConfigureAwait(false);
+                }
+
                 _lastKnownDatabaseConnected = await CheckDatabaseConnectivityAsync(stoppingToken)
                     .ConfigureAwait(false);
 

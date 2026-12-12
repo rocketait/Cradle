@@ -10,6 +10,11 @@ public static class ResourceDropRules
     public const string CutWoodId = "cut-wood";
     public const string RoughStoneId = "rough-stone";
     public const string PlantFiberId = "plant-fiber";
+    public const string DirtId = "dirt";
+    public const string CharcoalId = "charcoal";
+
+    /// <summary>Extra units when destroying a node with a preferred harvest aspect (Sword/Force vs trees, Earth/Force vs stone).</summary>
+    public const int PreferredHarvestBonus = 2;
 
     /// <summary>Health restored to a damaged structure by one matching material.</summary>
     public const float RepairHealthPerItem = 90f;
@@ -19,7 +24,12 @@ public static class ResourceDropRules
 
     public const string IronHammerId = "iron-hammer";
 
+    /// <summary>One shovel Dig/Raise step moves terrain by 0.25 Z and transfers this many Dirt.</summary>
+    public const int DirtPerSculptStep = 1;
+
     public readonly record struct ResourceDrop(string ItemId, int Quantity);
+
+    public readonly record struct BuildCost(string ItemId, int Quantity);
 
     public static bool IsRepairMaterial(string? itemId) =>
         string.Equals(itemId, CutWoodId, StringComparison.OrdinalIgnoreCase) ||
@@ -45,23 +55,135 @@ public static class ResourceDropRules
         MaterialForStructure(tileType) is string needed &&
         string.Equals(needed, itemId, StringComparison.OrdinalIgnoreCase);
 
-    public static IReadOnlyList<ResourceDrop> GetDrops(string? tileType, int tileX, int tileY)
+    /// <summary>
+    /// Materials a player must spend (from bags, carts, or nearby ground piles) to place a structure with a hammer.
+    /// </summary>
+    public static BuildCost? BuildCostFor(string? tileType)
     {
         var type = WorldTileTypes.Normalize(tileType);
-        var roll = Math.Abs(unchecked(tileX * 17 + tileY * 31)) % 3;
         return type switch
         {
-            WorldTileTypes.Tree => [new ResourceDrop(CutWoodId, 2 + roll)],
-            WorldTileTypes.Rock => [new ResourceDrop(RoughStoneId, 2 + (roll % 2))],
-            WorldTileTypes.Boulder => [new ResourceDrop(RoughStoneId, 4 + roll)],
-            WorldTileTypes.Bush => [new ResourceDrop(PlantFiberId, 1 + roll)],
-            WorldTileTypes.StoneWall => [new ResourceDrop(RoughStoneId, 2)],
-            WorldTileTypes.StoneFloor => [new ResourceDrop(RoughStoneId, 1)],
-            WorldTileTypes.WoodWall => [new ResourceDrop(CutWoodId, 2)],
-            WorldTileTypes.WoodFloor or WorldTileTypes.Railing => [new ResourceDrop(CutWoodId, 1)],
+            WorldTileTypes.StoneWall => new BuildCost(RoughStoneId, 2),
+            WorldTileTypes.StoneFloor => new BuildCost(RoughStoneId, 1),
+            WorldTileTypes.WoodWall => new BuildCost(CutWoodId, 2),
+            WorldTileTypes.WoodFloor or WorldTileTypes.Railing => new BuildCost(CutWoodId, 1),
             WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
-            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => [new ResourceDrop(CutWoodId, 1)],
+            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => new BuildCost(CutWoodId, 1),
+            _ => null
+        };
+    }
+
+    public static bool IsPlayerBuildable(string? tileType) => BuildCostFor(tileType) is not null;
+
+    /// <summary>
+    /// Converts a planned Flatten of a 3×3 vertex pad into dirt granted (lowered volume) and dirt required (raised volume).
+    /// Each 0.25 Z of change counts as one Dirt.
+    /// </summary>
+    public static (int DirtGained, int DirtNeeded) FlattenDirtExchange(
+        IReadOnlyList<(float CurrentZ, float TargetZ)> vertices)
+    {
+        var gained = 0;
+        var needed = 0;
+        foreach (var (currentZ, targetZ) in vertices)
+        {
+            var delta = targetZ - currentZ;
+            if (delta > 0.04f)
+            {
+                needed += Math.Max(1, (int)MathF.Round(delta / 0.25f));
+            }
+            else if (delta < -0.04f)
+            {
+                gained += Math.Max(1, (int)MathF.Round(-delta / 0.25f));
+            }
+        }
+
+        return (gained, needed);
+    }
+
+    /// <summary>
+    /// Salvage when a tile is destroyed. Any method yields base materials; preferred aspects add a bonus;
+    /// Fire converts woody plant/structure salvage into <see cref="CharcoalId"/> instead of Cut Wood / Plant Fiber.
+    /// </summary>
+    public static IReadOnlyList<ResourceDrop> GetDrops(
+        string? tileType,
+        int tileX,
+        int tileY,
+        string? attackAspect = null)
+    {
+        var type = WorldTileTypes.Normalize(tileType);
+        var aspect = string.IsNullOrWhiteSpace(attackAspect)
+            ? null
+            : AuraAspects.Normalize(attackAspect);
+        var roll = Math.Abs(unchecked(tileX * 17 + tileY * 31)) % 3;
+
+        if (IsFireAspect(aspect) && YieldsCharcoalWhenBurned(type))
+        {
+            return type switch
+            {
+                WorldTileTypes.Tree => [new ResourceDrop(CharcoalId, 2 + roll)],
+                WorldTileTypes.Bush => [new ResourceDrop(CharcoalId, 1 + (roll % 2))],
+                WorldTileTypes.WoodWall => [new ResourceDrop(CharcoalId, 2)],
+                WorldTileTypes.WoodFloor or WorldTileTypes.Railing => [new ResourceDrop(CharcoalId, 1)],
+                WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
+                WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => [new ResourceDrop(CharcoalId, 1)],
+                _ => []
+            };
+        }
+
+        var bonus = IsPreferredHarvestAspect(type, aspect) ? PreferredHarvestBonus : 0;
+        return type switch
+        {
+            WorldTileTypes.Tree => [new ResourceDrop(CutWoodId, 2 + roll + bonus)],
+            WorldTileTypes.Rock => [new ResourceDrop(RoughStoneId, 2 + (roll % 2) + bonus)],
+            WorldTileTypes.Boulder => [new ResourceDrop(RoughStoneId, 4 + roll + bonus)],
+            WorldTileTypes.Bush => [new ResourceDrop(PlantFiberId, 1 + roll + bonus)],
+            WorldTileTypes.StoneWall => [new ResourceDrop(RoughStoneId, 2 + bonus)],
+            WorldTileTypes.StoneFloor => [new ResourceDrop(RoughStoneId, 1 + bonus)],
+            WorldTileTypes.WoodWall => [new ResourceDrop(CutWoodId, 2 + bonus)],
+            WorldTileTypes.WoodFloor or WorldTileTypes.Railing => [new ResourceDrop(CutWoodId, 1 + bonus)],
+            WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
+            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest => [new ResourceDrop(CutWoodId, 1 + bonus)],
             _ => []
         };
     }
+
+    /// <summary>
+    /// Sword/Force fell timber cleanly; Earth/Force crack stone; Life/Sword strip living brush.
+    /// </summary>
+    public static bool IsPreferredHarvestAspect(string? tileType, string? attackAspect)
+    {
+        if (string.IsNullOrWhiteSpace(attackAspect))
+        {
+            return false;
+        }
+
+        var type = WorldTileTypes.Normalize(tileType);
+        var aspect = AuraAspects.Normalize(attackAspect);
+        return type switch
+        {
+            WorldTileTypes.Tree or WorldTileTypes.WoodWall or WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
+            WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
+            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest =>
+                IsAspect(aspect, AuraAspects.Sword) || IsAspect(aspect, AuraAspects.Force),
+            WorldTileTypes.Rock or WorldTileTypes.Boulder or
+            WorldTileTypes.StoneWall or WorldTileTypes.StoneFloor =>
+                IsAspect(aspect, AuraAspects.Earth) || IsAspect(aspect, AuraAspects.Force),
+            WorldTileTypes.Bush =>
+                IsAspect(aspect, AuraAspects.Life) || IsAspect(aspect, AuraAspects.Sword),
+            _ => false
+        };
+    }
+
+    private static bool YieldsCharcoalWhenBurned(string type) =>
+        type is WorldTileTypes.Tree or WorldTileTypes.Bush or WorldTileTypes.WoodWall or
+            WorldTileTypes.WoodFloor or WorldTileTypes.Railing or
+            WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth or
+            WorldTileTypes.StairsEast or WorldTileTypes.StairsWest;
+
+    private static bool IsFireAspect(string? aspect) =>
+        IsAspect(aspect, AuraAspects.Fire);
+
+    private static bool IsAspect(string? aspect, string expected) =>
+        !string.IsNullOrWhiteSpace(aspect) &&
+        string.Equals(aspect, expected, StringComparison.OrdinalIgnoreCase);
 }

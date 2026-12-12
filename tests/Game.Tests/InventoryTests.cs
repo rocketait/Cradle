@@ -448,4 +448,112 @@ public sealed class InventoryTests
         var spearDef = Assert.Single(InventoryRules.BuildStarterItemDefinitions(), d => d.Id == "iron-spear");
         Assert.Contains(ItemActionCatalog.Parse(spearDef.ActionsJson), a => a.Id == "thrust");
     }
+
+    [Fact]
+    public void ShovelDig_GrantsDirt_AndRaiseRequiresDirtInReach()
+    {
+        var map = new WorldMap();
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        engine.LoadItemCatalog(InventoryRules.BuildStarterItemDefinitions());
+
+        var player = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Digger",
+            Stage = "Copper",
+            CoreDensity = 120f,
+            ZoneId = "StartingValley_Center",
+            X = 0.5f,
+            Y = 0.5f,
+            Z = 0f
+        };
+        engine.LoadPersonalContainers(player.Id, InventoryRules.BuildDefaultPersonalContainers(player.Id));
+        engine.EnterWorld("conn-dirt", player);
+
+        var inv = engine.GetCharacterInventory("conn-dirt")!;
+        var backpack = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.Backpack);
+        var shovel = Assert.Single(backpack.Items, i => i.ItemDefinitionId == "iron-shovel");
+        Assert.True(engine.TryEquipItem("conn-dirt", backpack.ContainerId, shovel.ItemId, out _, out _));
+        var equipment = Assert.Single(engine.GetCharacterInventory("conn-dirt")!.Containers, c => c.ContainerType == ContainerTypes.Equipment);
+        var equipped = Assert.Single(equipment.Items);
+
+        engine.SetPlayerInput("conn-dirt", new MovementInput(0f, 1f));
+        engine.StepOnce();
+        engine.SetPlayerInput("conn-dirt", MovementInput.Zero);
+
+        Assert.True(engine.TryUseItemAction("conn-dirt", equipment.ContainerId, equipped.ItemId, "dig", out var dig, out _, out _));
+        Assert.True(dig.Success, dig.Message);
+        Assert.Contains("Dirt", dig.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
+            engine.GetCharacterInventory("conn-dirt")!.Containers.SelectMany(c => c.Items),
+            i => i.ItemDefinitionId == ResourceDropRules.DirtId && i.Quantity >= 1);
+
+        // Clear cooldown, then spend the dirt by Raising once so the next Raise has none left.
+        for (var i = 0; i < 20; i++)
+        {
+            engine.StepOnce();
+        }
+
+        Assert.True(engine.TryUseItemAction("conn-dirt", equipment.ContainerId, equipped.ItemId, "raise", out var raiseOk, out _, out _));
+        Assert.True(raiseOk.Success, raiseOk.Message);
+        Assert.DoesNotContain(
+            engine.GetCharacterInventory("conn-dirt")!.Containers.SelectMany(c => c.Items),
+            i => i.ItemDefinitionId == ResourceDropRules.DirtId && i.Quantity > 0);
+
+        for (var i = 0; i < 20; i++)
+        {
+            engine.StepOnce();
+        }
+
+        Assert.False(engine.TryUseItemAction("conn-dirt", equipment.ContainerId, equipped.ItemId, "raise", out var raiseFail, out _, out _));
+        Assert.Contains("Dirt", raiseFail.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void HammerBuild_SpendsStoneForStoneWall()
+    {
+        var map = new WorldMap();
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        engine.LoadItemCatalog(InventoryRules.BuildStarterItemDefinitions());
+
+        var player = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Builder",
+            Stage = "Copper",
+            CoreDensity = 120f,
+            ZoneId = "StartingValley_Center",
+            X = 0.5f,
+            Y = 0.5f,
+            Z = 0f
+        };
+        engine.LoadPersonalContainers(player.Id, InventoryRules.BuildDefaultPersonalContainers(player.Id));
+        engine.EnterWorld("conn-build", player);
+
+        Assert.True(engine.TryGrantItemToCharacter(player.Id, ResourceDropRules.RoughStoneId, 2, null, out _, out _));
+
+        var inv = engine.GetCharacterInventory("conn-build")!;
+        var backpack = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.Backpack);
+        var hammer = Assert.Single(backpack.Items, i => i.ItemDefinitionId == ResourceDropRules.IronHammerId);
+        Assert.Contains(hammer.Actions, a => a.Kind == ItemActionKinds.Build);
+        Assert.True(engine.TryEquipItem("conn-build", backpack.ContainerId, hammer.ItemId, out _, out _));
+
+        Assert.True(engine.TryPlayerBuildTile(
+            "conn-build",
+            0,
+            1,
+            0f,
+            WorldTileTypes.StoneWall,
+            out var built,
+            out var tile,
+            out _));
+        Assert.True(built.Success, built.Message);
+        Assert.NotNull(tile);
+        Assert.Equal(WorldTileTypes.StoneWall, tile!.TileType);
+        Assert.DoesNotContain(
+            engine.GetCharacterInventory("conn-build")!.Containers.SelectMany(c => c.Items),
+            i => i.ItemDefinitionId == ResourceDropRules.RoughStoneId);
+    }
 }

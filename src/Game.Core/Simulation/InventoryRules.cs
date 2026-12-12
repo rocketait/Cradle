@@ -131,6 +131,36 @@ public static class InventoryRules
             IconGlyph = "♣",
             ColorHex = "#65a30d"
         },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.DirtId,
+            Name = "Dirt",
+            Description = "Loose soil scooped with a shovel. Digging and Flattening down yield Dirt; Raising or Flattening up spends Dirt from your bags, hitching Cart/Pack Mule, or nearby ground piles.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 1.5f,
+            MaxStack = 30,
+            EmittedAuraAspect = AuraAspects.Earth,
+            EmittedAuraStrength = 0.05f,
+            IconGlyph = "▪",
+            ColorHex = "#92400e"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.CharcoalId,
+            Name = "Charcoal",
+            Description = "Blackened fuel left when Fire Madra or flame consumes trees, brush, and wooden structures instead of yielding Cut Wood.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.8f,
+            MaxStack = 25,
+            EmittedAuraAspect = AuraAspects.Fire,
+            EmittedAuraStrength = 0.15f,
+            IconGlyph = "◆",
+            ColorHex = "#292524"
+        },
 
         // --- Medium (ideal for Backpack & Soulspace!) ---
         new ItemDefinition
@@ -177,7 +207,7 @@ public static class InventoryRules
         {
             Id = "iron-shovel",
             Name = "Iron Shovel",
-            Description = "Sturdy shovel for Digging earth and Flattening building pads in front of you.",
+            Description = "Dig and Flatten down to scoop Dirt (fills hitching carts/pack first). Raise or Flatten up spends Dirt from bags, carts, or piles in reach.",
             Category = "Tool",
             SizeCategory = ItemSizeCategories.Medium,
             Bulk = 6,
@@ -191,6 +221,7 @@ public static class InventoryRules
             ActionsJson = ItemActionCatalog.Serialize(
             [
                 new ItemActionSpec("dig", "Dig", ItemActionKinds.Dig, Power: 1f, Range: 1.5f, Aspect: AuraAspects.Earth, CooldownSeconds: 0.75f),
+                new ItemActionSpec("raise", "Raise", ItemActionKinds.Raise, Power: 1f, Range: 1.5f, Aspect: AuraAspects.Earth, CooldownSeconds: 0.75f),
                 new ItemActionSpec("flatten", "Flatten", ItemActionKinds.Flatten, Power: 1f, Range: 1.5f, Aspect: AuraAspects.Earth, CooldownSeconds: 0.9f)
             ])
         },
@@ -219,7 +250,7 @@ public static class InventoryRules
         {
             Id = ResourceDropRules.IronHammerId,
             Name = "Iron Hammer",
-            Description = "Carpenter's hammer for mending damaged walls, floors, railings, and stairs. Equip it, then Repair with matching Cut Wood or Rough Stone — repairs take a moment to finish.",
+            Description = "Repair damaged structures or Build new stone/wood walls and floors. Build spends Rough Stone or Cut Wood from bags, carts, or piles in reach.",
             Category = "Tool",
             SizeCategory = ItemSizeCategories.Medium,
             Bulk = 5,
@@ -240,7 +271,15 @@ public static class InventoryRules
                     Range: 2.0f,
                     Aspect: AuraAspects.Force,
                     CooldownSeconds: 0.4f,
-                    CastSeconds: ResourceDropRules.DefaultRepairCastSeconds)
+                    CastSeconds: ResourceDropRules.DefaultRepairCastSeconds),
+                new ItemActionSpec(
+                    "build",
+                    "Build",
+                    ItemActionKinds.Build,
+                    Power: 1f,
+                    Range: 3.5f,
+                    Aspect: AuraAspects.Force,
+                    CooldownSeconds: 0.25f)
             ])
         },
         new ItemDefinition

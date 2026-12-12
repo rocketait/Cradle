@@ -17,6 +17,7 @@ public sealed partial class TickEngine
     private readonly Dictionary<Guid, List<InventoryContainer>> _personalContainers = new();
     private readonly Dictionary<Guid, InventoryContainer> _worldContainers = new();
     private readonly HashSet<Guid> _dirtyContainerIds = new();
+    private readonly HashSet<Guid> _pendingDeletedContainerIds = new();
 
     private void InitializeDefaultInventoryCatalog()
     {
@@ -147,6 +148,24 @@ public sealed partial class TickEngine
 
             _dirtyContainerIds.Clear();
             return results;
+        }
+    }
+
+    /// <summary>
+    /// Container ids emptied during sim (e.g. dirt piles scooped by Raise) for SQL deletion.
+    /// </summary>
+    public IReadOnlyList<Guid> DrainDeletedContainerIds()
+    {
+        lock (_simLock)
+        {
+            if (_pendingDeletedContainerIds.Count == 0)
+            {
+                return Array.Empty<Guid>();
+            }
+
+            var ids = _pendingDeletedContainerIds.ToArray();
+            _pendingDeletedContainerIds.Clear();
+            return ids;
         }
     }
 
@@ -602,7 +621,50 @@ public sealed partial class TickEngine
                     };
                     var targetX = (int)MathF.Round(ch.X + dirX * MathF.Max(1f, action.Range));
                     var targetY = (int)MathF.Round(ch.Y + dirY * MathF.Max(1f, action.Range));
-                    var currentZ = _worldMap.GetTerrainHeight(ch.ZoneId, targetX, targetY);
+                    var currentZ = _worldMap.GetTerrainVertexZ(ch.ZoneId, targetX, targetY);
+
+                    var dirtNeeded = 0;
+                    var dirtGained = 0;
+                    if (sculptMode == TerrainSculptModes.Raise)
+                    {
+                        dirtNeeded = ResourceDropRules.DirtPerSculptStep;
+                    }
+                    else if (sculptMode == TerrainSculptModes.Lower)
+                    {
+                        dirtGained = ResourceDropRules.DirtPerSculptStep;
+                    }
+                    else
+                    {
+                        var flatZ = WorldTileTypes.SnapZ(
+                            Math.Clamp(currentZ, TerrainHeightmap.MinSculptedZ, TerrainHeightmap.MaxSculptedZ));
+                        var samples = new List<(float, float)>(9);
+                        for (var dx = -1; dx <= 1; dx++)
+                        {
+                            for (var dy = -1; dy <= 1; dy++)
+                            {
+                                samples.Add((_worldMap.GetTerrainVertexZ(ch.ZoneId, targetX + dx, targetY + dy), flatZ));
+                            }
+                        }
+
+                        (dirtGained, dirtNeeded) = ResourceDropRules.FlattenDirtExchange(samples);
+                    }
+
+                    if (dirtNeeded > 0 &&
+                        !TryConsumeMaterialInRangeLocked(
+                            player,
+                            ResourceDropRules.DirtId,
+                            dirtNeeded,
+                            InventoryRules.WorldContainerReachDistance,
+                            out _,
+                            out var dirtErr))
+                    {
+                        result = new InventoryActionResult(
+                            false,
+                            dirtErr ?? $"Need {dirtNeeded}× Dirt in reach to {action.Label.ToLowerInvariant()}.",
+                            BuildInventorySnapshotLocked(player));
+                        return false;
+                    }
+
                     var sculpt = _worldMap.SculptTerrain(ch.ZoneId, targetX, targetY, sculptMode, currentZ);
                     terrainUpserted = sculpt.Upserted;
                     terrainRemoved = sculpt.Removed;
@@ -626,8 +688,38 @@ public sealed partial class TickEngine
                         }
                     }
 
-                    message = $"{def.Name}: {action.Label} at ({targetX}, {targetY}).";
+                    var dirtNote = "";
+                    if (dirtGained > 0)
+                    {
+                        TryDepositLootLocked(
+                            player,
+                            ResourceDropRules.DirtId,
+                            dirtGained,
+                            dropX: targetX + 0.5f,
+                            dropY: targetY + 0.5f,
+                            dropZ: currentZ,
+                            out var dirtDest,
+                            out var depositMsg);
+                        dirtNote = dirtDest is not null
+                            ? $" +{dirtGained} Dirt → {dirtDest.Name}."
+                            : $" {depositMsg}";
+                    }
+                    else if (dirtNeeded > 0)
+                    {
+                        dirtNote = $" Spent {dirtNeeded} Dirt.";
+                    }
+
+                    message = $"{def.Name}: {action.Label} at ({targetX}, {targetY}).{dirtNote}";
                     break;
+                }
+                case ItemActionKinds.Build:
+                {
+                    // Client toggles player build mode from the hotbar; server placement is BuildWorldTile.
+                    result = new InventoryActionResult(
+                        true,
+                        "Build mode: place Stone/Wood walls & floors. Spends Rough Stone or Cut Wood in reach.",
+                        BuildInventorySnapshotLocked(player));
+                    return true;
                 }
                 case ItemActionKinds.Repair:
                 {
@@ -2353,9 +2445,13 @@ public sealed partial class TickEngine
         _dirtyContainerIds.Add(container.Id);
     }
 
-    private void SpawnDestructionLootLocked(WorldTile destroyed)
+    private void SpawnDestructionLootLocked(WorldTile destroyed, string? attackAspect = null)
     {
-        var drops = ResourceDropRules.GetDrops(destroyed.TileType, destroyed.TileX, destroyed.TileY);
+        var drops = ResourceDropRules.GetDrops(
+            destroyed.TileType,
+            destroyed.TileX,
+            destroyed.TileY,
+            attackAspect);
         var offset = 0;
         foreach (var drop in drops)
         {
@@ -2457,5 +2553,450 @@ public sealed partial class TickEngine
         _worldContainers[ground.Id] = ground;
         _dirtyContainerIds.Add(ground.Id);
         SyncGroundItemAuraLocked(ground);
+    }
+
+    /// <summary>
+    /// Places loot into a hitching Cart/Pack Animal first, then personal bags, else a ground pile at the dig site.
+    /// </summary>
+    private bool TryDepositLootLocked(
+        SimulatedPlayer player,
+        string itemId,
+        int quantity,
+        float dropX,
+        float dropY,
+        float dropZ,
+        out InventoryContainer? destination,
+        out string message)
+    {
+        destination = null;
+        message = "";
+        if (quantity <= 0 || !_itemCatalog.TryGetValue(itemId, out var def))
+        {
+            message = "Nothing to deposit.";
+            return false;
+        }
+
+        var remaining = quantity;
+        var ch = player.Character;
+        var isBurned = player.BurnSecondsRemaining > 0f;
+        var isKo = player.RespawnSecondsRemaining > 0f;
+
+        // 1) Hitching mobile haulers in reach
+        foreach (var container in _worldContainers.Values
+                     .Where(c => c.OwnerCharacterId == ch.Id &&
+                                 c.IsFollowing &&
+                                 ContainerTypes.IsMobileWorldContainer(c.ContainerType))
+                     .OrderBy(c => string.Equals(c.ContainerType, ContainerTypes.Cart, StringComparison.OrdinalIgnoreCase) ? 0 : 1))
+        {
+            var (avail, _, _) = InventoryRules.EvaluateAvailability(container, ch, isBurned, isKo);
+            if (!avail)
+            {
+                continue;
+            }
+
+            while (remaining > 0 &&
+                   InventoryRules.ValidateCanPlaceItem(container, def, 1, _itemCatalog).CanPlace)
+            {
+                var take = Math.Min(remaining, Math.Max(1, def.MaxStack));
+                // Cap by what Validate allows in one Add — place one stack chunk at a time.
+                while (take > 0 && !InventoryRules.ValidateCanPlaceItem(container, def, take, _itemCatalog).CanPlace)
+                {
+                    take--;
+                }
+
+                if (take <= 0)
+                {
+                    break;
+                }
+
+                AddItemToContainerLocked(container, def, take);
+                container.UpdatedAt = DateTime.UtcNow;
+                _dirtyContainerIds.Add(container.Id);
+                remaining -= take;
+                destination ??= container;
+            }
+
+            if (remaining <= 0)
+            {
+                break;
+            }
+        }
+
+        // 2) Personal containers
+        if (remaining > 0)
+        {
+            var personal = EnsurePersonalContainersLocked(ch.Id);
+            string[] order = def.Bulk <= 2
+                ? [ContainerTypes.Pockets, ContainerTypes.Backpack, ContainerTypes.Hands]
+                : def.Bulk <= 10
+                    ? [ContainerTypes.Backpack, ContainerTypes.Hands, ContainerTypes.Soulspace]
+                    : [ContainerTypes.Hands];
+
+            foreach (var type in order)
+            {
+                var container = personal.FirstOrDefault(c =>
+                    string.Equals(c.ContainerType, type, StringComparison.OrdinalIgnoreCase));
+                if (container is null)
+                {
+                    continue;
+                }
+
+                var (avail, _, _) = InventoryRules.EvaluateAvailability(container, ch, isBurned, isKo);
+                if (!avail)
+                {
+                    continue;
+                }
+
+                while (remaining > 0 &&
+                       InventoryRules.ValidateCanPlaceItem(container, def, 1, _itemCatalog).CanPlace)
+                {
+                    var take = Math.Min(remaining, Math.Max(1, def.MaxStack));
+                    while (take > 0 && !InventoryRules.ValidateCanPlaceItem(container, def, take, _itemCatalog).CanPlace)
+                    {
+                        take--;
+                    }
+
+                    if (take <= 0)
+                    {
+                        break;
+                    }
+
+                    AddItemToContainerLocked(container, def, take);
+                    container.UpdatedAt = DateTime.UtcNow;
+                    remaining -= take;
+                    destination ??= container;
+                }
+
+                if (remaining <= 0)
+                {
+                    break;
+                }
+            }
+        }
+
+        // 3) Overflow ground pile
+        if (remaining > 0)
+        {
+            SpawnGroundStackLocked(ch.ZoneId, dropX, dropY, dropZ, itemId, remaining);
+            message = destination is null
+                ? $"{quantity}× {def.Name} piled on the ground."
+                : $"Filled {destination.Name}; overflow piled on the ground.";
+            destination ??= _worldContainers.Values
+                .Where(c => ContainerTypes.IsGroundItem(c.ContainerType))
+                .OrderByDescending(c => c.UpdatedAt)
+                .FirstOrDefault();
+            return true;
+        }
+
+        message = destination is not null
+            ? $"Stored {quantity}× {def.Name} in {destination.Name}."
+            : $"Stored {quantity}× {def.Name}.";
+        return true;
+    }
+
+    /// <summary>
+    /// Spends material from personal bags, then hitching/nearby carts, then ground piles in range.
+    /// Fails without spending if the full quantity is not available.
+    /// </summary>
+    private bool TryConsumeMaterialInRangeLocked(
+        SimulatedPlayer player,
+        string itemId,
+        int quantity,
+        float range,
+        out InventoryContainer? source,
+        out string? error)
+    {
+        source = null;
+        error = null;
+        if (quantity <= 0)
+        {
+            return true;
+        }
+
+        if (!_itemCatalog.TryGetValue(itemId, out var def))
+        {
+            error = $"Unknown material '{itemId}'.";
+            return false;
+        }
+
+        var ch = player.Character;
+        var isBurned = player.BurnSecondsRemaining > 0f;
+        var isKo = player.RespawnSecondsRemaining > 0f;
+        var candidates = CollectMaterialSourcesInRangeLocked(player, itemId, range);
+        var available = candidates.Sum(c =>
+            c.Items.Where(i => string.Equals(i.ItemDefinitionId, itemId, StringComparison.OrdinalIgnoreCase))
+                .Sum(i => i.Quantity));
+        if (available < quantity)
+        {
+            error = $"Need {quantity}× {def.Name} in reach (bags, cart/pack, or ground piles). Have {available}.";
+            return false;
+        }
+
+        var needed = quantity;
+        foreach (var container in candidates)
+        {
+            var stacks = container.Items
+                .Where(i => string.Equals(i.ItemDefinitionId, itemId, StringComparison.OrdinalIgnoreCase) && i.Quantity > 0)
+                .OrderByDescending(i => i.Quantity)
+                .ToList();
+            foreach (var stack in stacks)
+            {
+                var take = Math.Min(needed, stack.Quantity);
+                stack.Quantity -= take;
+                stack.UpdatedAt = DateTime.UtcNow;
+                needed -= take;
+                if (stack.Quantity <= 0)
+                {
+                    container.Items.Remove(stack);
+                }
+
+                container.UpdatedAt = DateTime.UtcNow;
+                source ??= container;
+                if (needed <= 0)
+                {
+                    break;
+                }
+            }
+
+            if (ContainerTypes.IsGroundItem(container.ContainerType) && container.Items.Count == 0)
+            {
+                _worldContainers.Remove(container.Id);
+                _dirtyContainerIds.Remove(container.Id);
+                _pendingDeletedContainerIds.Add(container.Id);
+                _auraField.RemoveSource(container.Id);
+            }
+            else
+            {
+                ReindexSlots(container);
+                _dirtyContainerIds.Add(container.Id);
+            }
+
+            if (needed <= 0)
+            {
+                return true;
+            }
+        }
+
+        error = $"Need {quantity}× {def.Name} in reach.";
+        return false;
+    }
+
+    private List<InventoryContainer> CollectMaterialSourcesInRangeLocked(
+        SimulatedPlayer player,
+        string itemId,
+        float range)
+    {
+        var ch = player.Character;
+        var isBurned = player.BurnSecondsRemaining > 0f;
+        var isKo = player.RespawnSecondsRemaining > 0f;
+        var rangeSq = range * range;
+        var results = new List<InventoryContainer>();
+
+        foreach (var container in EnsurePersonalContainersLocked(ch.Id))
+        {
+            if (ContainerTypes.IsEquipment(container.ContainerType))
+            {
+                continue;
+            }
+
+            var (avail, _, _) = InventoryRules.EvaluateAvailability(container, ch, isBurned, isKo);
+            if (!avail)
+            {
+                continue;
+            }
+
+            if (container.Items.Any(i =>
+                    string.Equals(i.ItemDefinitionId, itemId, StringComparison.OrdinalIgnoreCase) && i.Quantity > 0))
+            {
+                results.Add(container);
+            }
+        }
+
+        foreach (var container in _worldContainers.Values)
+        {
+            if (ContainerTypes.IsGroundItem(container.ContainerType))
+            {
+                continue;
+            }
+
+            if (container.OwnerCharacterId != ch.Id &&
+                !InventoryRules.CanViewerInspectContainer(container, ch.Id))
+            {
+                continue;
+            }
+
+            var (avail, _, _) = InventoryRules.EvaluateAvailability(container, ch, isBurned, isKo);
+            if (!avail)
+            {
+                continue;
+            }
+
+            if (container.Items.Any(i =>
+                    string.Equals(i.ItemDefinitionId, itemId, StringComparison.OrdinalIgnoreCase) && i.Quantity > 0))
+            {
+                results.Add(container);
+            }
+        }
+
+        // Hitching carts first among world containers already included; ground piles last.
+        foreach (var container in _worldContainers.Values.Where(c => ContainerTypes.IsGroundItem(c.ContainerType)))
+        {
+            if (!string.Equals(container.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var dx = container.X - ch.X;
+            var dy = container.Y - ch.Y;
+            if (dx * dx + dy * dy > rangeSq ||
+                MathF.Abs(container.Z - ch.Z) > InventoryRules.WorldContainerMaxVerticalDelta)
+            {
+                continue;
+            }
+
+            if (container.Items.Any(i =>
+                    string.Equals(i.ItemDefinitionId, itemId, StringComparison.OrdinalIgnoreCase) && i.Quantity > 0))
+            {
+                results.Add(container);
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Player hammer build: spends stone/wood in reach and places a structure tile.
+    /// </summary>
+    public bool TryPlayerBuildTile(
+        string connectionId,
+        int tileX,
+        int tileY,
+        float z,
+        string tileType,
+        out InventoryActionResult result,
+        out WorldTile? placedTile,
+        out IReadOnlyList<InventoryContainer> modifiedContainers)
+    {
+        lock (_simLock)
+        {
+            placedTile = null;
+            modifiedContainers = Array.Empty<InventoryContainer>();
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                result = new InventoryActionResult(false, "No active character session.", null);
+                return false;
+            }
+
+            if (player.RespawnSecondsRemaining > 0f)
+            {
+                result = new InventoryActionResult(false, "Cannot build while knocked out.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            if (FindEquippedToolWithActionLocked(player.Character.Id, ItemActionKinds.Build) is null)
+            {
+                result = new InventoryActionResult(false, "Equip an Iron Hammer to build.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var cost = ResourceDropRules.BuildCostFor(tileType);
+            if (cost is null)
+            {
+                result = new InventoryActionResult(
+                    false,
+                    "Players can build stone/wood walls, floors, railings, and stairs.",
+                    BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            var ch = player.Character;
+            var snappedZ = WorldTileTypes.SnapZ(z);
+            var reach = InventoryRules.WorldContainerReachDistance;
+            var dx = (tileX + 0.5f) - ch.X;
+            var dy = (tileY + 0.5f) - ch.Y;
+            if (dx * dx + dy * dy > reach * reach ||
+                MathF.Abs(snappedZ - ch.Z) > InventoryRules.WorldContainerMaxVerticalDelta + 0.6f)
+            {
+                result = new InventoryActionResult(false, "Move closer to build there.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            // Block stacking on occupied solid tiles (allow replacing Empty / missing).
+            var existing = _worldMap.GetTilesInRadius(ch.ZoneId, tileX + 0.5f, tileY + 0.5f, snappedZ, 0.2f, 0.2f)
+                .FirstOrDefault(t => t.TileX == tileX && t.TileY == tileY && MathF.Abs(t.Z - snappedZ) < 0.02f);
+            if (existing is not null &&
+                !string.Equals(existing.TileType, "Empty", StringComparison.OrdinalIgnoreCase))
+            {
+                result = new InventoryActionResult(
+                    false,
+                    $"That spot already has a {existing.TileType}.",
+                    BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            if (!TryConsumeMaterialInRangeLocked(
+                    player,
+                    cost.Value.ItemId,
+                    cost.Value.Quantity,
+                    reach,
+                    out var spentFrom,
+                    out var spendErr))
+            {
+                var matName = _itemCatalog.TryGetValue(cost.Value.ItemId, out var mat) ? mat.Name : cost.Value.ItemId;
+                result = new InventoryActionResult(
+                    false,
+                    spendErr ?? $"Need {cost.Value.Quantity}× {matName} in reach to build that.",
+                    BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            placedTile = _worldMap.SetTile(ch.ZoneId, tileX, tileY, snappedZ, WorldTileTypes.Normalize(tileType));
+            if (placedTile is null)
+            {
+                result = new InventoryActionResult(false, "Could not place that structure.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            _dirtyUpsertedTiles.Add(placedTile);
+            ch.LastSeenAt = DateTime.UtcNow;
+            player.IsDirtyForPersistence = true;
+
+            var touched = new List<InventoryContainer>();
+            if (spentFrom is not null)
+            {
+                touched.Add(spentFrom.Clone());
+            }
+
+            modifiedContainers = touched;
+            var spentName = _itemCatalog.TryGetValue(cost.Value.ItemId, out var used) ? used.Name : cost.Value.ItemId;
+            result = new InventoryActionResult(
+                true,
+                $"Built {placedTile.TileType} (−{cost.Value.Quantity}× {spentName}).",
+                BuildInventorySnapshotLocked(player));
+            return true;
+        }
+    }
+
+    private (InventoryItem Item, ItemDefinition Def, ItemActionSpec Action)? FindEquippedToolWithActionLocked(
+        Guid characterId,
+        string actionKind)
+    {
+        var equipment = EnsureEquipmentContainerLocked(characterId);
+        foreach (var item in equipment.Items)
+        {
+            if (!_itemCatalog.TryGetValue(item.ItemDefinitionId, out var def))
+            {
+                continue;
+            }
+
+            var match = ItemActionCatalog.Parse(def.ActionsJson)
+                .FirstOrDefault(a => string.Equals(a.Kind, actionKind, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                return (item, def, match);
+            }
+        }
+
+        return null;
     }
 }
