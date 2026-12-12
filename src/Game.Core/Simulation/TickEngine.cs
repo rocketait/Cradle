@@ -115,6 +115,19 @@ public sealed partial class TickEngine
         lock (_simLock)
         {
             _worldMap.LoadTiles(tiles);
+            SyncAuraFloraSourcesLocked();
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds dynamic Vital Aura emitters for <see cref="WorldTileTypes.AuraTree"/> /
+    /// <see cref="WorldTileTypes.SacredAuraTree"/> tiles (keyed by tile id).
+    /// </summary>
+    public void SyncAuraFloraSources()
+    {
+        lock (_simLock)
+        {
+            SyncAuraFloraSourcesLocked();
         }
     }
 
@@ -590,6 +603,8 @@ public sealed partial class TickEngine
             {
                 copy.Z = MathF.Round(_worldMap.GetTerrainHeight(copy.ZoneId, copy.X, copy.Y), 3);
             }
+
+            SurvivalNeedsRules.EnsureDefaults(copy);
 
             _players[connectionId] = new SimulatedPlayer(session, copy, chunk)
             {
@@ -2367,7 +2382,8 @@ public sealed partial class TickEngine
         }
 
         var quicknessMult = PlayerStatRules.ResolveMoveSpeedMultiplier(PlayerStatRules.Resolve(player.Character, _tuning));
-        var speed = ruleSet.BaseMoveSpeed * speedMultiplier * _tuning.MoveSpeedMultiplier * quicknessMult *
+        var needsMult = SurvivalNeedsRules.ResolveMoveSpeedMultiplier(player.Character);
+        var speed = ruleSet.BaseMoveSpeed * speedMultiplier * _tuning.MoveSpeedMultiplier * quicknessMult * needsMult *
                     GetHandsEncumbranceMultiplierLocked(player.Character.Id);
 
         var targetX = player.Character.X + player.Input.MoveX * speed * dt;
@@ -3097,6 +3113,15 @@ public sealed partial class TickEngine
                 ch.Health = MathF.Min(ch.MaxHealth, ch.Health + hpRegen * dt);
                 player.IsDirtyForPersistence = true;
             }
+
+            // Climb-first hunger / thirst drain (no death; soft move penalty only when low).
+            var hungerBefore = ch.Hunger;
+            var thirstBefore = ch.Thirst;
+            SurvivalNeedsRules.TickDrain(ch, dt);
+            if (MathF.Abs(ch.Hunger - hungerBefore) > 0.001f || MathF.Abs(ch.Thirst - thirstBefore) > 0.001f)
+            {
+                player.IsDirtyForPersistence = true;
+            }
         }
 
         for (var i = _activeEffects.Count - 1; i >= 0; i--)
@@ -3600,6 +3625,7 @@ public sealed partial class TickEngine
         var step = _floraGrowthAccumulator;
         _floraGrowthAccumulator = 0f;
         var heal = FloraCatalog.NaturalGrowthPerSecond * step;
+        var auraFloraTouched = false;
         foreach (var tile in _worldMap.SnapshotLivingFlora())
         {
             if (tile.Health >= tile.MaxHealth - 0.05f)
@@ -3612,7 +3638,47 @@ public sealed partial class TickEngine
                 continue;
             }
 
-            TryHealFloraLocked(tile, heal);
+            if (TryHealFloraLocked(tile, heal) && WorldTileTypes.IsAuraFlora(tile.TileType))
+            {
+                auraFloraTouched = true;
+            }
+        }
+
+        if (auraFloraTouched)
+        {
+            SyncAuraFloraSourcesLocked();
+        }
+    }
+
+    private void SyncAuraFloraSourcesLocked()
+    {
+        var living = _worldMap.SnapshotLivingFlora();
+        var auraIds = new HashSet<Guid>();
+        foreach (var tile in living)
+        {
+            if (!WorldTileTypes.IsAuraFlora(tile.TileType))
+            {
+                continue;
+            }
+
+            auraIds.Add(tile.Id);
+            var source = SacredFloraCatalog.BuildSourceForTile(tile);
+            var terrainZ = _worldMap.GetTerrainHeight(tile.ZoneId, tile.TileX + 0.5f, tile.TileY + 0.5f);
+            source.Z = tile.Z - terrainZ;
+            _auraField.UpsertSource(source);
+        }
+
+        foreach (var existing in _auraField.GetSources())
+        {
+            if (!string.Equals(existing.SourceKind, SacredFloraCatalog.AuraSourceKind, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!auraIds.Contains(existing.Id))
+            {
+                _auraField.RemoveSource(existing.Id);
+            }
         }
     }
 
@@ -4679,7 +4745,11 @@ public sealed partial class TickEngine
             RepairCastLabel: viewer.PendingAction is { RemainingSeconds: > 0f }
                 ? viewer.PendingAction.Label
                 : null,
-            Celebrations: DrainCelebrationsLocked(viewer));
+            Celebrations: DrainCelebrationsLocked(viewer),
+            Hunger: MathF.Round(ch.Hunger, 1),
+            MaxHunger: MathF.Round(ch.MaxHunger, 1),
+            Thirst: MathF.Round(ch.Thirst, 1),
+            MaxThirst: MathF.Round(ch.MaxThirst, 1));
 
         IReadOnlyList<VitalAuraCell>? auraCells = ruleSet.CanPerceiveVitalAura
             ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius, GetAuraRelativeZ(ch))
@@ -4921,7 +4991,10 @@ public sealed partial class TickEngine
         Flatten,
         Build,
         Craft,
-        Plant
+        Plant,
+        Till,
+        Harvest,
+        Butcher
     }
 
     private sealed class PendingWorldAction
@@ -4949,6 +5022,7 @@ public sealed partial class TickEngine
         public float CraftQualityBonus { get; init; }
         public string? PlantSeedItemId { get; init; }
         public string? PlantTileType { get; init; }
+        public string? ToolItemDefinitionId { get; init; }
     }
 
     private sealed class ActiveForgedConstruct(

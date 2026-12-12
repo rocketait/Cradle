@@ -1437,6 +1437,22 @@ button:disabled {
     background: linear-gradient(90deg, #991b1b, #ef4444);
 }
 
+.bar-fill-hunger {
+    background: linear-gradient(90deg, #a16207, #f59e0b);
+}
+
+.bar-fill-hunger.low-need {
+    background: linear-gradient(90deg, #78350f, #dc2626);
+}
+
+.bar-fill-thirst {
+    background: linear-gradient(90deg, #0369a1, #38bdf8);
+}
+
+.bar-fill-thirst.low-need {
+    background: linear-gradient(90deg, #0c4a6e, #dc2626);
+}
+
 .resonance-attune {
     color: #c084fc;
 }

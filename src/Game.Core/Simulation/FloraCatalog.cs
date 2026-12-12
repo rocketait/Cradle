@@ -14,6 +14,9 @@ public static class FloraCatalog
     public const string FlowerSeedId = "flower-seed";
     public const string VineSeedId = "vine-seed";
     public const string ThornvineSeedId = "thornvine-seed";
+    public const string GrainSeedId = "grain-seed";
+    public const string AuraTreeSeedId = "aura-tree-seed";
+    public const string SacredAuraTreeSeedId = "sacred-aura-tree-seed";
     public const string HerbLeafId = "herb-leaf";
     public const string WoodenPegsId = "wooden-pegs";
 
@@ -33,12 +36,17 @@ public static class FloraCatalog
         HerbSeedId,
         FlowerSeedId,
         VineSeedId,
-        ThornvineSeedId
+        ThornvineSeedId,
+        GrainSeedId,
+        AuraTreeSeedId,
+        SacredAuraTreeSeedId,
+        ..ValleyCraftExpansionCatalog.AuraFloraSeedIds
     ];
 
     public static bool IsSeed(string? itemDefinitionId) =>
         !string.IsNullOrWhiteSpace(itemDefinitionId) &&
-        AllSeedIds.Any(id => string.Equals(id, itemDefinitionId.Trim(), StringComparison.OrdinalIgnoreCase));
+        (AllSeedIds.Any(id => string.Equals(id, itemDefinitionId.Trim(), StringComparison.OrdinalIgnoreCase)) ||
+         ValleyCraftExpansionCatalog.IsAuraFloraSeed(itemDefinitionId));
 
     /// <summary>Tile type planted from a seed (Sapling for trees; mature forms for small plants).</summary>
     public static string? PlantedTileTypeForSeed(string? seedId)
@@ -56,7 +64,10 @@ public static class FloraCatalog
             FlowerSeedId => WorldTileTypes.Flower,
             VineSeedId => WorldTileTypes.Vine,
             ThornvineSeedId => WorldTileTypes.Thornvine,
-            _ => null
+            GrainSeedId => WorldTileTypes.GrainCrop,
+            AuraTreeSeedId => WorldTileTypes.AuraTree,
+            SacredAuraTreeSeedId => WorldTileTypes.SacredAuraTree,
+            _ => ValleyCraftExpansionCatalog.PlantedTileTypeForAuraSeed(seedId)
         };
     }
 
@@ -66,6 +77,11 @@ public static class FloraCatalog
         {
             WorldTileTypes.Sapling => 0.55f,
             WorldTileTypes.Thornvine => 0.70f,
+            WorldTileTypes.AuraTree => 0.50f,
+            WorldTileTypes.SacredAuraTree => 0.45f,
+            WorldTileTypes.GrainCrop => 0.35f,
+            WorldTileTypes.FireBloom or WorldTileTypes.WaterLotus or WorldTileTypes.WindReed or
+            WorldTileTypes.EarthMoss or WorldTileTypes.SwordBramble => 0.42f,
             _ => 0.40f
         };
 
@@ -85,7 +101,10 @@ public static class FloraCatalog
             WorldTileTypes.Flower => FlowerSeedId,
             WorldTileTypes.Vine => VineSeedId,
             WorldTileTypes.Thornvine => ThornvineSeedId,
-            _ => null
+            WorldTileTypes.GrainCrop => GrainSeedId,
+            WorldTileTypes.AuraTree => AuraTreeSeedId,
+            WorldTileTypes.SacredAuraTree => SacredAuraTreeSeedId,
+            _ => ValleyCraftExpansionCatalog.SeedDropForAuraTile(tileType)
         };
 
     /// <summary>

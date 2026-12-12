@@ -81,6 +81,10 @@ export interface WorldHudElements {
     coreSwitcher: HTMLElement;
     healthText: HTMLElement;
     healthFill: HTMLElement;
+    hungerText: HTMLElement;
+    hungerFill: HTMLElement;
+    thirstText: HTMLElement;
+    thirstFill: HTMLElement;
     madraText: HTMLElement;
     madraFill: HTMLElement;
     madraSwingMark: HTMLElement;
@@ -1017,7 +1021,7 @@ export class WorldCanvasRenderer {
 
     private isPlayerBuildBrush(tileType: string): boolean {
         return ["Inspect", "StoneWall", "WoodWall", "StoneFloor", "WoodFloor", "Railing",
-            "StairsNorth", "StairsSouth", "StairsEast", "StairsWest"].includes(tileType);
+            "StairsNorth", "StairsSouth", "StairsEast", "StairsWest", "HitchPost"].includes(tileType);
     }
 
     private selectBuildBrush(tileType: string): void {
@@ -1584,19 +1588,28 @@ export class WorldCanvasRenderer {
             const isGround = wc.containerType === "GroundItem";
             const qtySuffix = isGround && (wc.quantity ?? 0) > 1 ? ` ×${wc.quantity}` : "";
             this.hud.inspectTitle.textContent = `${wc.name}${qtySuffix}`;
+            const livestockProfiles = new Set([
+                "Chicken", "Sheep", "Goat", "Cow",
+                "FireSheep", "LifeGoat", "WaterChicken", "EarthCow"
+            ]);
+            const isLivestock = wc.containerType === "PackAnimal" &&
+                !!wc.haulerProfile &&
+                livestockProfiles.has(wc.haulerProfile);
             const typeLabel = isGround
                 ? "Placed Item"
                 : wc.containerType === "WorldChest"
                     ? "Chest"
-                    : wc.containerType === "PackAnimal"
-                        ? "Pack Animal"
-                        : wc.containerType === "Workbench"
-                            ? "Workbench"
-                            : wc.containerType === "Sawmill"
-                                ? "Sawmill"
-                                : wc.containerType === "Forge"
-                                    ? "Forge"
-                                    : "Cart";
+                    : isLivestock
+                        ? "Livestock"
+                        : wc.containerType === "PackAnimal"
+                            ? "Pack Animal"
+                            : wc.containerType === "Workbench"
+                                ? "Workbench"
+                                : wc.containerType === "Sawmill"
+                                    ? "Sawmill"
+                                    : wc.containerType === "Forge"
+                                        ? "Forge"
+                                        : "Cart";
             this.hud.inspectBadge.textContent = wc.isFollowing ? `${typeLabel} • Following` : typeLabel;
             this.hud.inspectBadge.className = inReach ? "badge badge-ok" : "badge badge-warn";
 
@@ -1615,7 +1628,15 @@ export class WorldCanvasRenderer {
                 : [
                       ["Storage", `${wc.itemCount} / ${wc.maxSlots} slots used`],
                       ...(isHauler
-                          ? [["Status", wc.isFollowing ? "Pulling / following you" : "Parked"] as [string, string]]
+                          ? [["Status", wc.isFollowing
+                              ? (isLivestock ? "Led / following you" : "Pulling / following you")
+                              : "Parked"] as [string, string]]
+                          : []),
+                      ...(isLivestock && wc.emittedAuraAspect
+                          ? [["Vital Aura", `Radiating ${wc.emittedAuraAspect}`] as [string, string]]
+                          : []),
+                      ...(isLivestock
+                          ? [["Lead", "Equip Lead Rope → Lead, or Bridle to practice Riding"] as [string, string]]
                           : []),
                       ...(isCraftStation
                           ? [["Use", inReach ? "Craft here, or Craft (R)" : "Move within 3.5m, then Craft"] as [string, string]]
@@ -1671,7 +1692,9 @@ export class WorldCanvasRenderer {
                 followBtn.className = wc.isFollowing ? "btn-primary btn-compact" : "btn-secondary btn-compact";
                 followBtn.textContent = wc.isFollowing ? "Stop Pulling (Park)" : "Pull Cart (Follow Me)";
                 if (wc.containerType === "PackAnimal") {
-                    followBtn.textContent = wc.isFollowing ? "Stop Following (Park)" : "Hitch (Follow Me)";
+                    followBtn.textContent = wc.isFollowing
+                        ? "Stop Following (Park)"
+                        : (isLivestock ? "Lead (needs Rope)" : "Hitch (Follow Me)");
                 }
                 // Hitch needs reach; parking is allowed while already following even if slightly farther.
                 followBtn.disabled = !wc.isFollowing && !inReach;
@@ -2667,7 +2690,16 @@ export class WorldCanvasRenderer {
             tileType === "Herb" ||
             tileType === "Flower" ||
             tileType === "Vine" ||
-            tileType === "Thornvine"
+            tileType === "Thornvine" ||
+            tileType === "GrainCrop" ||
+            tileType === "AuraTree" ||
+            tileType === "SacredAuraTree" ||
+            tileType === "HitchPost" ||
+            tileType === "FireBloom" ||
+            tileType === "WaterLotus" ||
+            tileType === "WindReed" ||
+            tileType === "EarthMoss" ||
+            tileType === "SwordBramble"
         );
     }
 
@@ -2675,7 +2707,8 @@ export class WorldCanvasRenderer {
         if (tileType === "StoneWall" || tileType === "WoodWall") {
             return WALL_HEIGHT_PX;
         }
-        if (tileType === "Tree" || tileType === "Thornvine") {
+        if (tileType === "Tree" || tileType === "Thornvine" ||
+            tileType === "AuraTree" || tileType === "SacredAuraTree") {
             return 22;
         }
         if (tileType === "Boulder") {
@@ -2695,7 +2728,15 @@ export class WorldCanvasRenderer {
             tileType === "Herb" ||
             tileType === "Flower" ||
             tileType === "Vine" ||
-            tileType === "Thornvine"
+            tileType === "Thornvine" ||
+            tileType === "GrainCrop" ||
+            tileType === "AuraTree" ||
+            tileType === "SacredAuraTree" ||
+            tileType === "FireBloom" ||
+            tileType === "WaterLotus" ||
+            tileType === "WindReed" ||
+            tileType === "EarthMoss" ||
+            tileType === "SwordBramble"
         ) {
             return "Flora";
         }
@@ -2708,13 +2749,31 @@ export class WorldCanvasRenderer {
     private describeHarvest(tileType: string): string | null {
         switch (tileType) {
             case "Tree":
-                return "Cut Wood when broken";
+                return "Cut Wood when broken (axe preferred)";
             case "Sapling":
                 return "Young timber + chance of Tree Seed";
+            case "AuraTree":
+                return "Vital Aura tree — Cut Wood + Life presence; axe preferred";
+            case "SacredAuraTree":
+                return "Sacred aura flora — denser Life Madra; axe preferred";
+            case "FireBloom":
+                return "Fire-aspected bloom — radiates Fire Vital Aura";
+            case "WaterLotus":
+                return "Water lotus — radiates Water Vital Aura";
+            case "WindReed":
+                return "Wind reeds — radiate Wind Vital Aura";
+            case "EarthMoss":
+                return "Earth moss — radiates Earth Vital Aura";
+            case "SwordBramble":
+                return "Sword bramble — radiates Sword Vital Aura";
+            case "HitchPost":
+                return "Hitch livestock here with a Lead Rope";
+            case "GrainCrop":
+                return "Reap Grain Sheaf with sickle/scythe";
             case "Bush":
                 return "Plant Fiber when broken";
             case "Herb":
-                return "Herb Leaf + Plant Fiber when broken";
+                return "Herb Leaf + Plant Fiber (sickle harvest)";
             case "Flower":
                 return "Plant Fiber + Flower Seed when broken";
             case "Vine":
@@ -3127,6 +3186,69 @@ export class WorldCanvasRenderer {
                 ctx.closePath();
                 ctx.fill();
             }
+        } else if (tile.tileType === "GrainCrop") {
+            ctx.fillStyle = "#a16207";
+            for (const ox of [-10, -3, 4, 11] as const) {
+                ctx.fillRect(cx + ox, sy + s * 0.42, 2, s * 0.34);
+            }
+            ctx.fillStyle = "#eab308";
+            for (const ox of [-10, -3, 4, 11] as const) {
+                ctx.beginPath();
+                ctx.ellipse(cx + ox + 1, sy + s * 0.4, 4, 6, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        } else if (tile.tileType === "HitchPost") {
+            ctx.fillStyle = "#78350f";
+            ctx.fillRect(cx - 3, sy + s * 0.28, 6, s * 0.48);
+            ctx.fillStyle = "#a16207";
+            ctx.fillRect(cx - 10, sy + s * 0.34, 20, 4);
+            ctx.fillStyle = "#92400e";
+            ctx.beginPath();
+            ctx.arc(cx, sy + s * 0.26, 5, 0, Math.PI * 2);
+            ctx.fill();
+        } else if (tile.tileType === "AuraTree" || tile.tileType === "SacredAuraTree") {
+            const sacred = tile.tileType === "SacredAuraTree";
+            ctx.fillStyle = sacred ? "#365314" : "#3f6212";
+            ctx.fillRect(cx - 5 + wobble * 0.3, sy + s * 0.4, 10, s * 0.36);
+            ctx.fillStyle = sacred ? "#a3e635" : "#4ade80";
+            ctx.beginPath();
+            ctx.arc(cx + wobble, sy + s * 0.26, s * (sacred ? 0.38 : 0.34), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = sacred ? "rgba(190, 242, 100, 0.55)" : "rgba(74, 222, 128, 0.4)";
+            ctx.beginPath();
+            ctx.arc(cx + wobble, sy + s * 0.22, s * (sacred ? 0.46 : 0.4), 0, Math.PI * 2);
+            ctx.fill();
+            if (sacred) {
+                ctx.fillStyle = "#fef08a";
+                ctx.beginPath();
+                ctx.arc(cx + 2, sy + s * 0.16, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        } else if (
+            tile.tileType === "FireBloom" ||
+            tile.tileType === "WaterLotus" ||
+            tile.tileType === "WindReed" ||
+            tile.tileType === "EarthMoss" ||
+            tile.tileType === "SwordBramble"
+        ) {
+            const palette: Record<string, [string, string]> = {
+                FireBloom: ["#9a3412", "#fb923c"],
+                WaterLotus: ["#0e7490", "#67e8f9"],
+                WindReed: ["#64748b", "#e2e8f0"],
+                EarthMoss: ["#713f12", "#a3e635"],
+                SwordBramble: ["#334155", "#f8fafc"]
+            };
+            const [stem, bloom] = palette[tile.tileType] ?? ["#365314", "#86efac"];
+            ctx.fillStyle = stem;
+            ctx.fillRect(cx - 2, sy + s * 0.5, 4, s * 0.28);
+            ctx.fillStyle = bloom;
+            ctx.beginPath();
+            ctx.ellipse(cx + wobble * 0.5, sy + s * 0.42, 9, 7, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = `${bloom}99`;
+            ctx.beginPath();
+            ctx.arc(cx, sy + s * 0.38, 11, 0, Math.PI * 2);
+            ctx.fill();
         } else if (tile.tileType === "Boulder") {
             ctx.fillStyle = "#44403c";
             ctx.beginPath();
@@ -3162,7 +3284,14 @@ export class WorldCanvasRenderer {
             ctx.fillRect(sx, sy - 8, s, s + 8);
         }
 
-        this.drawTileDamageOverlay(ctx, sx, tile.tileType === "Tree" ? sy + 4 : sy + s * 0.35, s, tile);
+        this.drawTileDamageOverlay(
+            ctx,
+            sx,
+            tile.tileType === "Tree" || tile.tileType === "AuraTree" || tile.tileType === "SacredAuraTree"
+                ? sy + 4
+                : sy + s * 0.35,
+            s,
+            tile);
         ctx.restore();
     }
 
@@ -4255,6 +4384,20 @@ export class WorldCanvasRenderer {
             return;
         }
 
+        const maxHunger = Math.max(1, core.maxHunger ?? 100);
+        const hunger = Math.max(0, core.hunger ?? maxHunger);
+        const hungerPct = Math.min(100, (hunger / maxHunger) * 100);
+        this.hud.hungerText.textContent = `${Math.round(hunger)} / ${Math.round(maxHunger)}`;
+        this.hud.hungerFill.style.width = `${hungerPct.toFixed(1)}%`;
+        this.hud.hungerFill.classList.toggle("low-need", hungerPct <= 18);
+
+        const maxThirst = Math.max(1, core.maxThirst ?? 100);
+        const thirst = Math.max(0, core.thirst ?? maxThirst);
+        const thirstPct = Math.min(100, (thirst / maxThirst) * 100);
+        this.hud.thirstText.textContent = `${Math.round(thirst)} / ${Math.round(maxThirst)}`;
+        this.hud.thirstFill.style.width = `${thirstPct.toFixed(1)}%`;
+        this.hud.thirstFill.classList.toggle("low-need", thirstPct <= 18);
+
         const aspectLabel = core.aspectSummary || core.coreAspect;
         this.hud.coreAspectBadge.textContent = core.aspectPotency < 99
             ? `Core: ${aspectLabel} (${Math.round(core.aspectPotency)}% potency)`
@@ -4512,7 +4655,8 @@ export class WorldCanvasRenderer {
             return true;
         }
         const k = (kind ?? "").toLowerCase();
-        return k === "repair" || k === "dig" || k === "flatten" || k === "raise" || k === "build" || k === "mine";
+        return k === "repair" || k === "dig" || k === "flatten" || k === "raise" || k === "build" ||
+            k === "mine" || k === "till" || k === "harvest" || k === "butcher";
     }
 
     private laborFallbackLabel(kind?: string): string {
@@ -4529,6 +4673,12 @@ export class WorldCanvasRenderer {
                 return "Building…";
             case "mine":
                 return "Mining…";
+            case "till":
+                return "Tilling…";
+            case "harvest":
+                return "Harvesting…";
+            case "butcher":
+                return "Butchering…";
             default:
                 return "Working…";
         }

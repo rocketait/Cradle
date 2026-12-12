@@ -407,7 +407,729 @@ public static class CraftRecipeCatalog
             SoftGateSkillLevel: 5f,
             RequiresDiscovery: true,
             DefaultCastSeconds: 4.6f,
-            SortOrder: 220)
+            SortOrder: 220),
+
+        // --- Farm tools ---
+        new(
+            Id: "combine-scrap-axe",
+            Name: "Forge Iron Axe",
+            Description: "Shape a proper felling axe at the forge — better timber yield than a hatchet.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1),
+                new CraftIngredient(ScrapMetalId, 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.IronAxeId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 3f,
+            DefaultCastSeconds: 4f,
+            SortOrder: 42),
+
+        new(
+            Id: "combine-scrap-hoe",
+            Name: "Forge Iron Hoe",
+            Description: "Forge a tilling blade and seat it on timber for Farming labor.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1),
+                new CraftIngredient(ScrapMetalId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.IronHoeId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.4f,
+            SortOrder: 43),
+
+        new(
+            Id: "combine-scrap-sickle",
+            Name: "Forge Iron Sickle",
+            Description: "Curve scrap into a reaping sickle for grain and soft brush.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1),
+                new CraftIngredient(ScrapMetalId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.IronSickleId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.5f,
+            SortOrder: 44),
+
+        new(
+            Id: "combine-scrap-scythe",
+            Name: "Forge Iron Scythe",
+            Description: "Long reaping blade for better grain yields. Soft Farming familiarity helps at the forge.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 2),
+                new CraftIngredient(ScrapMetalId, 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.IronScytheId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 4f,
+            DefaultCastSeconds: 4.4f,
+            SortOrder: 45),
+
+        new(
+            Id: "combine-scrap-butcher-knife",
+            Name: "Forge Butchering Knife",
+            Description: "A short dressing blade for carcasses. Hunting line — wildlife comes later.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ScrapMetalId, 1),
+                new CraftIngredient("cordage", 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.ButcheringKnifeId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.2f,
+            SortOrder: 46),
+
+        new(
+            Id: "combine-lead-rope",
+            Name: "Braid Lead Rope",
+            Description: "Twist cordage into a livestock lead rope. Lead animals or hitch them to a Hitch Post.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftWood,
+            Inputs:
+            [
+                new CraftIngredient("cordage", 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(DomesticAnimalCatalog.LeadRopeId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            StationSpeedBonus: 0.2f,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.2f,
+            SortOrder: 48),
+
+        // --- Compost + kitchen / tonic stubs ---
+        new(
+            Id: "combine-basic-compost",
+            Name: "Heap Compost",
+            Description: "Mix dirt, fiber, and herb leaves into compost for cooking and alchemy.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftFood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.DirtId, 2),
+                new CraftIngredient(ResourceDropRules.PlantFiberId, 2),
+                new CraftIngredient(FloraCatalog.HerbLeafId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.CompostId, 2)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            StationSpeedBonus: 0.25f,
+            StationQualityBonus: 0.1f,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.8f,
+            SortOrder: 50),
+
+        new(
+            Id: "combine-rich-compost",
+            Name: "Age Rich Compost",
+            Description: "Fold more herbs into compost and let the pile settle. Discover by staging mats at a workbench.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftFood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CompostId, 2),
+                new CraftIngredient(FloraCatalog.HerbLeafId, 2),
+                new CraftIngredient(ResourceDropRules.DirtId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.RichCompostId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 4f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 4f,
+            SortOrder: 230),
+
+        new(
+            Id: "combine-simple-stew",
+            Name: "Simmer Simple Stew",
+            Description: "Grain, meat, and compost in a cooking pot. Pot returns with the stew.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftFood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.GrainSheafId, 1),
+                new CraftIngredient(ResourceDropRules.RawMeatId, 1),
+                new CraftIngredient(ResourceDropRules.CompostId, 1),
+                new CraftIngredient(ValleyCraftExpansionCatalog.CookingPotId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.SimpleStewId, 1),
+                new CraftIngredient(ValleyCraftExpansionCatalog.CookingPotId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            StationSpeedBonus: 0.25f,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.5f,
+            SortOrder: 52),
+
+        new(
+            Id: "combine-herb-tonic",
+            Name: "Steep Herb Tonic",
+            Description: "Steep herbs in compost liquor with spirit water. Soft alchemy — not a true elixir.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftPotion,
+            Inputs:
+            [
+                new CraftIngredient(FloraCatalog.HerbLeafId, 2),
+                new CraftIngredient(ResourceDropRules.CompostId, 1),
+                new CraftIngredient("spirit-water-flask", 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.HerbTonicId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 3.8f,
+            SortOrder: 54),
+
+        new(
+            Id: "combine-rich-herb-tonic",
+            Name: "Steep Verdant Tonic",
+            Description: "Rich compost deepens the Life tinge. Discover by staging mats at a workbench.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftPotion,
+            Inputs:
+            [
+                new CraftIngredient(FloraCatalog.HerbLeafId, 3),
+                new CraftIngredient(ResourceDropRules.RichCompostId, 1),
+                new CraftIngredient("spirit-water-flask", 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.HerbTonicId, 2)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 5f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 4.5f,
+            SortOrder: 240),
+
+        // --- Cooking loop ---
+        new(
+            Id: "combine-trail-bread",
+            Name: "Bake Trail Bread",
+            Description: "Grain and compost into dense trail bread. Cooking pot returns.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftFood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.GrainSheafId, 2),
+                new CraftIngredient(ResourceDropRules.CompostId, 1),
+                new CraftIngredient(ValleyCraftExpansionCatalog.CookingPotId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.TrailBreadId, 2),
+                new CraftIngredient(ValleyCraftExpansionCatalog.CookingPotId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            StationSpeedBonus: 0.2f,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 3.0f,
+            SortOrder: 56),
+
+        new(
+            Id: "combine-roasted-meat",
+            Name: "Roast Meat",
+            Description: "Sear raw meat in the pot. Cooking pot returns.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftFood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.RawMeatId, 1),
+                new CraftIngredient(ValleyCraftExpansionCatalog.CookingPotId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.RoastedMeatId, 1),
+                new CraftIngredient(ValleyCraftExpansionCatalog.CookingPotId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            StationSpeedBonus: 0.2f,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.6f,
+            SortOrder: 57),
+
+        new(
+            Id: "combine-herbal-tea",
+            Name: "Steep Herbal Tea",
+            Description: "Herbs and spirit water — quenches thirst. Ladle optional soft quality later.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftFood,
+            Inputs:
+            [
+                new CraftIngredient(FloraCatalog.HerbLeafId, 2),
+                new CraftIngredient("spirit-water-flask", 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.HerbalTeaId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            StationSpeedBonus: 0.15f,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.4f,
+            SortOrder: 58),
+
+        new(
+            Id: "combine-trail-rations",
+            Name: "Pack Trail Rations",
+            Description: "Bread, meat, and tea into balanced rations. Cutting board returns.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftFood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.TrailBreadId, 1),
+                new CraftIngredient(ResourceDropRules.RoastedMeatId, 1),
+                new CraftIngredient(ResourceDropRules.HerbalTeaId, 1),
+                new CraftIngredient(ValleyCraftExpansionCatalog.CuttingBoardId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ResourceDropRules.TrailRationsId, 2),
+                new CraftIngredient(ValleyCraftExpansionCatalog.CuttingBoardId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            StationSpeedBonus: 0.2f,
+            SoftGateSkillLevel: 3f,
+            DefaultCastSeconds: 3.2f,
+            SortOrder: 59),
+
+        new(
+            Id: "combine-cooking-pot",
+            Name: "Forge Cooking Pot",
+            Description: "Hammer scrap into a kitchen pot for the cooking loop.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ScrapMetalId, 3),
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.CookingPotId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.8f,
+            SortOrder: 60),
+
+        new(
+            Id: "combine-wooden-ladle",
+            Name: "Carve Wooden Ladle",
+            Description: "Kitchen ladle from cut wood.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftWood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.WoodenLadleId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.0f,
+            SortOrder: 61),
+
+        new(
+            Id: "combine-cutting-board",
+            Name: "Plane Cutting Board",
+            Description: "Hardwood prep board for trail rations.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftWood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.CuttingBoardId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.4f,
+            SortOrder: 62),
+
+        // --- Ranged / trapping / riding ---
+        new(
+            Id: "combine-hunting-bow",
+            Name: "Craft Hunting Bow",
+            Description: "Laminate wood and cordage into a hunting bow (Pierce / Bows).",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftWood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 3),
+                new CraftIngredient("cordage", 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.HuntingBowId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 3f,
+            DefaultCastSeconds: 3.6f,
+            SortOrder: 63),
+
+        new(
+            Id: "combine-light-crossbow",
+            Name: "Assemble Light Crossbow",
+            Description: "Stock and scrap into a light crossbow.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 2),
+                new CraftIngredient(ScrapMetalId, 2),
+                new CraftIngredient("cordage", 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.LightCrossbowId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 5f,
+            DefaultCastSeconds: 4.2f,
+            SortOrder: 64),
+
+        new(
+            Id: "combine-throwing-knife",
+            Name: "Forge Throwing Knife",
+            Description: "Balanced scrap blade for short-range Pierce throws.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ScrapMetalId, 1),
+                new CraftIngredient("cordage", 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.ThrowingKnifeId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 2.8f,
+            SortOrder: 65),
+
+        new(
+            Id: "combine-arrow-bundle",
+            Name: "Fletch Arrow Bundle",
+            Description: "Wood and fiber into spare shafts (ammo stock).",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftWood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 1),
+                new CraftIngredient(ResourceDropRules.PlantFiberId, 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.WoodenArrowBundleId, 5)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.2f,
+            SortOrder: 66),
+
+        new(
+            Id: "combine-snare-kit",
+            Name: "Assemble Snare Kit",
+            Description: "Cordage and pegs for Trapping snares.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftWood,
+            Inputs:
+            [
+                new CraftIngredient("cordage", 2),
+                new CraftIngredient(FloraCatalog.WoodenPegsId, 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.SnareKitId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.4f,
+            SortOrder: 67),
+
+        new(
+            Id: "combine-trap-cage",
+            Name: "Weave Trap Cage",
+            Description: "Fiber cage for small-game Trapping.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftWood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.CutWoodId, 2),
+                new CraftIngredient(ResourceDropRules.PlantFiberId, 4)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.TrapCageId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 3f,
+            DefaultCastSeconds: 3.4f,
+            SortOrder: 68),
+
+        new(
+            Id: "combine-simple-bridle",
+            Name: "Braid Simple Bridle",
+            Description: "Cordage bridle for Riding practice on livestock.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftWood,
+            Inputs:
+            [
+                new CraftIngredient("cordage", 3)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.SimpleBridleId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 2.6f,
+            SortOrder: 69),
+
+        new(
+            Id: "combine-riding-saddle",
+            Name: "Stitch Riding Saddle",
+            Description: "Hide and wood into a livestock saddle.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftCloth,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.AnimalHideId, 2),
+                new CraftIngredient(ResourceDropRules.CutWoodId, 2),
+                new CraftIngredient(ValleyCraftExpansionCatalog.SpoolOfThreadId, 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.RidingSaddleId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 4f,
+            DefaultCastSeconds: 4.0f,
+            SortOrder: 70),
+
+        // --- Tailoring ---
+        new(
+            Id: "combine-spool-thread",
+            Name: "Spin Thread",
+            Description: "Twist plant fiber into sewing thread.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftCloth,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.PlantFiberId, 3)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.SpoolOfThreadId, 2)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.0f,
+            SortOrder: 71),
+
+        new(
+            Id: "combine-cloth-scrap",
+            Name: "Weave Cloth Scrap",
+            Description: "Fiber into rough cloth for cloaks and padding.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftCloth,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.PlantFiberId, 4)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.ClothScrapId, 2)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.2f,
+            SortOrder: 72),
+
+        new(
+            Id: "combine-bone-needle",
+            Name: "Carve Bone Needle",
+            Description: "Fine needle from scrap — Tailoring essential.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftCloth,
+            Inputs:
+            [
+                new CraftIngredient(ScrapMetalId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.BoneNeedleId, 2)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.0f,
+            SortOrder: 73),
+
+        new(
+            Id: "combine-tailor-shears",
+            Name: "Forge Tailor Shears",
+            Description: "Scrap shears for cloth and hide.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftMetal,
+            Inputs:
+            [
+                new CraftIngredient(ScrapMetalId, 2)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.TailorShearsId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.0f,
+            SortOrder: 74),
+
+        new(
+            Id: "combine-linen-cloak",
+            Name: "Sew Linen Cloak",
+            Description: "Cloth and thread into a light travel cloak.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftCloth,
+            Inputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.ClothScrapId, 4),
+                new CraftIngredient(ValleyCraftExpansionCatalog.SpoolOfThreadId, 2),
+                new CraftIngredient(ValleyCraftExpansionCatalog.BoneNeedleId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.LinenCloakId, 1),
+                new CraftIngredient(ValleyCraftExpansionCatalog.BoneNeedleId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 2f,
+            DefaultCastSeconds: 3.6f,
+            SortOrder: 75),
+
+        new(
+            Id: "combine-hide-vest",
+            Name: "Stitch Hide Vest",
+            Description: "Animal hide into a sturdy vest.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftCloth,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.AnimalHideId, 2),
+                new CraftIngredient(ValleyCraftExpansionCatalog.SpoolOfThreadId, 2),
+                new CraftIngredient(ValleyCraftExpansionCatalog.BoneNeedleId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.HideVestId, 1),
+                new CraftIngredient(ValleyCraftExpansionCatalog.BoneNeedleId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 3f,
+            DefaultCastSeconds: 3.8f,
+            SortOrder: 76),
+
+        new(
+            Id: "combine-padded-jacket",
+            Name: "Quilt Padded Jacket",
+            Description: "Cloth and hide padding — Tailoring soft gate.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftCloth,
+            Inputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.ClothScrapId, 3),
+                new CraftIngredient(ResourceDropRules.AnimalHideId, 1),
+                new CraftIngredient(ValleyCraftExpansionCatalog.SpoolOfThreadId, 3),
+                new CraftIngredient(ValleyCraftExpansionCatalog.BoneNeedleId, 1)
+            ],
+            Outputs:
+            [
+                new CraftIngredient(ValleyCraftExpansionCatalog.PaddedJacketId, 1),
+                new CraftIngredient(ValleyCraftExpansionCatalog.BoneNeedleId, 1)
+            ],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 5f,
+            DefaultCastSeconds: 4.4f,
+            SortOrder: 77)
     ];
 
     private static readonly System.Text.Json.JsonSerializerOptions DiscoveryJsonOptions = new()

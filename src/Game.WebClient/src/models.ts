@@ -546,6 +546,10 @@ export interface PlayerCoreSnapshot {
     repairCastTotal?: number;
     repairCastLabel?: string | null;
     celebrations?: CelebrationNotice[] | null;
+    hunger?: number;
+    maxHunger?: number;
+    thirst?: number;
+    maxThirst?: number;
 }
 
 export interface WorldTileSnapshot {
@@ -585,6 +589,7 @@ export interface WorldContainerSnapshot {
     colorHex?: string | null;
     quantity?: number;
     emittedAuraAspect?: string | null;
+    haulerProfile?: string | null;
 }
 
 export interface ItemActionView {

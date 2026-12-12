@@ -338,6 +338,46 @@ public sealed class InventoryRepository : IInventoryRepository
         return toAdd.Count;
     }
 
+    public async Task<int> SeedMissingDomesticAnimalsAsync(
+        string zoneId,
+        IEnumerable<InventoryContainer> animals,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(animals);
+        var normalizedZone = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var existingProfiles = await db.InventoryContainers
+            .AsNoTracking()
+            .Where(c => c.ZoneId == normalizedZone &&
+                        c.ContainerType == ContainerTypes.PackAnimal &&
+                        c.HaulerProfile != null)
+            .Select(c => c.HaulerProfile!)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var existing = existingProfiles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // Insert every starter animal whose HaulerProfile is not yet present (e.g. both chickens together).
+        var missingProfiles = animals
+            .Where(a => !string.IsNullOrWhiteSpace(a.HaulerProfile) && !existing.Contains(a.HaulerProfile!))
+            .Select(a => a.HaulerProfile!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var batch = animals
+            .Where(a => !string.IsNullOrWhiteSpace(a.HaulerProfile) && missingProfiles.Contains(a.HaulerProfile!))
+            .Select(a => a.Clone())
+            .ToList();
+
+        if (batch.Count == 0)
+        {
+            return 0;
+        }
+
+        db.InventoryContainers.AddRange(batch);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return batch.Count;
+    }
+
     public async Task<int> SeedCraftPlaytestMatsIfNeededAsync(
         string zoneId,
         CancellationToken ct = default)

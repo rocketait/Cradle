@@ -79,6 +79,36 @@ public static class SkillStatCatalog
                 new(AttributeIds.Constitution, 2f),
                 new(AttributeIds.Quickness, 2f)
             ],
+            [SkillCatalog.Ids.Hunting] =
+            [
+                new(AttributeIds.Dexterity, 4f),
+                new(AttributeIds.Strength, 2f)
+            ],
+            [SkillCatalog.Ids.Cooking] =
+            [
+                new(AttributeIds.Quickness, 3f),
+                new(AttributeIds.Dexterity, 2f)
+            ],
+            [SkillCatalog.Ids.Alchemy] =
+            [
+                new(AttributeIds.Dexterity, 4f),
+                new(AttributeIds.Constitution, 2f)
+            ],
+            [SkillCatalog.Ids.Trapping] =
+            [
+                new(AttributeIds.Dexterity, 4f),
+                new(AttributeIds.Quickness, 2f)
+            ],
+            [SkillCatalog.Ids.Riding] =
+            [
+                new(AttributeIds.Quickness, 3f),
+                new(AttributeIds.Constitution, 2f)
+            ],
+            [SkillCatalog.Ids.Tailoring] =
+            [
+                new(AttributeIds.Dexterity, 5f),
+                new(AttributeIds.Quickness, 2f)
+            ],
 
             // --- Combat skills ---
             [SkillCatalog.Ids.Fighting] =
@@ -108,6 +138,12 @@ public static class SkillStatCatalog
                 new(AttributeIds.Constitution, 3f),
                 new(AttributeIds.ResistCrush, 3f)
             ],
+            [SkillCatalog.Ids.Bows] =
+            [
+                new(AttributeIds.Dexterity, 5f),
+                new(AttributeIds.Quickness, 3f),
+                new(AttributeIds.ResistThrust, 2f)
+            ],
 
             // --- Sacred Artist skills (small skill ceilings; items/buffs are the large lever) ---
             [SkillCatalog.Ids.ManaManipulation] =
@@ -133,7 +169,8 @@ public static class SkillStatCatalog
     [
         new(PhysicalDamageTypes.Slash, SkillCatalog.Ids.Swords, SkillActionKinds.WeaponSlash),
         new(PhysicalDamageTypes.Thrust, SkillCatalog.Ids.Spears, SkillActionKinds.WeaponThrust),
-        new(PhysicalDamageTypes.Crush, SkillCatalog.Ids.Crushing, SkillActionKinds.WeaponCrush)
+        new(PhysicalDamageTypes.Crush, SkillCatalog.Ids.Crushing, SkillActionKinds.WeaponCrush),
+        new(PhysicalDamageTypes.Pierce, SkillCatalog.Ids.Bows, SkillActionKinds.WeaponPierce)
     ];
 
     private static readonly Dictionary<string, WeaponSkillBinding> WeaponByPhysicalType =

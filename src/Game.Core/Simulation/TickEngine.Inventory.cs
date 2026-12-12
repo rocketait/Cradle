@@ -115,7 +115,7 @@ public sealed partial class TickEngine
         {
             foreach (var old in _worldContainers.Values)
             {
-                if (ContainerTypes.IsGroundItem(old.ContainerType))
+                if (ContainerTypes.IsGroundItem(old.ContainerType) || DomesticAnimalCatalog.IsLivestock(old))
                 {
                     _auraField.RemoveSource(old.Id);
                 }
@@ -127,6 +127,7 @@ public sealed partial class TickEngine
                 var copy = c.Clone();
                 _worldContainers[copy.Id] = copy;
                 SyncGroundItemAuraLocked(copy);
+                SyncLivestockAuraLocked(copy);
             }
         }
     }
@@ -139,6 +140,7 @@ public sealed partial class TickEngine
             var copy = container.Clone();
             _worldContainers[copy.Id] = copy;
             SyncGroundItemAuraLocked(copy);
+            SyncLivestockAuraLocked(copy);
             return copy.Clone();
         }
     }
@@ -149,7 +151,8 @@ public sealed partial class TickEngine
         {
             _dirtyContainerIds.Remove(containerId);
             if (_worldContainers.TryGetValue(containerId, out var existing) &&
-                ContainerTypes.IsGroundItem(existing.ContainerType))
+                (ContainerTypes.IsGroundItem(existing.ContainerType) ||
+                 DomesticAnimalCatalog.IsLivestock(existing)))
             {
                 _auraField.RemoveSource(containerId);
             }
@@ -1019,14 +1022,15 @@ public sealed partial class TickEngine
                 return TryBeginPlantSeedLocked(player, container, item, def, out result, out modifiedContainer);
             }
 
-            if (def.HealHealth <= 0f && def.RestoreMadra <= 0f)
+            var needRestore = SurvivalNeedsRules.RestoreForItem(def.Id);
+            if (def.HealHealth <= 0f && def.RestoreMadra <= 0f && needRestore is null)
             {
                 result = new InventoryActionResult(false, $"{def.Name} is not a consumable item.", BuildInventorySnapshotLocked(player));
                 modifiedContainer = null;
                 return false;
             }
 
-            var effects = new List<string>(2);
+            var effects = new List<string>(4);
             if (def.HealHealth > 0f)
             {
                 var before = ch.Health;
@@ -1044,6 +1048,24 @@ public sealed partial class TickEngine
                 UpdateSwingFatigueResets(core);
                 ch.SyncMirrorsFromActiveCore();
                 effects.Add($"+{gained:0.#} Madra");
+            }
+
+            if (needRestore is { } restore)
+            {
+                var hBefore = ch.Hunger;
+                var tBefore = ch.Thirst;
+                SurvivalNeedsRules.ApplyRestore(ch, restore.Hunger, restore.Thirst);
+                var hGain = MathF.Round(ch.Hunger - hBefore, 1);
+                var tGain = MathF.Round(ch.Thirst - tBefore, 1);
+                if (hGain > 0.05f)
+                {
+                    effects.Add($"+{hGain:0.#} Hunger");
+                }
+
+                if (tGain > 0.05f)
+                {
+                    effects.Add($"+{tGain:0.#} Thirst");
+                }
             }
 
             item.Quantity -= 1;
@@ -1587,6 +1609,123 @@ public sealed partial class TickEngine
                         : $"{def.Name}: {action.Label} bites into the earth.";
                     break;
                 }
+                case ItemActionKinds.Chop:
+                {
+                    var (clippedRange, hitTile, hitTerrain, impactX, impactY) =
+                        _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, action.Range);
+                    var woodTarget = hitTile is not null &&
+                                     CombatRules.GetTileMaterial(hitTile.TileType) == DamageTargetMaterial.Wood;
+                    ApplyRaySkillDamageLocked(
+                        player,
+                        core,
+                        aspect,
+                        action.Power,
+                        powerMultiplier: woodTarget ? 1.35f : 0.85f,
+                        aspectPotency: 1f,
+                        dirX,
+                        dirY,
+                        clippedRange,
+                        hitTile,
+                        hitTerrain: false,
+                        impactX,
+                        impactY,
+                        now);
+                    message = hitTile is not null
+                        ? $"{def.Name}: {action.Label} bites into {hitTile.TileType}."
+                        : $"{def.Name}: {action.Label} swings wide.";
+                    break;
+                }
+                case ItemActionKinds.Till:
+                {
+                    if (!TryBeginTillCastLocked(
+                            player,
+                            action.Label,
+                            action.Range,
+                            action.CastSeconds > 0f ? action.CastSeconds : null,
+                            dirX,
+                            dirY,
+                            def.Id,
+                            out result))
+                    {
+                        return false;
+                    }
+
+                    return true;
+                }
+                case ItemActionKinds.Harvest:
+                {
+                    if (!TryBeginHarvestCastLocked(
+                            player,
+                            action.Label,
+                            action.Range,
+                            action.CastSeconds > 0f ? action.CastSeconds : null,
+                            dirX,
+                            dirY,
+                            def.Id,
+                            out result))
+                    {
+                        return false;
+                    }
+
+                    return true;
+                }
+                case ItemActionKinds.Butcher:
+                {
+                    if (!TryBeginButcherCastLocked(
+                            player,
+                            action.Label,
+                            action.Range,
+                            action.CastSeconds > 0f ? action.CastSeconds : null,
+                            def.Id,
+                            out result))
+                    {
+                        return false;
+                    }
+
+                    return true;
+                }
+                case ItemActionKinds.Lead:
+                {
+                    if (!TryLeadLivestockLocked(player, action.Range, out message))
+                    {
+                        result = new InventoryActionResult(false, message, BuildInventorySnapshotLocked(player));
+                        return false;
+                    }
+
+                    break;
+                }
+                case ItemActionKinds.Hitch:
+                {
+                    if (!TryHitchLivestockToPostLocked(player, action.Range, out message))
+                    {
+                        result = new InventoryActionResult(false, message, BuildInventorySnapshotLocked(player));
+                        return false;
+                    }
+
+                    break;
+                }
+                case ItemActionKinds.Trap:
+                {
+                    if (!TrySetSnareLocked(player, action.Range, def.Id, out message))
+                    {
+                        result = new InventoryActionResult(false, message, BuildInventorySnapshotLocked(player));
+                        return false;
+                    }
+
+                    GrantSkillXpLocked(player, SkillActionKinds.SetTrap);
+                    break;
+                }
+                case ItemActionKinds.Ride:
+                {
+                    if (!TryBridleLivestockLocked(player, action.Range, out message))
+                    {
+                        result = new InventoryActionResult(false, message, BuildInventorySnapshotLocked(player));
+                        return false;
+                    }
+
+                    GrantSkillXpLocked(player, SkillActionKinds.RideMount);
+                    break;
+                }
                 case ItemActionKinds.Dig:
                 case ItemActionKinds.Flatten:
                 case ItemActionKinds.Raise:
@@ -1689,6 +1828,10 @@ public sealed partial class TickEngine
             if (string.Equals(cooldownKind, SkillActionKinds.Mine, StringComparison.OrdinalIgnoreCase))
             {
                 GrantSkillXpLocked(player, SkillActionKinds.Mine);
+            }
+            else if (string.Equals(cooldownKind, SkillActionKinds.ChopTree, StringComparison.OrdinalIgnoreCase))
+            {
+                GrantSkillXpLocked(player, SkillActionKinds.ChopTree);
             }
 
             player.ItemActionCooldownRemaining = cooldown;
@@ -2130,6 +2273,17 @@ public sealed partial class TickEngine
                 !ContainerTypes.IsMobileWorldContainer(container.ContainerType))
             {
                 result = new InventoryActionResult(false, "Only Carts and Pack Animals can follow you.", BuildInventorySnapshotLocked(player));
+                modifiedContainer = null;
+                return false;
+            }
+
+            // Domestic livestock use the shared follow stepper, but Lead Rope is required to take the lead.
+            if (DomesticAnimalCatalog.IsLivestock(container) && !container.IsFollowing)
+            {
+                result = new InventoryActionResult(
+                    false,
+                    $"Equip a Lead Rope and use Lead to take {container.Name}. Hitch parks them at a Hitch Post.",
+                    BuildInventorySnapshotLocked(player));
                 modifiedContainer = null;
                 return false;
             }
@@ -2802,7 +2956,9 @@ public sealed partial class TickEngine
                 IconGlyph: groundDef?.IconGlyph,
                 ColorHex: groundDef?.ColorHex,
                 Quantity: groundQty,
-                EmittedAuraAspect: groundDef?.EmittedAuraAspect));
+                EmittedAuraAspect: groundDef?.EmittedAuraAspect
+                    ?? ValleyCraftExpansionCatalog.AuraEmissionForHauler(c.HaulerProfile)?.Aspect,
+                HaulerProfile: c.HaulerProfile));
         }
 
         return results;
@@ -3304,6 +3460,15 @@ public sealed partial class TickEngine
             case PendingActionKind.Flatten:
                 CompletePendingSculptLocked(player, pending);
                 break;
+            case PendingActionKind.Till:
+                CompletePendingTillLocked(player, pending);
+                break;
+            case PendingActionKind.Harvest:
+                CompletePendingHarvestLocked(player, pending);
+                break;
+            case PendingActionKind.Butcher:
+                CompletePendingButcherLocked(player, pending);
+                break;
             case PendingActionKind.Build:
                 CompletePendingBuildLocked(player, pending);
                 break;
@@ -3453,10 +3618,651 @@ public sealed partial class TickEngine
         if (placed is not null)
         {
             _dirtyUpsertedTiles.Add(placed);
+            if (WorldTileTypes.IsAuraFlora(pending.PlantTileType))
+            {
+                SyncAuraFloraSourcesLocked();
+            }
         }
 
         GrantSkillXpLocked(player, SkillActionKinds.PlantSeed, difficultyScale: 1f);
         player.IsDirtyForPersistence = true;
+    }
+
+    private string? GetEquippedWeaponItemIdLocked(SimulatedPlayer player)
+    {
+        var equipment = EnsureEquipmentContainerLocked(player.Character.Id);
+        foreach (var item in equipment.Items)
+        {
+            if (_itemCatalog.TryGetValue(item.ItemDefinitionId, out var def) &&
+                string.Equals(def.EquipSlot, EquipSlots.Weapon, StringComparison.OrdinalIgnoreCase))
+            {
+                return def.Id;
+            }
+        }
+
+        return null;
+    }
+
+    private bool TryBeginTillCastLocked(
+        SimulatedPlayer player,
+        string actionLabel,
+        float actionRange,
+        float? explicitCastSeconds,
+        float dirX,
+        float dirY,
+        string toolItemId,
+        out InventoryActionResult result)
+    {
+        var ch = player.Character;
+        if (player.PendingAction is { RemainingSeconds: > 0f })
+        {
+            result = new InventoryActionResult(
+                false,
+                $"Busy: {player.PendingAction.Label} ({player.PendingAction.RemainingSeconds:0.0}s left).",
+                BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        var targetX = (int)MathF.Round(ch.X + dirX * MathF.Max(1f, actionRange));
+        var targetY = (int)MathF.Round(ch.Y + dirY * MathF.Max(1f, actionRange));
+        var currentZ = _worldMap.GetTerrainVertexZ(ch.ZoneId, targetX, targetY);
+        var duration = SkillRules.ResolveActionCastSeconds(
+            ch,
+            SkillActionKinds.Till,
+            _tuning,
+            _skillTuning,
+            explicitCastSeconds);
+        var label = $"{actionLabel} ({targetX}, {targetY})";
+        player.PendingAction = new PendingWorldAction
+        {
+            Kind = PendingActionKind.Till,
+            Label = label,
+            TotalSeconds = duration,
+            RemainingSeconds = duration,
+            ZoneId = ch.ZoneId,
+            AnchorX = targetX + 0.5f,
+            AnchorY = targetY + 0.5f,
+            AnchorZ = currentZ,
+            MaxReach = MathF.Max(actionRange + 0.75f, InventoryRules.WorldContainerReachDistance),
+            TargetX = targetX,
+            TargetY = targetY,
+            TargetZ = currentZ,
+            BaseDirtGain = ResourceDropRules.DirtPerSculptStep,
+            ToolItemDefinitionId = toolItemId
+        };
+
+        ch.LastSeenAt = DateTime.UtcNow;
+        result = new InventoryActionResult(
+            true,
+            $"{label}… ({duration:0.0}s)",
+            BuildInventorySnapshotLocked(player));
+        return true;
+    }
+
+    private void CompletePendingTillLocked(SimulatedPlayer player, PendingWorldAction pending)
+    {
+        var ch = player.Character;
+        var sculpt = _worldMap.SculptTerrain(
+            pending.ZoneId,
+            pending.TargetX,
+            pending.TargetY,
+            TerrainSculptModes.Lower,
+            pending.TargetZ);
+        foreach (var v in sculpt.Upserted)
+        {
+            _dirtyTerrainVertices.Add(v);
+        }
+
+        var dirtGained = Math.Max(1, pending.BaseDirtGain);
+        dirtGained = SkillRules.ScaleYieldQuantity(ch, SkillActionKinds.Till, dirtGained, _tuning, _skillTuning);
+        InventoryForLocked(player).TryDeposit(
+            ResourceDropRules.DirtId,
+            dirtGained,
+            dropX: pending.TargetX + 0.5f,
+            dropY: pending.TargetY + 0.5f,
+            dropZ: pending.TargetZ);
+
+        GrantSkillXpLocked(player, SkillActionKinds.Till);
+        ch.LastSeenAt = DateTime.UtcNow;
+        player.IsDirtyForPersistence = true;
+        player.ItemActionCooldownRemaining = MathF.Max(player.ItemActionCooldownRemaining, 0.35f);
+    }
+
+    private bool TryBeginHarvestCastLocked(
+        SimulatedPlayer player,
+        string actionLabel,
+        float actionRange,
+        float? explicitCastSeconds,
+        float dirX,
+        float dirY,
+        string toolItemId,
+        out InventoryActionResult result)
+    {
+        var ch = player.Character;
+        if (player.PendingAction is { RemainingSeconds: > 0f })
+        {
+            result = new InventoryActionResult(
+                false,
+                $"Busy: {player.PendingAction.Label} ({player.PendingAction.RemainingSeconds:0.0}s left).",
+                BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        var (_, hitTile, _, _, _) =
+            _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, actionRange);
+        if (hitTile is null || !IsHarvestableCrop(hitTile.TileType))
+        {
+            result = new InventoryActionResult(
+                false,
+                "No grain or soft crop within reach to harvest.",
+                BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        var duration = SkillRules.ResolveActionCastSeconds(
+            ch,
+            SkillActionKinds.HarvestCrop,
+            _tuning,
+            _skillTuning,
+            explicitCastSeconds);
+        var label = $"{actionLabel} {hitTile.TileType}";
+        player.PendingAction = new PendingWorldAction
+        {
+            Kind = PendingActionKind.Harvest,
+            Label = label,
+            TotalSeconds = duration,
+            RemainingSeconds = duration,
+            ZoneId = hitTile.ZoneId,
+            AnchorX = hitTile.TileX + 0.5f,
+            AnchorY = hitTile.TileY + 0.5f,
+            AnchorZ = hitTile.Z,
+            MaxReach = MathF.Max(actionRange + 0.75f, InventoryRules.WorldContainerReachDistance),
+            TargetX = hitTile.TileX,
+            TargetY = hitTile.TileY,
+            TargetZ = hitTile.Z,
+            ToolItemDefinitionId = toolItemId
+        };
+
+        ch.LastSeenAt = DateTime.UtcNow;
+        result = new InventoryActionResult(
+            true,
+            $"{label}… ({duration:0.0}s)",
+            BuildInventorySnapshotLocked(player));
+        return true;
+    }
+
+    private static bool IsHarvestableCrop(string? tileType)
+    {
+        var type = WorldTileTypes.Normalize(tileType);
+        return type is WorldTileTypes.GrainCrop or WorldTileTypes.Herb or WorldTileTypes.Flower;
+    }
+
+    private void CompletePendingHarvestLocked(SimulatedPlayer player, PendingWorldAction pending)
+    {
+        var tile = _worldMap.GetTile(pending.ZoneId, pending.TargetX, pending.TargetY, pending.TargetZ);
+        if (tile is null || !IsHarvestableCrop(tile.TileType))
+        {
+            return;
+        }
+
+        var tileType = tile.TileType;
+        if (!_worldMap.RemoveTile(pending.ZoneId, pending.TargetX, pending.TargetY, pending.TargetZ))
+        {
+            return;
+        }
+
+        _dirtyDeletedTiles.Add((pending.ZoneId, pending.TargetX, pending.TargetY, pending.TargetZ));
+        var drops = ResourceDropRules.GetDrops(
+            tileType,
+            pending.TargetX,
+            pending.TargetY,
+            AuraAspects.Life,
+            pending.ToolItemDefinitionId);
+        var inv = InventoryForLocked(player);
+        var offset = 0;
+        foreach (var drop in drops)
+        {
+            var qty = SkillRules.ScaleYieldQuantity(
+                player.Character,
+                SkillActionKinds.HarvestCrop,
+                drop.Quantity,
+                _tuning,
+                _skillTuning);
+            inv.TryDeposit(
+                drop.ItemId,
+                qty,
+                dropX: pending.TargetX + 0.45f + offset * 0.3f,
+                dropY: pending.TargetY + 0.55f,
+                dropZ: pending.TargetZ);
+            offset++;
+        }
+
+        GrantSkillXpLocked(player, SkillActionKinds.HarvestCrop);
+        player.Character.LastSeenAt = DateTime.UtcNow;
+        player.IsDirtyForPersistence = true;
+        player.ItemActionCooldownRemaining = MathF.Max(player.ItemActionCooldownRemaining, 0.4f);
+    }
+
+    private bool TryBeginButcherCastLocked(
+        SimulatedPlayer player,
+        string actionLabel,
+        float actionRange,
+        float? explicitCastSeconds,
+        string toolItemId,
+        out InventoryActionResult result)
+    {
+        var ch = player.Character;
+        if (player.PendingAction is { RemainingSeconds: > 0f })
+        {
+            result = new InventoryActionResult(
+                false,
+                $"Busy: {player.PendingAction.Label} ({player.PendingAction.RemainingSeconds:0.0}s left).",
+                BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        if (!InventoryForLocked(player).Has(ResourceDropRules.AnimalCarcassId, 1))
+        {
+            result = new InventoryActionResult(
+                false,
+                "No Animal Carcass in reach to butcher. Wildlife loot will drop these later.",
+                BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        var duration = SkillRules.ResolveActionCastSeconds(
+            ch,
+            SkillActionKinds.Butcher,
+            _tuning,
+            _skillTuning,
+            explicitCastSeconds);
+        var label = actionLabel;
+        player.PendingAction = new PendingWorldAction
+        {
+            Kind = PendingActionKind.Butcher,
+            Label = label,
+            TotalSeconds = duration,
+            RemainingSeconds = duration,
+            ZoneId = ch.ZoneId,
+            AnchorX = ch.X,
+            AnchorY = ch.Y,
+            AnchorZ = ch.Z,
+            MaxReach = MathF.Max(actionRange + 1.5f, InventoryRules.WorldContainerReachDistance),
+            ToolItemDefinitionId = toolItemId
+        };
+
+        ch.LastSeenAt = DateTime.UtcNow;
+        result = new InventoryActionResult(
+            true,
+            $"{label}… ({duration:0.0}s)",
+            BuildInventorySnapshotLocked(player));
+        return true;
+    }
+
+    private void CompletePendingButcherLocked(SimulatedPlayer player, PendingWorldAction pending)
+    {
+        var inv = InventoryForLocked(player);
+        if (!inv.TrySpend(ResourceDropRules.AnimalCarcassId, 1).Success)
+        {
+            return;
+        }
+
+        var drops = SacredBeastRules.MundaneButcherLoot();
+        var offset = 0;
+        foreach (var drop in drops)
+        {
+            var qty = SkillRules.ScaleYieldQuantity(
+                player.Character,
+                SkillActionKinds.Butcher,
+                drop.Quantity,
+                _tuning,
+                _skillTuning);
+            // Preferred butchering knife already required to start; small quality bump via Yield skill.
+            inv.TryDeposit(
+                drop.ItemId,
+                qty,
+                dropX: player.Character.X + 0.3f + offset * 0.25f,
+                dropY: player.Character.Y + 0.3f,
+                dropZ: player.Character.Z);
+            offset++;
+        }
+
+        GrantSkillXpLocked(player, SkillActionKinds.Butcher);
+        player.Character.LastSeenAt = DateTime.UtcNow;
+        player.IsDirtyForPersistence = true;
+        player.ItemActionCooldownRemaining = MathF.Max(player.ItemActionCooldownRemaining, 0.45f);
+    }
+
+    /// <summary>
+    /// Lead Rope: take the lead on nearby livestock (shared follow stepper) or release a led animal in place.
+    /// </summary>
+    private bool TryLeadLivestockLocked(SimulatedPlayer player, float range, out string message)
+    {
+        var ch = player.Character;
+        var reach = MathF.Max(range, InventoryRules.WorldContainerReachDistance);
+
+        // Prefer releasing the animal already following this player.
+        InventoryContainer? following = null;
+        foreach (var c in _worldContainers.Values)
+        {
+            if (DomesticAnimalCatalog.IsLivestock(c) &&
+                c.IsFollowing &&
+                c.OwnerCharacterId == ch.Id &&
+                string.Equals(c.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                following = c;
+                break;
+            }
+        }
+
+        if (following is not null)
+        {
+            following.IsFollowing = false;
+            following.UpdatedAt = DateTime.UtcNow;
+            _dirtyContainerIds.Add(following.Id);
+            message = $"Released {following.Name} at ({following.X:F1}, {following.Y:F1}).";
+            return true;
+        }
+
+        InventoryContainer? best = null;
+        var bestDist = float.MaxValue;
+        foreach (var c in _worldContainers.Values)
+        {
+            if (!DomesticAnimalCatalog.IsLivestock(c) ||
+                c.IsFollowing ||
+                !string.Equals(c.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var dx = c.X - ch.X;
+            var dy = c.Y - ch.Y;
+            var dist = MathF.Sqrt(dx * dx + dy * dy);
+            if (dist > reach || MathF.Abs(c.Z - ch.Z) > InventoryRules.WorldContainerMaxVerticalDelta)
+            {
+                continue;
+            }
+
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                best = c;
+            }
+        }
+
+        if (best is null)
+        {
+            message = "No livestock within reach to lead. Stand near a chicken, sheep, goat, or cow.";
+            return false;
+        }
+
+        best.IsFollowing = true;
+        best.OwnerCharacterId = ch.Id;
+        best.UpdatedAt = DateTime.UtcNow;
+        _dirtyContainerIds.Add(best.Id);
+        message = $"{best.Name} is following you on the rope.";
+        return true;
+    }
+
+    /// <summary>
+    /// Hitch livestock to a nearby Hitch Post (parks them; shared follow code stays idle while parked).
+    /// </summary>
+    private bool TryHitchLivestockToPostLocked(SimulatedPlayer player, float range, out string message)
+    {
+        var ch = player.Character;
+        var reach = MathF.Max(range, InventoryRules.WorldContainerReachDistance);
+
+        WorldTile? post = null;
+        var bestPostScore = float.MaxValue;
+        foreach (var tile in _worldMap.GetTilesInRadius(
+                     ch.ZoneId,
+                     ch.X,
+                     ch.Y,
+                     ch.Z,
+                     reach,
+                     InventoryRules.WorldContainerMaxVerticalDelta))
+        {
+            if (!string.Equals(tile.TileType, WorldTileTypes.HitchPost, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var dx = (tile.TileX + 0.5f) - ch.X;
+            var dy = (tile.TileY + 0.5f) - ch.Y;
+            var dist = dx * dx + dy * dy;
+            if (dist < bestPostScore)
+            {
+                bestPostScore = dist;
+                post = tile;
+            }
+        }
+
+        if (post is null)
+        {
+            message = "No Hitch Post within reach. Build one with a hammer (Cut Wood) or find a farm post.";
+            return false;
+        }
+
+        // Prefer the animal already on your lead, else nearest livestock in reach.
+        InventoryContainer? animal = null;
+        foreach (var c in _worldContainers.Values)
+        {
+            if (DomesticAnimalCatalog.IsLivestock(c) &&
+                c.IsFollowing &&
+                c.OwnerCharacterId == ch.Id &&
+                string.Equals(c.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                animal = c;
+                break;
+            }
+        }
+
+        if (animal is null)
+        {
+            var bestDist = float.MaxValue;
+            foreach (var c in _worldContainers.Values)
+            {
+                if (!DomesticAnimalCatalog.IsLivestock(c) ||
+                    !string.Equals(c.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var dx = c.X - ch.X;
+                var dy = c.Y - ch.Y;
+                var dist = MathF.Sqrt(dx * dx + dy * dy);
+                if (dist > reach || MathF.Abs(c.Z - ch.Z) > InventoryRules.WorldContainerMaxVerticalDelta)
+                {
+                    continue;
+                }
+
+                if (dist < bestDist)
+                {
+                    bestDist = dist;
+                    animal = c;
+                }
+            }
+        }
+
+        if (animal is null)
+        {
+            message = "No livestock to hitch. Lead one with the rope first, or stand beside a free animal.";
+            return false;
+        }
+
+        animal.IsFollowing = false;
+        animal.OwnerCharacterId = ch.Id;
+        animal.X = MathF.Round(post.TileX + 0.55f, 3);
+        animal.Y = MathF.Round(post.TileY + 0.45f, 3);
+        animal.Z = MathF.Round(post.Z, 3);
+        animal.UpdatedAt = DateTime.UtcNow;
+        _dirtyContainerIds.Add(animal.Id);
+        SyncLivestockAuraLocked(animal);
+        message = $"Hitched {animal.Name} to the Hitch Post.";
+        return true;
+    }
+
+    /// <summary>
+    /// Places an Armed Snare ground pile ahead of the player (Trapping practice; catch loop later).
+    /// </summary>
+    private bool TrySetSnareLocked(SimulatedPlayer player, float range, string toolItemId, out string message)
+    {
+        var ch = player.Character;
+        if (!_itemCatalog.TryGetValue(ValleyCraftExpansionCatalog.ArmedSnareId, out var snareDef))
+        {
+            message = "Armed snare definition missing.";
+            return false;
+        }
+
+        var facingLen = MathF.Sqrt(player.FacingX * player.FacingX + player.FacingY * player.FacingY);
+        var fx = facingLen > 0.0001f ? player.FacingX / facingLen : 0f;
+        var fy = facingLen > 0.0001f ? player.FacingY / facingLen : 1f;
+        var placeDist = Math.Clamp(range * 0.55f, 0.8f, 2.0f);
+        var targetX = ch.X + fx * placeDist;
+        var targetY = ch.Y + fy * placeDist;
+        var (placeX, placeY, placeZ) = _worldMap.ResolveMovement(ch.ZoneId, ch.X, ch.Y, ch.Z, targetX, targetY);
+
+        var now = DateTime.UtcNow;
+        var groundId = Guid.NewGuid();
+        var ground = new InventoryContainer
+        {
+            Id = groundId,
+            OwnerCharacterId = ch.Id,
+            ContainerType = ContainerTypes.GroundItem,
+            Name = snareDef.Name,
+            MaxSlots = 1,
+            MaxWeight = 20f,
+            MaxItemBulk = 10,
+            IsStealable = true,
+            IsPrivate = false,
+            IsEquipped = false,
+            IsFollowing = false,
+            ZoneId = ch.ZoneId,
+            X = MathF.Round(placeX, 2),
+            Y = MathF.Round(placeY, 2),
+            Z = MathF.Round(placeZ, 2),
+            UpdatedAt = now,
+            Items =
+            [
+                new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    ContainerId = groundId,
+                    ItemDefinitionId = ValleyCraftExpansionCatalog.ArmedSnareId,
+                    Quantity = 1,
+                    SlotIndex = 0,
+                    UpdatedAt = now
+                }
+            ]
+        };
+
+        _worldContainers[ground.Id] = ground;
+        _dirtyContainerIds.Add(ground.Id);
+        SyncGroundItemAuraLocked(ground);
+        _ = toolItemId; // reserved for preferred-tool soft gates later
+        message = $"Armed a snare at ({placeX:F1}, {placeY:F1}). Catch loop expands later — Trapping XP granted.";
+        return true;
+    }
+
+    /// <summary>
+    /// Bridle nearby livestock onto the shared follow path (Riding practice; full mounts later).
+    /// </summary>
+    private bool TryBridleLivestockLocked(SimulatedPlayer player, float range, out string message)
+    {
+        var ch = player.Character;
+        var reach = Math.Clamp(range, 1.5f, 4.0f);
+
+        InventoryContainer? best = null;
+        var bestDist = float.MaxValue;
+        foreach (var c in _worldContainers.Values)
+        {
+            if (!DomesticAnimalCatalog.IsLivestock(c) ||
+                !string.Equals(c.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var dx = c.X - ch.X;
+            var dy = c.Y - ch.Y;
+            var dist = MathF.Sqrt(dx * dx + dy * dy);
+            if (dist > reach || MathF.Abs(c.Z - ch.Z) > InventoryRules.WorldContainerMaxVerticalDelta)
+            {
+                continue;
+            }
+
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                best = c;
+            }
+        }
+
+        if (best is null)
+        {
+            message = "No livestock in reach to bridle. Stand beside a chicken, sheep, goat, or cow.";
+            return false;
+        }
+
+        if (best.IsFollowing && best.OwnerCharacterId == ch.Id)
+        {
+            best.IsFollowing = false;
+            best.UpdatedAt = DateTime.UtcNow;
+            _dirtyContainerIds.Add(best.Id);
+            SyncLivestockAuraLocked(best);
+            message = $"Released {best.Name} from the bridle (parked).";
+            return true;
+        }
+
+        best.IsFollowing = true;
+        best.OwnerCharacterId = ch.Id;
+        best.UpdatedAt = DateTime.UtcNow;
+        _dirtyContainerIds.Add(best.Id);
+        SyncLivestockAuraLocked(best);
+        message = $"Bridled {best.Name} — they follow on the shared hauler path. Full mounts later.";
+        return true;
+    }
+
+    private void SyncLivestockAuraLocked(InventoryContainer container)
+    {
+        if (!DomesticAnimalCatalog.IsLivestock(container))
+        {
+            return;
+        }
+
+        var emission = ValleyCraftExpansionCatalog.AuraEmissionForHauler(container.HaulerProfile);
+        if (emission is null)
+        {
+            _auraField.RemoveSource(container.Id);
+            return;
+        }
+
+        var (aspect, strength) = emission.Value;
+        if (!AuraAspects.IsValidWorldAura(aspect) || strength <= 0f)
+        {
+            _auraField.RemoveSource(container.Id);
+            return;
+        }
+
+        var zoneId = string.IsNullOrWhiteSpace(container.ZoneId) ? "StartingValley_Center" : container.ZoneId;
+        var relativeZ = container.Z - _worldMap.GetTerrainHeight(zoneId, container.X, container.Y);
+        var source = new WorldAuraSource
+        {
+            Id = container.Id,
+            ZoneId = zoneId,
+            Name = container.Name,
+            SourceKind = "AuraLivestock",
+            X = container.X,
+            Y = container.Y,
+            Z = relativeZ,
+            Aspect = AuraAspects.Normalize(aspect),
+            PeakDensity = Math.Clamp(0.50f + strength * 0.55f, 0.45f, 2.4f),
+            PeakAmount = Math.Clamp(220f + strength * 160f, 140f, 900f),
+            Radius = Math.Clamp(2.8f + strength * 1.4f, 2.4f, 6.5f),
+            RegenPerSecond = Math.Clamp(0.55f + strength * 1.1f, 0.4f, 5.0f),
+            IsActive = true,
+            UpdatedAt = DateTime.UtcNow
+        };
+        _auraField.UpsertSource(source);
     }
 
     private void CompletePendingRepairLocked(SimulatedPlayer player, PendingWorldAction pending)
@@ -3652,11 +4458,18 @@ public sealed partial class TickEngine
         string? attackAspect = null,
         SimulatedPlayer? striker = null)
     {
+        if (WorldTileTypes.IsAuraFlora(destroyed.TileType))
+        {
+            _auraField.RemoveSource(destroyed.Id);
+        }
+
+        var toolId = striker is not null ? GetEquippedWeaponItemIdLocked(striker) : null;
         var drops = ResourceDropRules.GetDrops(
             destroyed.TileType,
             destroyed.TileX,
             destroyed.TileY,
-            attackAspect);
+            attackAspect,
+            toolId);
         var actionKind = SkillRules.DestructionActionKindForTile(destroyed.TileType);
         var offset = 0;
         foreach (var drop in drops)
