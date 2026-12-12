@@ -323,7 +323,7 @@ public sealed partial class TickEngine
                 {
                     var ch = player.Character;
                     var hpRatio = ch.MaxHealth > 0f ? Math.Clamp(ch.Health / ch.MaxHealth, 0f, 1f) : 1f;
-                    var nextMax = CombatRules.GetStageMaxHealth(ch.Stage, sanitized.PlayerHealthMultiplier);
+                    var nextMax = PlayerStatRules.ResolveMaxHealth(ch, sanitized);
                     ch.MaxHealth = nextMax;
                     ch.Health = player.RespawnSecondsRemaining > 0f
                         ? 0f
@@ -410,6 +410,34 @@ public sealed partial class TickEngine
             var ch = player.Character;
             EmitLevelUpFloatLocked(ch.ZoneId, ch.X, ch.Y, ch.Z + 0.85f, up.SkillName, up.NewLevel);
         }
+
+        // Skill level-ups can raise CON-driven MaxHealth — resync without healing past ratio.
+        if (levelUps.Count > 0)
+        {
+            var ch = player.Character;
+            var nextMax = PlayerStatRules.ResolveMaxHealth(ch, _tuning);
+            if (MathF.Abs(ch.MaxHealth - nextMax) > 0.05f)
+            {
+                var ratio = ch.MaxHealth > 0f ? Math.Clamp(ch.Health / ch.MaxHealth, 0f, 1f) : 1f;
+                ch.MaxHealth = nextMax;
+                if (player.RespawnSecondsRemaining <= 0f)
+                {
+                    ch.Health = MathF.Max(1f, MathF.Round(nextMax * ratio, 1));
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Character channel strain × Enforcer relief × Channel Toughness skill × global tuning.
+    /// </summary>
+    private float ResolveChannelStrainMultiplierLocked(SimulatedPlayer player)
+    {
+        var stats = PlayerStatRules.Resolve(player.Character, _tuning);
+        return player.Character.ChannelStrainMultiplier
+            * PlayerStatRules.ResolveChannelStrainSkillMultiplier(stats)
+            * GetEnforcerStrainMultiplier(player)
+            * _tuning.StrainMultiplier;
     }
 
     private void EmitLevelUpFloatLocked(
@@ -801,7 +829,7 @@ public sealed partial class TickEngine
                 var (penalty, completed) = player.Weaver.TriggerBreathPulse(auraOk);
                 if (penalty > 0f)
                 {
-                    var strainMult = player.Character.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * _tuning.StrainMultiplier;
+                    var strainMult = ResolveChannelStrainMultiplierLocked(player);
                     player.Character.ChannelHeat = MathF.Min(100f, player.Character.ChannelHeat + penalty * strainMult);
                     player.IsDirtyForPersistence = true;
                 }
@@ -817,7 +845,7 @@ public sealed partial class TickEngine
             var cyclePenalty = player.Circulator.TriggerBreathPulse();
             if (cyclePenalty > 0f)
             {
-                var strainMult = player.Character.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * _tuning.StrainMultiplier;
+                var strainMult = ResolveChannelStrainMultiplierLocked(player);
                 player.Character.ChannelHeat = MathF.Min(100f, player.Character.ChannelHeat + cyclePenalty * strainMult);
                 player.IsDirtyForPersistence = true;
             }
@@ -994,10 +1022,14 @@ public sealed partial class TickEngine
             }
 
             // Mastery (0..100) reduces cost up to -20% and boosts potency up to +35%!
+            // Channeling Power / Mana Manipulation soft scales layer on after mastery (skills small; items/buffs later).
+            var casterStats = PlayerStatRules.Resolve(ch, _tuning);
             var masteryFrac = Math.Clamp(technique.BindingMastery / 100f, 0f, 1f);
-            var madraCost = MathF.Max(1f, technique.MadraCost * (1f - 0.20f * masteryFrac) * _tuning.SkillMadraCostMultiplier);
+            var madraCost = MathF.Max(1f, technique.MadraCost * (1f - 0.20f * masteryFrac) * _tuning.SkillMadraCostMultiplier *
+                PlayerStatRules.ResolveMadraCostSkillMultiplier(casterStats));
             var baseStrain = MathF.Max(3f, technique.StrainCost * (1f - 0.20f * masteryFrac));
-            var power = technique.PowerMultiplier * (1f + 0.35f * masteryFrac) * aspectPotency;
+            var power = technique.PowerMultiplier * (1f + 0.35f * masteryFrac) * aspectPotency *
+                PlayerStatRules.ResolveTechniquePowerMultiplier(casterStats);
 
             // Ruler techniques MUST find exact matching ambient Vital Aura in the area or they fail!
             if (string.Equals(technique.TechniqueType, TechniqueTypes.Ruler, StringComparison.OrdinalIgnoreCase))
@@ -1026,9 +1058,7 @@ public sealed partial class TickEngine
 
             var entersDeficit = core.MadraCurrent - madraCost < 0f;
             var strainApplied = (entersDeficit ? MathF.Max(baseStrain * 2.4f, StrikerDeficitStrainCost * 0.85f) : baseStrain)
-                * ch.ChannelStrainMultiplier
-                * GetEnforcerStrainMultiplier(player)
-                * _tuning.StrainMultiplier;
+                * ResolveChannelStrainMultiplierLocked(player);
 
             core.MadraCurrent = MathF.Max(negativeFloor, core.MadraCurrent - madraCost);
             ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainApplied);
@@ -1053,6 +1083,7 @@ public sealed partial class TickEngine
             }
 
             GrantSkillXpLocked(player, SkillActionKinds.CastTechnique);
+            GrantSkillXpLocked(player, SkillActionKinds.ChannelTechnique);
 
             UpdateSwingFatigueResets(core);
 
@@ -1408,7 +1439,7 @@ public sealed partial class TickEngine
             if (player.CoreSwitchStressWindow > 0f)
             {
                 var intensity = Math.Clamp(player.CoreSwitchStressWindow / CoreSwitchWindowSeconds, 0.30f, 1.0f);
-                strainApplied = ch.CoreSwitchStrainCost * intensity * ch.ChannelStrainMultiplier * _tuning.StrainMultiplier;
+                strainApplied = ch.CoreSwitchStrainCost * intensity * ResolveChannelStrainMultiplierLocked(player);
                 ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainApplied);
             }
 
@@ -1645,7 +1676,7 @@ public sealed partial class TickEngine
             };
 
             ch.Cores.Add(twinCore);
-            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + CoreSplitStrainCost * ch.ChannelStrainMultiplier * _tuning.StrainMultiplier);
+            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + CoreSplitStrainCost * ResolveChannelStrainMultiplierLocked(player));
             ch.LastSeenAt = DateTime.UtcNow;
             ch.SyncMirrorsFromActiveCore();
 
@@ -1722,7 +1753,7 @@ public sealed partial class TickEngine
             var baseStrain = entersOrDeepensDeficit ? StrikerDeficitStrainCost : StrikerBaseStrainCost;
 
             core.MadraCurrent = MathF.Max(negativeFloor, core.MadraCurrent - strikerCost);
-            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + baseStrain * ch.ChannelStrainMultiplier * _tuning.StrainMultiplier);
+            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + baseStrain * ResolveChannelStrainMultiplierLocked(player));
             ch.LastSeenAt = DateTime.UtcNow;
             player.StrikerCooldownRemaining = StrikerCooldownSeconds * _tuning.SkillCooldownMultiplier;
             player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
@@ -1858,7 +1889,7 @@ public sealed partial class TickEngine
             }
 
             ch.Stage = "Copper";
-            ch.MaxHealth = MathF.Max(ch.MaxHealth, CombatRules.GetStageMaxHealth(ch.Stage, _tuning.PlayerHealthMultiplier));
+            ch.MaxHealth = MathF.Max(ch.MaxHealth, PlayerStatRules.ResolveMaxHealth(ch, _tuning));
             ch.Health = ch.MaxHealth;
             // Keep CoreDensity continuous across stages (Copper starts at the 100 breakpoint).
             activeCore.CoreDensity = MathF.Max(CoreDensityScale.CopperBreakpoint, activeCore.CoreDensity);
@@ -1919,7 +1950,7 @@ public sealed partial class TickEngine
                 if (!string.IsNullOrWhiteSpace(stage))
                 {
                     ch.Stage = stage.Trim();
-                    ch.MaxHealth = CombatRules.GetStageMaxHealth(ch.Stage, _tuning.PlayerHealthMultiplier);
+                    ch.MaxHealth = PlayerStatRules.ResolveMaxHealth(ch, _tuning);
                     if (!health.HasValue && !fillHealth)
                     {
                         ch.Health = ch.MaxHealth;
@@ -2335,7 +2366,9 @@ public sealed partial class TickEngine
             speedMultiplier *= Math.Clamp(1f - puddleSlow, 0.40f, 1f);
         }
 
-        var speed = ruleSet.BaseMoveSpeed * speedMultiplier * _tuning.MoveSpeedMultiplier * GetHandsEncumbranceMultiplierLocked(player.Character.Id);
+        var quicknessMult = PlayerStatRules.ResolveMoveSpeedMultiplier(PlayerStatRules.Resolve(player.Character, _tuning));
+        var speed = ruleSet.BaseMoveSpeed * speedMultiplier * _tuning.MoveSpeedMultiplier * quicknessMult *
+                    GetHandsEncumbranceMultiplierLocked(player.Character.Id);
 
         var targetX = player.Character.X + player.Input.MoveX * speed * dt;
         var targetY = player.Character.Y + player.Input.MoveY * speed * dt;
@@ -2454,7 +2487,7 @@ public sealed partial class TickEngine
             {
                 ch.ChannelHeat = MathF.Min(
                     100f,
-                    ch.ChannelHeat + weaveStrain * ch.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * _tuning.StrainMultiplier);
+                    ch.ChannelHeat + weaveStrain * ResolveChannelStrainMultiplierLocked(player));
                 player.IsDirtyForPersistence = true;
             }
 
@@ -2586,18 +2619,20 @@ public sealed partial class TickEngine
 
         if (turbulenceStrain > 0f)
         {
-            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + turbulenceStrain * ch.ChannelStrainMultiplier * _tuning.StrainMultiplier);
+            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + turbulenceStrain * ResolveChannelStrainMultiplierLocked(player));
             player.IsDirtyForPersistence = true;
         }
 
         // Passive core Madra trickle runs independently for EVERY core owned by the character
-        // (never overcharges past each core's MadraMax).
+        // (never overcharges past each core's MadraMax). Madra Regen skill soft-scales the trickle.
+        var madraRegenSkillMult = PlayerStatRules.ResolveMadraRegenMultiplier(PlayerStatRules.Resolve(ch, _tuning));
         foreach (var c in ch.Cores)
         {
             var isFocusingThisCore = c.Id == core.Id && effectiveAction == CoreAction.Focus;
             if (!isFocusingThisCore && c.MadraCurrent < c.MadraMax)
             {
-                var passiveRegen = (c.MadraRegenRate + c.MadraMax * CoreRegenCapacityRatio) * BasePassiveMadraRegenScale * _tuning.PassiveMadraRegenMultiplier * dt;
+                var passiveRegen = (c.MadraRegenRate + c.MadraMax * CoreRegenCapacityRatio) * BasePassiveMadraRegenScale *
+                    _tuning.PassiveMadraRegenMultiplier * madraRegenSkillMult * dt;
                 c.MadraCurrent = MathF.Min(c.MadraMax, c.MadraCurrent + passiveRegen);
                 UpdateSwingFatigueResets(c);
                 player.IsDirtyForPersistence = true;
@@ -2623,6 +2658,14 @@ public sealed partial class TickEngine
         if (effectiveAction == CoreAction.Cycle)
         {
             player.CoreSwitchStressWindow = CoreSwitchWindowSeconds;
+            // Soft Madra Regen skill XP — throttled so cycling is a long climb, not a wiki dump.
+            player.MadraRegenXpAccumulator += dt;
+            if (player.MadraRegenXpAccumulator >= 2.5f)
+            {
+                player.MadraRegenXpAccumulator = 0f;
+                GrantSkillXpLocked(player, SkillActionKinds.CycleMadra);
+            }
+
             var fullnessRatio = core.MadraMax > 0f ? core.MadraCurrent / core.MadraMax : 0f;
             var isOvercharging = core.MadraCurrent >= core.MadraMax;
 
@@ -2813,7 +2856,7 @@ public sealed partial class TickEngine
                 core.MadraCurrent = MathF.Min(cap, core.MadraCurrent + madraGain);
             }
 
-            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainGainRate * ch.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * _tuning.StrainMultiplier * dt);
+            ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + strainGainRate * ResolveChannelStrainMultiplierLocked(player) * dt);
             ch.LastSeenAt = now;
             player.IsDirtyForPersistence = true;
         }
@@ -2834,7 +2877,7 @@ public sealed partial class TickEngine
                 core.CoreDensity = MathF.Min(
                     stageCeiling,
                     core.CoreDensity + FocusDensityGainPerSecond * _tuning.FocusSpeedMultiplier * spendRatio * pressureBonus * core.FocusEfficiencyMultiplier * effectiveDt);
-                ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + focusStrainRate * ch.ChannelStrainMultiplier * GetEnforcerStrainMultiplier(player) * _tuning.StrainMultiplier * dt);
+                ch.ChannelHeat = MathF.Min(100f, ch.ChannelHeat + focusStrainRate * ResolveChannelStrainMultiplierLocked(player) * dt);
                 ch.LastSeenAt = now;
                 player.IsDirtyForPersistence = true;
 
@@ -2862,8 +2905,20 @@ public sealed partial class TickEngine
             // overcharge is preserved with zero decay.
             if (ch.ChannelHeat > 0f)
             {
+                var heatBefore = ch.ChannelHeat;
                 var recoveryRate = (isNegative ? ch.ChannelRecoveryRate * 0.45f : ch.ChannelRecoveryRate) * _tuning.ChannelRecoveryMultiplier;
                 ch.ChannelHeat = MathF.Max(0f, ch.ChannelHeat - recoveryRate * dt);
+                // Channel Toughness grows by enduring elevated heat, then recovering — small pulses only.
+                if (heatBefore >= 35f)
+                {
+                    player.ChannelToughnessXpAccumulator += dt;
+                    if (player.ChannelToughnessXpAccumulator >= 3.0f)
+                    {
+                        player.ChannelToughnessXpAccumulator = 0f;
+                        GrantSkillXpLocked(player, SkillActionKinds.EndureStrain);
+                    }
+                }
+
                 player.IsDirtyForPersistence = true;
             }
         }
@@ -2876,6 +2931,7 @@ public sealed partial class TickEngine
             player.BurnSecondsRemaining = _tuning.BurnLockoutSeconds;
             player.ActiveAction = CoreAction.None;
             player.IsDirtyForPersistence = true;
+            GrantSkillXpLocked(player, SkillActionKinds.EndureStrain, difficultyScale: 1.25f);
         }
     }
 
@@ -2937,7 +2993,7 @@ public sealed partial class TickEngine
     {
         if (ch.ChannelStrainMultiplier <= 0f) ch.ChannelStrainMultiplier = 1.0f;
         if (ch.ChannelRecoveryRate <= 0f) ch.ChannelRecoveryRate = 3.5f;
-        var stageMaxHp = CombatRules.GetStageMaxHealth(ch.Stage, _tuning.PlayerHealthMultiplier);
+        var stageMaxHp = PlayerStatRules.ResolveMaxHealth(ch, _tuning);
         if (MathF.Abs(ch.MaxHealth - stageMaxHp) > 0.05f)
         {
             var ratio = ch.MaxHealth > 0f && ch.Health > 0f ? Math.Clamp(ch.Health / ch.MaxHealth, 0f, 1f) : 1f;
@@ -3037,7 +3093,8 @@ public sealed partial class TickEngine
 
             if (ch.Health < ch.MaxHealth && player.SecondsSinceDamaged >= 4.0f)
             {
-                ch.Health = MathF.Min(ch.MaxHealth, ch.Health + _tuning.PlayerHealthRegenPerSecond * dt);
+                var hpRegen = PlayerStatRules.ResolveHealthRegenPerSecond(ch, _tuning);
+                ch.Health = MathF.Min(ch.MaxHealth, ch.Health + hpRegen * dt);
                 player.IsDirtyForPersistence = true;
             }
         }
@@ -3595,7 +3652,7 @@ public sealed partial class TickEngine
                     continue;
                 }
 
-                // Thorns are Force-flavored — Life users plant the weapon; it does not use Life damage.
+                // Thorns are Force-flavored pierce — Life users plant the weapon; it does not use Life damage.
                 ApplyDamageToPlayerLocked(
                     target,
                     AuraAspects.Force,
@@ -3603,7 +3660,8 @@ public sealed partial class TickEngine
                     casterCoreDensity: 100f,
                     powerMultiplier: 1f,
                     aspectPotency: 1f,
-                    now: now);
+                    now: now,
+                    physicalDamageType: PhysicalDamageTypes.Thrust);
             }
         }
     }
@@ -3806,7 +3864,8 @@ public sealed partial class TickEngine
         bool hitTerrain,
         float impactX,
         float impactY,
-        DateTime now)
+        DateTime now,
+        string? physicalDamageType = null)
     {
         var ch = caster.Character;
 
@@ -3840,7 +3899,8 @@ public sealed partial class TickEngine
                     casterCore.CoreDensity,
                     powerMultiplier,
                     aspectPotency,
-                    now);
+                    now,
+                    physicalDamageType);
             }
         }
 
@@ -4057,11 +4117,13 @@ public sealed partial class TickEngine
         float casterCoreDensity,
         float powerMultiplier,
         float aspectPotency,
-        DateTime now)
+        DateTime now,
+        string? physicalDamageType = null)
     {
         var ch = target.Character;
         var defCore = ch.EnsureActiveCore();
         var defAspect = defCore.GetDominantAspect();
+        var defStats = PlayerStatRules.Resolve(ch, _tuning);
 
         // Explicit Enforcer mitigation + nearby own Forged Shield reduce incoming damage.
         float mitigation = 0f;
@@ -4101,6 +4163,8 @@ public sealed partial class TickEngine
             mitigation -= Math.Clamp(target.WitherDamageTakenAmp, 0.05f, 0.35f);
         }
 
+        var physicalResist = PlayerStatRules.ResolvePhysicalResistMitigation(defStats, physicalDamageType);
+
         var (damage, effTag) = CombatRules.ComputeDamage(
             baseDamage,
             casterCoreDensity,
@@ -4110,7 +4174,9 @@ public sealed partial class TickEngine
             DamageTargetMaterial.Player,
             defAspect,
             mitigation,
-            _tuning);
+            _tuning,
+            physicalDamageType,
+            physicalResist);
 
         ch.Health = MathF.Max(0f, MathF.Round(ch.Health - damage, 1));
         ch.LastSeenAt = now;
@@ -4760,6 +4826,10 @@ public sealed partial class TickEngine
         public float FacingY { get; set; } = 1f;
         public float SecondsSinceDamaged { get; set; } = 10f;
         public float RespawnSecondsRemaining { get; set; }
+        /// <summary>Accumulates while cycling toward the next Madra Regen skill XP pulse (~2.5s).</summary>
+        public float MadraRegenXpAccumulator { get; set; }
+        /// <summary>Accumulates while recovering from elevated channel heat toward Channel Toughness XP.</summary>
+        public float ChannelToughnessXpAccumulator { get; set; }
         public bool IsDirtyForPersistence { get; set; }
     }
 
