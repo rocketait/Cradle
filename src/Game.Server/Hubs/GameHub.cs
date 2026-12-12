@@ -81,7 +81,10 @@ public sealed class GameHub : Hub
             .ConfigureAwait(false);
         _tickEngine.LoadPersonalContainers(character.Id, personalContainers);
 
-        _tickEngine.EnterWorld(Context.ConnectionId, character);
+        // Reuse Account.IsAdmin (same flag as /admin and terrain tools) for craft-book visibility.
+        var account = await _accountRepository.GetByIdAsync(character.AccountId).ConfigureAwait(false);
+        var isAdmin = account?.IsAdmin == true;
+        _tickEngine.EnterWorld(Context.ConnectionId, character, isAdmin: isAdmin);
 
         _logger.LogInformation(
             "Character {CharacterName} ({CharacterId}) entered {ZoneId} at ({X:F1}, {Y:F1}) on {ConnectionId}.",

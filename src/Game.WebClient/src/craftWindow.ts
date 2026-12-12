@@ -154,11 +154,19 @@ export class CraftWindow {
                 return;
             }
             const ctx = this.stationContext;
+            const adminView = this.book.isAdminView === true;
             if (ctx) {
                 this.elements.feedback.textContent =
                     this.book.recipes.length === 0
                         ? `At ${ctx.stationName} — no craftable recipes right now.`
-                        : `Crafting at ${ctx.stationName}. Matching ${prettyStationKind(ctx.stationKind)} recipes shown first.`;
+                        : adminView
+                          ? `Admin craft view at ${ctx.stationName}. Locked / missing-resource recipes are listed but still blocked.`
+                          : `Crafting at ${ctx.stationName}. Matching ${prettyStationKind(ctx.stationKind)} recipes shown first.`;
+            } else if (adminView) {
+                this.elements.feedback.textContent =
+                    this.book.recipes.length === 0
+                        ? "No recipes in the craft catalog."
+                        : "Admin craft view — undiscovered and incomplete recipes are visible but still blocked.";
             } else {
                 this.elements.feedback.textContent =
                     this.book.recipes.length === 0
@@ -237,6 +245,10 @@ export class CraftWindow {
                     ? recipe.requiredStationKind
                     : null;
                 const matchesStation = !!prefer && (stationKind || "").toLowerCase() === prefer;
+                const isDiscovered = recipe.isDiscovered !== false;
+                const hasMaterials = recipe.hasMaterials !== false;
+                const meetsSkill = recipe.meetsSkillGate !== false;
+                const isDim = !isDiscovered || !hasMaterials || !meetsSkill;
                 const stationChip = stationKind
                     ? `<span class="craft-chip">${recipe.stationInReach ? "At" : "Need"} ${escapeHtml(stationKind)}</span>`
                     : `<span class="craft-chip">Anywhere</span>`;
@@ -249,13 +261,28 @@ export class CraftWindow {
                 const focusChip = matchesStation
                     ? `<span class="craft-chip craft-chip-focus">This station</span>`
                     : "";
+                const lockChip = !isDiscovered
+                    ? `<span class="craft-chip craft-chip-locked">Undiscovered</span>`
+                    : "";
+                const matsChip = isDiscovered && !hasMaterials
+                    ? `<span class="craft-chip craft-chip-missing">Missing mats</span>`
+                    : "";
+                const skillChip = isDiscovered && hasMaterials && !meetsSkill
+                    ? `<span class="craft-chip craft-chip-locked">Skill gate</span>`
+                    : "";
                 const blocked = recipe.blockedReason
                     ? `<p class="craft-blocked">${escapeHtml(recipe.blockedReason)}</p>`
                     : "";
                 const disabled = recipe.canAttempt && book.craftExecutionEnabled ? "" : "disabled";
-                const cardClass = matchesStation ? "craft-card craft-card-focus" : "craft-card";
+                const cardClasses = ["craft-card"];
+                if (matchesStation) {
+                    cardClasses.push("craft-card-focus");
+                }
+                if (isDim) {
+                    cardClasses.push("craft-card-dim");
+                }
                 return `
-                <article class="${cardClass}" data-recipe-id="${escapeHtml(recipe.recipeId)}">
+                <article class="${cardClasses.join(" ")}" data-recipe-id="${escapeHtml(recipe.recipeId)}">
                     <div class="craft-card-head">
                         <h3 class="craft-name">${escapeHtml(recipe.name)}</h3>
                         <span class="craft-kind">${kindLabel}</span>
@@ -263,7 +290,7 @@ export class CraftWindow {
                     <p class="craft-desc">${escapeHtml(recipe.description)}</p>
                     <p class="craft-io"><strong>In</strong> ${formatStacks(recipe, "inputs")}</p>
                     <p class="craft-io"><strong>Out</strong> ${formatStacks(recipe, "outputs")}</p>
-                    <div class="craft-chips">${stationChip}${handChip}${focusChip}${skill}<span class="craft-chip">${recipe.defaultCastSeconds.toFixed(1)}s</span></div>
+                    <div class="craft-chips">${stationChip}${handChip}${focusChip}${skill}${lockChip}${matsChip}${skillChip}<span class="craft-chip">${recipe.defaultCastSeconds.toFixed(1)}s</span></div>
                     ${blocked}
                     <button type="button" class="btn-primary craft-attempt-btn" data-recipe-id="${escapeHtml(recipe.recipeId)}" ${disabled}>Craft</button>
                 </article>`;

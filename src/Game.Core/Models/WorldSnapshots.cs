@@ -232,14 +232,20 @@ public sealed record CraftRecipeSnapshot(
     string? BlockedReason,
     IReadOnlyList<CraftIngredientSnapshot> Inputs,
     IReadOnlyList<CraftIngredientSnapshot> Outputs,
-    int SortOrder);
+    int SortOrder,
+    bool RequiresDiscovery = false,
+    bool IsDiscovered = true,
+    bool MeetsSkillGate = true,
+    bool HasMaterials = true);
 
 /// <summary>
 /// Filtered craft book for the logged-in character (soft gates + discovery).
+/// Admins receive the full catalog with locked/missing-resource cards still marked uncraftable.
 /// </summary>
 public sealed record CraftBookSnapshot(
     IReadOnlyList<CraftRecipeSnapshot> Recipes,
-    bool CraftExecutionEnabled);
+    bool CraftExecutionEnabled,
+    bool IsAdminView = false);
 
 /// <summary>
 /// One action from an equipped weapon/tool, surfaced on the 1–8 ability hotbar after bound techniques.

@@ -267,4 +267,80 @@ public sealed class CraftRecipeCatalogTests
             CraftRecipeCatalog.GetSkillVisibleRecipes(character, CraftRecipeCatalog.GetDiscoveredRecipeIds(character)),
             r => r.Id == "combine-fine-haft");
     }
+
+    [Fact]
+    public void ListingRecipes_AdminReveal_IncludesUndiscovered_NonAdminDoesNot()
+    {
+        var character = new PlayerCharacter { Id = Guid.NewGuid(), Name = "AdminLister" };
+        SkillCatalog.EnsurePlayerSkills(character);
+        // Soft gate for Fine Weapon Haft is 5 — still meet skill so discovery is the only blocker for non-admin.
+        SkillCatalog.GetOrCreate(character, SkillCatalog.Ids.Carpentry).Value = 5f;
+
+        var discovered = CraftRecipeCatalog.GetDiscoveredRecipeIds(character);
+        var playerList = CraftRecipeCatalog.GetListingRecipes(character, discovered, revealAllForAdmin: false);
+        Assert.DoesNotContain(playerList, r => r.Id == "combine-fine-haft");
+        Assert.DoesNotContain(playerList, r => r.RequiresDiscovery && !discovered.Contains(r.Id));
+
+        var adminList = CraftRecipeCatalog.GetListingRecipes(character, discovered, revealAllForAdmin: true);
+        Assert.Equal(CraftRecipeCatalog.AllRecipes.Count, adminList.Count);
+        Assert.Contains(adminList, r => r.Id == "combine-fine-haft");
+        Assert.Contains(adminList, r => r.Id == "combine-plank-bucket");
+    }
+
+    [Fact]
+    public void GetCraftBook_AdminSeesLockedAndMissingResourceCards_NonAdminDoesNot()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 20);
+        engine.LoadItemCatalog(InventoryRules.BuildStarterItemDefinitions());
+
+        var character = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "CraftViewer",
+            ZoneId = "StartingValley_Center",
+            X = -20f,
+            Y = -20f,
+            Z = 0f,
+            Stage = "Foundation"
+        };
+        SkillCatalog.EnsurePlayerSkills(character);
+        SkillCatalog.GetOrCreate(character, SkillCatalog.Ids.Carpentry).Value = 5f;
+
+        // Empty pockets — non-admin should see nothing; admin still sees full catalog as locked/missing.
+        var personal = InventoryRules.BuildDefaultPersonalContainers(character.Id, includeStarterItems: false);
+        engine.LoadPersonalContainers(character.Id, personal);
+
+        const string playerConn = "craft-book-player";
+        engine.EnterWorld(playerConn, character, isAdmin: false);
+        var playerBook = engine.GetCraftBook(playerConn);
+        Assert.NotNull(playerBook);
+        Assert.False(playerBook!.IsAdminView);
+        Assert.Empty(playerBook.Recipes);
+
+        const string adminConn = "craft-book-admin";
+        engine.EnterWorld(adminConn, character, isAdmin: true);
+        var adminBook = engine.GetCraftBook(adminConn);
+        Assert.NotNull(adminBook);
+        Assert.True(adminBook!.IsAdminView);
+        Assert.Equal(CraftRecipeCatalog.AllRecipes.Count, adminBook.Recipes.Count);
+
+        var fineHaft = Assert.Single(adminBook.Recipes, r => r.RecipeId == "combine-fine-haft");
+        Assert.True(fineHaft.RequiresDiscovery);
+        Assert.False(fineHaft.IsDiscovered);
+        Assert.False(fineHaft.HasMaterials);
+        Assert.False(fineHaft.CanAttempt);
+        Assert.Contains("Undiscovered", fineHaft.BlockedReason, StringComparison.OrdinalIgnoreCase);
+
+        var cordage = Assert.Single(adminBook.Recipes, r => r.RecipeId == "process-fiber-cordage");
+        Assert.True(cordage.IsDiscovered);
+        Assert.False(cordage.HasMaterials);
+        Assert.False(cordage.CanAttempt);
+        Assert.Contains("Missing", cordage.BlockedReason, StringComparison.OrdinalIgnoreCase);
+
+        // Visibility-only: admins still cannot start an undiscovered craft.
+        Assert.False(engine.TryCraftRecipe(adminConn, "combine-fine-haft", out var craftResult));
+        Assert.False(craftResult.Success);
+        Assert.Contains("unlock", craftResult.Message, StringComparison.OrdinalIgnoreCase);
+    }
 }
