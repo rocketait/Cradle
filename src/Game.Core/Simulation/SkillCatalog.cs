@@ -21,6 +21,17 @@ public static class SkillCatalog
         public const string Blacksmithing = "blacksmithing";
         public const string Farming = "farming";
         public const string ManaManipulation = "mana-manipulation";
+
+        // Combat
+        public const string Fighting = "fighting";
+        public const string Swords = "swords";
+        public const string Spears = "spears";
+        public const string Crushing = "crushing";
+
+        // Sacred Artist (practice scales — small from XP; larger from items/buffs later)
+        public const string MadraRegen = "madra-regen";
+        public const string ChannelToughness = "channel-toughness";
+        public const string ChannelingPower = "channeling-power";
     }
 
     private static readonly SkillDefinition[] Definitions =
@@ -63,10 +74,34 @@ public static class SkillCatalog
             "Planting seeds and tending valley flora. Soft gates planting casts; does not rewrite cultivation.",
             SkillEffectFlags.Speed | SkillEffectFlags.Yield, SoftGateLevel: 1f, SortOrder: 95),
 
-        // Display / soft XP only — does not rewrite Sacred Arts formulas.
+        // Combat — soft gates; parent Fighting shares XP from weapon lines.
+        new(Ids.Fighting, "Fighting", null,
+            "General martial practice. Feeds from every weapon hit and soft-gates deeper weapon lines.",
+            SkillEffectFlags.None, SoftGateLevel: 1f, SortOrder: 110),
+        new(Ids.Swords, "Swords", Ids.Fighting,
+            "Edge weapons: slash damage and slash resilience.",
+            SkillEffectFlags.None, SoftGateLevel: 1f, SortOrder: 120),
+        new(Ids.Spears, "Spears", Ids.Fighting,
+            "Reach weapons: thrust damage and thrust resilience.",
+            SkillEffectFlags.None, SoftGateLevel: 1f, SortOrder: 130),
+        new(Ids.Crushing, "Crushing", Ids.Fighting,
+            "Blunt weapons: crush damage and crush resilience.",
+            SkillEffectFlags.None, SoftGateLevel: 5f, RevealRequiresParentLevel: 10f, SortOrder: 140),
+
+        // Sacred Artist practice skills — small combat-scale gains from actions; items/buffs remain the large lever.
+        // Mana Manipulation stays a soft mirror for settling techniques; Channeling Power is the cast-strength scale.
         new(Ids.ManaManipulation, "Mana Manipulation", null,
-            "How readily you settle new techniques into your spirit. Gains when casting or weaving; mirrors practice already underway.",
-            SkillEffectFlags.None, SoftGateLevel: 1f, IsSacredArtsMirror: true, SortOrder: 200)
+            "How readily you settle new techniques into your spirit. Soft Madra-cost relief only — does not rewrite technique tables.",
+            SkillEffectFlags.None, SoftGateLevel: 1f, IsSacredArtsMirror: true, SortOrder: 200),
+        new(Ids.MadraRegen, "Madra Regen", null,
+            "Passive core recovery from cycling practice. Small skill ceiling — Wellspring and elixirs matter more.",
+            SkillEffectFlags.None, SoftGateLevel: 1f, SortOrder: 210),
+        new(Ids.ChannelToughness, "Channel Toughness", null,
+            "Hardening spirit channels against strain. Grows slowly by enduring heat; gear and Iron Bodies will dominate later.",
+            SkillEffectFlags.None, SoftGateLevel: 1f, SortOrder: 220),
+        new(Ids.ChannelingPower, "Channeling Power", null,
+            "How hard techniques strike when you commit Madra. Gains when casting; items and Enforcer buffs amplify further.",
+            SkillEffectFlags.None, SoftGateLevel: 1f, SortOrder: 230)
     ];
 
     private static readonly SkillActionBinding[] ActionBindings =
@@ -90,7 +125,14 @@ public static class SkillCatalog
         new(SkillActionKinds.RepairWood, Ids.Repairing, Difficulty: 1.1f, DefaultCastSeconds: ResourceDropRules.DefaultRepairCastSeconds),
         new(SkillActionKinds.RepairStone, Ids.Repairing, Difficulty: 1.15f, DefaultCastSeconds: ResourceDropRules.DefaultRepairCastSeconds),
         new(SkillActionKinds.CastTechnique, Ids.ManaManipulation, Difficulty: 0.85f),
-        new(SkillActionKinds.WeaveTechnique, Ids.ManaManipulation, Difficulty: 1.4f)
+        new(SkillActionKinds.WeaveTechnique, Ids.ManaManipulation, Difficulty: 1.4f),
+        new(SkillActionKinds.WeaponSlash, Ids.Swords, Difficulty: 1.05f),
+        new(SkillActionKinds.WeaponThrust, Ids.Spears, Difficulty: 1.05f),
+        new(SkillActionKinds.WeaponCrush, Ids.Crushing, Difficulty: 1.1f),
+        new(SkillActionKinds.MeleeHit, Ids.Fighting, Difficulty: 0.55f),
+        new(SkillActionKinds.CycleMadra, Ids.MadraRegen, Difficulty: 0.35f),
+        new(SkillActionKinds.EndureStrain, Ids.ChannelToughness, Difficulty: 0.55f),
+        new(SkillActionKinds.ChannelTechnique, Ids.ChannelingPower, Difficulty: 0.90f)
     ];
 
     private static readonly Dictionary<string, SkillDefinition> ById =

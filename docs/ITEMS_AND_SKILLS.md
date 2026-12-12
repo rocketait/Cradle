@@ -16,7 +16,12 @@ UseItemAction / BuildWorldTile
 PendingWorldAction timer (skill-scaled)  →  complete → loot / terrain / tile
         ↓
 SkillActionKinds tag  →  SkillCatalog binding  →  PlayerSkills XP + Speed/Yield/Quality
+        ↓ (optional)
+SkillStatCatalog      →  derived STR/CON/DEX/Quickness/resists / Sacred Artist scales
 ```
+
+Combat weapon hits use action ids (`slash` / `thrust` / `crush`) → `PhysicalDamageTypes` → weapon skill XP + melee power. See `PlayerStatRules` / `SkillStatCatalog`.
+
 
 | Layer | Lives in | Authoritative after first seed? |
 | --- | --- | --- |

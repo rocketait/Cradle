@@ -156,6 +156,7 @@ public static class CombatRules
 
     /// <summary>
     /// Computes final damage scaled continuously by the caster's CoreDensity rating and live <see cref="GameTuningOptions"/>.
+    /// Optional <paramref name="physicalDamageType"/> applies slash/crush/thrust resist mitigation for player targets.
     /// </summary>
     public static (float Damage, string EffectivenessTag) ComputeDamage(
         float baseDamage,
@@ -166,14 +167,35 @@ public static class CombatRules
         DamageTargetMaterial material,
         string? defenderCoreAspect = null,
         float defenderMitigation = 0f,
-        GameTuningOptions? tuning = null)
+        GameTuningOptions? tuning = null,
+        string? physicalDamageType = null,
+        float physicalResistMitigation = 0f)
     {
         var t = tuning ?? GameTuningOptions.Default;
         var densityFactor = ComputeDensityDamageMultiplier(casterCoreDensity, t);
         var (elemMult, tag) = EvaluateElementalMultiplier(attackAspect, material, defenderCoreAspect, t.WeaknessMultiplierScale);
+
+        var totalMitigation = defenderMitigation;
+        if (material == DamageTargetMaterial.Player &&
+            PhysicalDamageTypes.IsValid(physicalDamageType) &&
+            physicalResistMitigation > 0f)
+        {
+            totalMitigation += Math.Clamp(physicalResistMitigation, 0f, PlayerStatRules.MaxPhysicalResistMitigation);
+        }
+
         // defenderMitigation may be negative (Wither / overheal fragility) to amplify damage up to 1.45x.
-        var mitigation = Math.Clamp(1f - defenderMitigation, 0.25f, 1.45f);
+        var mitigation = Math.Clamp(1f - totalMitigation, 0.25f, 1.45f);
         var raw = baseDamage * t.AbilityDamageMultiplier * densityFactor * MathF.Max(0.25f, powerMultiplier) * Math.Clamp(aspectPotency, 0.25f, 1.5f) * elemMult * mitigation;
-        return (MathF.Max(1f, MathF.Round(raw, 1)), tag);
+
+        var physTag = string.Empty;
+        if (material == DamageTargetMaterial.Player &&
+            PhysicalDamageTypes.IsValid(physicalDamageType) &&
+            physicalResistMitigation >= 0.08f)
+        {
+            physTag = "RESIST";
+        }
+
+        var combinedTag = string.IsNullOrEmpty(tag) ? physTag : tag;
+        return (MathF.Max(1f, MathF.Round(raw, 1)), combinedTag);
     }
 }
