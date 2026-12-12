@@ -1430,6 +1430,9 @@ public sealed partial class TickEngine
             {
                 case ItemActionKinds.Attack:
                 {
+                    var physicalType = PhysicalDamageTypes.FromItemActionId(action.Id)
+                                       ?? PhysicalDamageTypes.Slash;
+                    var meleePower = PlayerStatRules.ResolveMeleePowerMultiplier(ch, physicalType, _tuning);
                     var (clippedRange, hitTile, hitTerrain, impactX, impactY) =
                         _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, action.Range);
                     ApplyRaySkillDamageLocked(
@@ -1437,7 +1440,7 @@ public sealed partial class TickEngine
                         core,
                         aspect,
                         action.Power,
-                        powerMultiplier: 1f,
+                        powerMultiplier: meleePower,
                         aspectPotency: 1f,
                         dirX,
                         dirY,
@@ -1446,7 +1449,20 @@ public sealed partial class TickEngine
                         hitTerrain,
                         impactX,
                         impactY,
-                        now);
+                        now,
+                        physicalType);
+
+                    // Weapon skill XP (+ parent Fighting via catalog parent share).
+                    var weaponBinding = SkillStatCatalog.GetWeaponBinding(physicalType);
+                    if (weaponBinding is not null)
+                    {
+                        GrantSkillXpLocked(player, weaponBinding.SkillActionKind);
+                    }
+                    else
+                    {
+                        GrantSkillXpLocked(player, SkillActionKinds.MeleeHit);
+                    }
+
                     message = hitTile is not null
                         ? $"{def.Name}: {action.Label} struck {hitTile.TileType}."
                         : $"{def.Name}: {action.Label}!";

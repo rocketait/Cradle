@@ -38,6 +38,17 @@ public static class SkillActionKinds
     public const string PlantSeed = "plant-seed";
     public const string CastTechnique = "cast-technique";
     public const string WeaveTechnique = "weave-technique";
+
+    // Combat
+    public const string WeaponSlash = "weapon-slash";
+    public const string WeaponThrust = "weapon-thrust";
+    public const string WeaponCrush = "weapon-crush";
+    public const string MeleeHit = "melee-hit";
+
+    // Sacred Artist practice (small skill gains; items/buffs dominate the same scales)
+    public const string CycleMadra = "cycle-madra";
+    public const string EndureStrain = "endure-strain";
+    public const string ChannelTechnique = "channel-technique";
 }
 
 /// <summary>

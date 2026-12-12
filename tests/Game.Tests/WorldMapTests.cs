@@ -475,14 +475,17 @@ public sealed class WorldMapTests
         engine.EnterWorld("conn-tune", ch);
 
         engine.TryGetCharacterState("conn-tune", out var beforeState);
-        Assert.Equal(140f, beforeState!.MaxHealth);
+        // CON (stage + Pure affinity) soft-scales MaxHealth above the Copper stage floor.
+        var expectedBefore = PlayerStatRules.ResolveMaxHealth(ch, GameTuningOptions.Default);
+        Assert.Equal(expectedBefore, beforeState!.MaxHealth);
 
         engine.UpdateTuning(hydrated);
 
-        // Online player MaxHealth immediately doubles from 140 -> 280!
+        // Online player MaxHealth rescales with PlayerHealthMultiplier (×2) and CON.
         engine.TryGetCharacterState("conn-tune", out var afterState);
-        Assert.Equal(280f, afterState!.MaxHealth);
-        Assert.Equal(280f, afterState.Health);
+        var expectedAfter = PlayerStatRules.ResolveMaxHealth(ch, hydrated);
+        Assert.Equal(expectedAfter, afterState!.MaxHealth);
+        Assert.Equal(expectedAfter, afterState.Health);
 
         // Placed WoodWall immediately scales from 180 -> 540 MaxHealth!
         var snapAfter = engine.BuildWorldSnapshotForConnection("conn-tune")!;

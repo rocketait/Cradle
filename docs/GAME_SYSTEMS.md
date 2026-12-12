@@ -136,10 +136,18 @@ Accessible via the **Cycling / Techniques toggle** inside the Character Paper Do
 - **XP:** most to the primary skill for the action; a tunable flat + % share to the parent.
 - **Effects (per skill flags):** Speed (shorter timers), Yield (more loot/dirt), Quality (stronger repairs / tougher builds). Digging has Speed+Yield, not Quality.
 - **Gates:** soft gate slows/weakens under a skill's SoftGateLevel; hard gates hide deep children (e.g. Fine Carpentry until Carpentry 20) so players don't see the far end of long lines.
-- **Sacred Arts mirror:** `Mana Manipulation` gains XP when casting/weaving but does not rewrite cultivation formulas.
+- **Sacred Arts mirror:** `Mana Manipulation` gains XP when casting/weaving; soft Madra-cost relief only — does not rewrite technique tables. Sibling practice skills (`Madra Regen`, `Channel Toughness`, `Channeling Power`) feed combat scales with **small** skill ceilings (items/buffs stay the large lever).
+- **Combat skills:** `Fighting` parent with `Swords` / `Spears` / `Crushing` children. Weapon attacks grant XP from action id (`slash`→Swords, `thrust`→Spears, `crush`→Crushing) and raise melee power + physical resists.
 - **Per-skill admin overrides** (`SkillTune:*`) and labor cast defaults live on catalog bindings; celebrations toast skill level-ups, technique mastery, and breakthroughs.
 - Client: **Skills (K)** modal with expandable tree.
 - **Extension how-to:** see [ITEMS_AND_SKILLS.md](ITEMS_AND_SKILLS.md). Material spend/deposit for any system: [INVENTORY_ACCESS.md](INVENTORY_ACCESS.md).
+
+### Player Attributes & Skill→Stat Gains (`PlayerStatRules.cs`, `SkillStatCatalog.cs`)
+- Derived (not SQL columns): **STR / CON / DEX / Quickness**, slash/crush/thrust **resists**, and Sacred Artist combat scales.
+- **Stage scaling:** base attributes rise continuously with `CoreDensity` (`10 + density/100 * 5`).
+- **Affinities:** active-core aspect mix nudges attributes/resists (Force→STR/crush, Wind→Quickness, Earth→CON, Sword→DEX/slash, Life→CON/thrust, etc.).
+- **Skill gains:** data-driven `SkillStatCatalog` (e.g. blacksmithing→STR, carpentry→DEX). Soft climb — near-zero early, full ceiling near skill 100.
+- **Wiring:** STR/weapon skills → melee `powerMultiplier`; physical resists → `CombatRules.ComputeDamage`; CON → MaxHealth + HP regen; Quickness → move speed; Channeling Power → technique/Enforcer power (via existing `TechniqueEffectCatalog` power arg); Madra Regen / Channel Toughness → passive regen & strain multipliers.
 
 ---
 
