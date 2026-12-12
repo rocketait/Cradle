@@ -66,6 +66,8 @@ public sealed partial class TickEngine
     private readonly StageRuleSetRegistry _stageRules;
     private readonly WorldMap _worldMap;
     private GameTuningOptions _tuning = GameTuningOptions.Default;
+    private IReadOnlyDictionary<string, SkillTuningEntry> _skillTuning =
+        SkillTuningStore.FromConfigDictionary(null);
     private int _tickRatePerSecond;
     private long _currentTick;
 
@@ -317,6 +319,104 @@ public sealed partial class TickEngine
 
             return _tuning;
         }
+    }
+
+    public SkillTuningStateSnapshot GetSkillTuningState()
+    {
+        lock (_simLock)
+        {
+            return new SkillTuningStateSnapshot(
+                Catalog: SkillCatalog.AllDefinitions.Select(SkillTuningStore.ToView).ToArray(),
+                Entries: SkillCatalog.AllDefinitions
+                    .Select(d => SkillTuningStore.Get(_skillTuning, d.Id))
+                    .ToArray());
+        }
+    }
+
+    public SkillTuningStateSnapshot UpdateSkillTuning(IEnumerable<SkillTuningEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        var map = new Dictionary<string, SkillTuningEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var def in SkillCatalog.AllDefinitions)
+        {
+            map[def.Id] = new SkillTuningEntry(def.Id).Sanitize();
+        }
+
+        foreach (var entry in entries)
+        {
+            var sanitized = entry.Sanitize();
+            if (string.IsNullOrWhiteSpace(sanitized.SkillId) || !map.ContainsKey(sanitized.SkillId))
+            {
+                continue;
+            }
+
+            map[sanitized.SkillId] = sanitized;
+        }
+
+        lock (_simLock)
+        {
+            _skillTuning = map;
+            return GetSkillTuningStateUnlocked();
+        }
+    }
+
+    public void LoadSkillTuningFromConfigs(IReadOnlyDictionary<string, string>? configs)
+    {
+        lock (_simLock)
+        {
+            _skillTuning = SkillTuningStore.FromConfigDictionary(configs);
+        }
+    }
+
+    private SkillTuningStateSnapshot GetSkillTuningStateUnlocked() =>
+        new(
+            Catalog: SkillCatalog.AllDefinitions.Select(SkillTuningStore.ToView).ToArray(),
+            Entries: SkillCatalog.AllDefinitions
+                .Select(d => SkillTuningStore.Get(_skillTuning, d.Id))
+                .ToArray());
+
+    private void GrantSkillXpLocked(SimulatedPlayer player, string actionKind, float difficultyScale = 1f)
+    {
+        var levelUps = SkillRules.GrantActionXp(
+            player.Character,
+            actionKind,
+            _tuning,
+            _skillTuning,
+            difficultyScale);
+        foreach (var up in levelUps)
+        {
+            EnqueueCelebrationLocked(
+                player,
+                "SkillLevelUp",
+                $"{up.SkillName} {up.NewLevel:0}!",
+                $"Your {up.SkillName} skill reached level {up.NewLevel:0}.");
+        }
+    }
+
+    private void EnqueueCelebrationLocked(
+        SimulatedPlayer player,
+        string kind,
+        string title,
+        string message)
+    {
+        if (player.PendingCelebrations.Count >= 8)
+        {
+            player.PendingCelebrations.RemoveAt(0);
+        }
+
+        player.PendingCelebrations.Add(new CelebrationNotice(kind, title, message));
+    }
+
+    private static IReadOnlyList<CelebrationNotice>? DrainCelebrationsLocked(SimulatedPlayer viewer)
+    {
+        if (viewer.PendingCelebrations.Count == 0)
+        {
+            return null;
+        }
+
+        var batch = viewer.PendingCelebrations.ToArray();
+        viewer.PendingCelebrations.Clear();
+        return batch;
     }
 
     public long StepOnce()
@@ -885,8 +985,18 @@ public sealed partial class TickEngine
             player.IsDirtyForPersistence = true;
 
             // Growing binding mastery through real-world use!
+            var masteryBefore = technique.BindingMastery;
             technique.BindingMastery = MathF.Min(100f, MathF.Round(technique.BindingMastery + 2.5f, 1));
-            SkillRules.TryGrantActionXp(ch, SkillActionKinds.CastTechnique, _tuning);
+            if (masteryBefore < 99.95f && technique.BindingMastery >= 99.95f)
+            {
+                EnqueueCelebrationLocked(
+                    player,
+                    "TechniqueMastery",
+                    $"{technique.Name} Mastered!",
+                    $"Your spirit has fully bound {technique.Name}.");
+            }
+
+            GrantSkillXpLocked(player, SkillActionKinds.CastTechnique);
 
             UpdateSwingFatigueResets(core);
 
@@ -1582,6 +1692,11 @@ public sealed partial class TickEngine
             ch.LastSeenAt = DateTime.UtcNow;
             ch.SyncMirrorsFromActiveCore();
             player.IsDirtyForPersistence = true;
+            EnqueueCelebrationLocked(
+                player,
+                "Breakthrough",
+                "Copper!",
+                $"{ch.Name} broke through to Copper — Copper Sight awakens.");
 
             updatedCharacter = ch.Clone();
             message = $"{ch.Name} broke through to Copper! Copper Sight is now active.";
@@ -1918,7 +2033,7 @@ public sealed partial class TickEngine
             player.ItemActionCooldownRemaining = MathF.Max(0f, player.ItemActionCooldownRemaining - dt);
         }
 
-        StepPendingRepairLocked(player, dt);
+        StepPendingWorldActionLocked(player, dt);
 
         if (player.CoreSwitchStressWindow > 0f)
         {
@@ -3122,11 +3237,21 @@ public sealed partial class TickEngine
             existing.ForgerShape = analysis.ForgerShape;
             existing.PathPointsJson = pathJson;
             existing.ResonanceScore = MathF.Max(existing.ResonanceScore, finalResonance);
+            var masteryBefore = existing.BindingMastery;
             existing.BindingMastery = MathF.Min(100f, MathF.Round(existing.BindingMastery + 12f * weaveQuality, 1));
             existing.MadraCost = analysis.EstimatedMadraCost;
             existing.StrainCost = analysis.EstimatedStrainCost;
             existing.PowerMultiplier = analysis.PowerMultiplier;
-            SkillRules.TryGrantActionXp(ch, SkillActionKinds.WeaveTechnique, _tuning, difficultyScale: 0.75f + weaveQuality);
+            if (masteryBefore < 99.95f && existing.BindingMastery >= 99.95f)
+            {
+                EnqueueCelebrationLocked(
+                    player,
+                    "TechniqueMastery",
+                    $"{existing.Name} Mastered!",
+                    $"Your spirit has fully bound {existing.Name}.");
+            }
+
+            GrantSkillXpLocked(player, SkillActionKinds.WeaveTechnique, difficultyScale: 0.75f + weaveQuality);
         }
         else
         {
@@ -3155,7 +3280,7 @@ public sealed partial class TickEngine
                 PowerMultiplier = analysis.PowerMultiplier,
                 CreatedAt = now
             });
-            SkillRules.TryGrantActionXp(ch, SkillActionKinds.WeaveTechnique, _tuning, difficultyScale: 0.75f + weaveQuality);
+            GrantSkillXpLocked(player, SkillActionKinds.WeaveTechnique, difficultyScale: 0.75f + weaveQuality);
         }
 
         ch.LastSeenAt = now;
@@ -3330,15 +3455,16 @@ public sealed partial class TickEngine
             ActiveEnforcer: activeEnforcerSnap,
             EquippedActions: BuildEquippedActionSnapshotsLocked(ch.Id),
             ItemActionCooldownRemaining: MathF.Round(viewer.ItemActionCooldownRemaining, 2),
-            RepairCastRemaining: viewer.PendingRepair is { RemainingSeconds: > 0f }
-                ? MathF.Round(viewer.PendingRepair.RemainingSeconds, 2)
+            RepairCastRemaining: viewer.PendingAction is { RemainingSeconds: > 0f }
+                ? MathF.Round(viewer.PendingAction.RemainingSeconds, 2)
                 : 0f,
-            RepairCastTotal: viewer.PendingRepair is { RemainingSeconds: > 0f }
-                ? MathF.Round(viewer.PendingRepair.TotalSeconds, 2)
+            RepairCastTotal: viewer.PendingAction is { RemainingSeconds: > 0f }
+                ? MathF.Round(viewer.PendingAction.TotalSeconds, 2)
                 : 0f,
-            RepairCastLabel: viewer.PendingRepair is { RemainingSeconds: > 0f }
-                ? viewer.PendingRepair.Label
-                : null);
+            RepairCastLabel: viewer.PendingAction is { RemainingSeconds: > 0f }
+                ? viewer.PendingAction.Label
+                : null,
+            Celebrations: DrainCelebrationsLocked(viewer));
 
         IReadOnlyList<VitalAuraCell>? auraCells = ruleSet.CanPerceiveVitalAura
             ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius, GetAuraRelativeZ(ch))
@@ -3456,7 +3582,8 @@ public sealed partial class TickEngine
         public float BurnSecondsRemaining { get; set; }
         public float StrikerCooldownRemaining { get; set; }
         public float ItemActionCooldownRemaining { get; set; }
-        public PendingRepairCast? PendingRepair { get; set; }
+        public PendingWorldAction? PendingAction { get; set; }
+        public List<CelebrationNotice> PendingCelebrations { get; } = new();
         public float CoreSwitchStressWindow { get; set; }
         public string AuraResonanceStatus { get; set; } = "Neutral";
         public string LastAmbientAspect { get; set; } = AuraAspects.Pure;
@@ -3544,18 +3671,35 @@ public sealed partial class TickEngine
         public float StrainReduction { get; init; }
     }
 
-    private sealed class PendingRepairCast
+    private enum PendingActionKind
     {
-        public required string ZoneId { get; init; }
-        public required int TileX { get; init; }
-        public required int TileY { get; init; }
-        public required float Z { get; init; }
-        public required string MaterialId { get; init; }
+        Repair,
+        Dig,
+        Raise,
+        Flatten,
+        Build
+    }
+
+    private sealed class PendingWorldAction
+    {
+        public required PendingActionKind Kind { get; init; }
         public required string Label { get; init; }
         public required float TotalSeconds { get; init; }
         public float RemainingSeconds { get; set; }
+        public required string ZoneId { get; init; }
+        public required float AnchorX { get; init; }
+        public required float AnchorY { get; init; }
+        public required float AnchorZ { get; init; }
+        public required float MaxReach { get; init; }
+        public int TargetX { get; init; }
+        public int TargetY { get; init; }
+        public float TargetZ { get; init; }
+        public string? MaterialId { get; init; }
         public Guid? PreferredContainerId { get; init; }
         public Guid? PreferredItemId { get; init; }
+        public string? BuildTileType { get; init; }
+        public int DirtNeeded { get; init; }
+        public int BaseDirtGain { get; init; }
     }
 
     private sealed class ActiveForgedConstruct(

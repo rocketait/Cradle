@@ -232,21 +232,25 @@ public sealed partial class TickEngine
                 .FirstOrDefault(b => string.Equals(b.PrimarySkillId, def.Id, StringComparison.OrdinalIgnoreCase))
                 ?.ActionKind;
             var mods = displayKind is not null
-                ? SkillRules.ResolveActionModifiers(character, displayKind, _tuning)
+                ? SkillRules.ResolveActionModifiers(character, displayKind, _tuning, _skillTuning)
                 : new SkillRules.ActionModifiers(1f, 1f, 1f, false);
 
             // If no binding, still show Speed/Yield/Quality progress from level for skills with those flags.
             if (displayKind is null)
             {
                 var progress01 = Math.Clamp((level - 1f) / Math.Max(1f, maxLevel - 1f), 0f, 1f);
+                var skillTune = SkillTuningStore.Get(_skillTuning, def.Id);
+                var speedBonus = SkillTuningStore.ResolveSpeedBonus(_tuning, skillTune);
+                var yieldBonus = SkillTuningStore.ResolveYieldBonus(_tuning, skillTune);
+                var qualityBonus = SkillTuningStore.ResolveQualityBonus(_tuning, skillTune);
                 var speed = def.Effects.HasFlag(SkillEffectFlags.Speed)
-                    ? 1f / (1f + progress01 * _tuning.SkillSpeedBonusAtCap)
+                    ? 1f / (1f + progress01 * speedBonus)
                     : 1f;
                 var yield = def.Effects.HasFlag(SkillEffectFlags.Yield)
-                    ? 1f + progress01 * _tuning.SkillYieldBonusAtCap
+                    ? 1f + progress01 * yieldBonus
                     : 1f;
                 var quality = def.Effects.HasFlag(SkillEffectFlags.Quality)
-                    ? 1f + progress01 * _tuning.SkillQualityBonusAtCap
+                    ? 1f + progress01 * qualityBonus
                     : 1f;
                 mods = new SkillRules.ActionModifiers(speed, yield, quality, false);
             }
@@ -597,11 +601,11 @@ public sealed partial class TickEngine
                 return false;
             }
 
-            if (player.PendingRepair is { RemainingSeconds: > 0f })
+            if (player.PendingAction is { RemainingSeconds: > 0f })
             {
                 result = new InventoryActionResult(
                     false,
-                    $"Busy repairing {player.PendingRepair.Label} ({player.PendingRepair.RemainingSeconds:0.0}s left).",
+                    $"Busy: {player.PendingAction.Label} ({player.PendingAction.RemainingSeconds:0.0}s left).",
                     BuildInventorySnapshotLocked(player));
                 return false;
             }
@@ -712,123 +716,20 @@ public sealed partial class TickEngine
                 case ItemActionKinds.Flatten:
                 case ItemActionKinds.Raise:
                 {
-                    var sculptMode = action.Kind switch
-                    {
-                        ItemActionKinds.Flatten => TerrainSculptModes.Flatten,
-                        ItemActionKinds.Raise => TerrainSculptModes.Raise,
-                        _ => TerrainSculptModes.Lower
-                    };
-                    var targetX = (int)MathF.Round(ch.X + dirX * MathF.Max(1f, action.Range));
-                    var targetY = (int)MathF.Round(ch.Y + dirY * MathF.Max(1f, action.Range));
-                    var currentZ = _worldMap.GetTerrainVertexZ(ch.ZoneId, targetX, targetY);
-
-                    var dirtNeeded = 0;
-                    var dirtGained = 0;
-                    if (sculptMode == TerrainSculptModes.Raise)
-                    {
-                        dirtNeeded = ResourceDropRules.DirtPerSculptStep;
-                    }
-                    else if (sculptMode == TerrainSculptModes.Lower)
-                    {
-                        dirtGained = SkillRules.ScaleYieldQuantity(
-                            ch,
-                            SkillActionKinds.Dig,
-                            ResourceDropRules.DirtPerSculptStep,
-                            _tuning);
-                    }
-                    else
-                    {
-                        var flatZ = WorldTileTypes.SnapZ(
-                            Math.Clamp(currentZ, TerrainHeightmap.MinSculptedZ, TerrainHeightmap.MaxSculptedZ));
-                        var samples = new List<(float, float)>(9);
-                        for (var dx = -1; dx <= 1; dx++)
-                        {
-                            for (var dy = -1; dy <= 1; dy++)
-                            {
-                                samples.Add((_worldMap.GetTerrainVertexZ(ch.ZoneId, targetX + dx, targetY + dy), flatZ));
-                            }
-                        }
-
-                        (dirtGained, dirtNeeded) = ResourceDropRules.FlattenDirtExchange(samples);
-                        if (dirtGained > 0)
-                        {
-                            dirtGained = SkillRules.ScaleYieldQuantity(
-                                ch,
-                                SkillActionKinds.Flatten,
-                                dirtGained,
-                                _tuning);
-                        }
-                    }
-
-                    if (dirtNeeded > 0 &&
-                        !TryConsumeMaterialInRangeLocked(
+                    if (!TryBeginSculptCastLocked(
                             player,
-                            ResourceDropRules.DirtId,
-                            dirtNeeded,
-                            InventoryRules.WorldContainerReachDistance,
-                            out _,
-                            out var dirtErr))
+                            action.Kind,
+                            action.Label,
+                            action.Range,
+                            action.CastSeconds > 0f ? action.CastSeconds : null,
+                            dirX,
+                            dirY,
+                            out result))
                     {
-                        result = new InventoryActionResult(
-                            false,
-                            dirtErr ?? $"Need {dirtNeeded}× Dirt in reach to {action.Label.ToLowerInvariant()}.",
-                            BuildInventorySnapshotLocked(player));
                         return false;
                     }
 
-                    var sculpt = _worldMap.SculptTerrain(ch.ZoneId, targetX, targetY, sculptMode, currentZ);
-                    terrainUpserted = sculpt.Upserted;
-                    terrainRemoved = sculpt.Removed;
-
-                    foreach (var other in _players.Values)
-                    {
-                        var och = other.Character;
-                        if (!string.Equals(och.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
-
-                        if (MathF.Abs(och.X - targetX) <= 2.2f && MathF.Abs(och.Y - targetY) <= 2.2f)
-                        {
-                            if (!_worldMap.TryFindSupportZ(och.ZoneId, och.X, och.Y, och.Z, out var adjustedZ))
-                            {
-                                adjustedZ = _worldMap.GetTerrainHeight(och.ZoneId, och.X, och.Y);
-                            }
-                            och.Z = MathF.Round(adjustedZ, 3);
-                            other.IsDirtyForPersistence = true;
-                        }
-                    }
-
-                    var dirtNote = "";
-                    if (dirtGained > 0)
-                    {
-                        TryDepositLootLocked(
-                            player,
-                            ResourceDropRules.DirtId,
-                            dirtGained,
-                            dropX: targetX + 0.5f,
-                            dropY: targetY + 0.5f,
-                            dropZ: currentZ,
-                            out var dirtDest,
-                            out var depositMsg);
-                        dirtNote = dirtDest is not null
-                            ? $" +{dirtGained} Dirt → {dirtDest.Name}."
-                            : $" {depositMsg}";
-                    }
-                    else if (dirtNeeded > 0)
-                    {
-                        dirtNote = $" Spent {dirtNeeded} Dirt.";
-                    }
-
-                    var digActionKind = action.Kind switch
-                    {
-                        ItemActionKinds.Flatten => SkillActionKinds.Flatten,
-                        ItemActionKinds.Raise => SkillActionKinds.Raise,
-                        _ => SkillActionKinds.Dig
-                    };
-                    SkillRules.TryGrantActionXp(ch, digActionKind, _tuning);
-                    message = $"{def.Name}: {action.Label} at ({targetX}, {targetY}).{dirtNote}";
-                    break;
+                    return true;
                 }
                 case ItemActionKinds.Build:
                 {
@@ -914,12 +815,12 @@ public sealed partial class TickEngine
             var cooldown = action.CooldownSeconds;
             if (cooldownKind is not null)
             {
-                cooldown = SkillRules.ScaleDuration(ch, cooldownKind, cooldown, _tuning);
+                cooldown = SkillRules.ScaleDuration(ch, cooldownKind, cooldown, _tuning, _skillTuning);
             }
 
             if (string.Equals(action.Kind, ItemActionKinds.Mine, StringComparison.OrdinalIgnoreCase))
             {
-                SkillRules.TryGrantActionXp(ch, SkillActionKinds.Mine, _tuning);
+                GrantSkillXpLocked(player, SkillActionKinds.Mine);
             }
 
             player.ItemActionCooldownRemaining = cooldown;
@@ -2265,11 +2166,11 @@ public sealed partial class TickEngine
             return false;
         }
 
-        if (player.PendingRepair is { RemainingSeconds: > 0f })
+        if (player.PendingAction is { RemainingSeconds: > 0f })
         {
             result = new InventoryActionResult(
                 false,
-                $"Already repairing {player.PendingRepair.Label} ({player.PendingRepair.RemainingSeconds:0.0}s left).",
+                $"Busy: {player.PendingAction.Label} ({player.PendingAction.RemainingSeconds:0.0}s left).",
                 BuildInventorySnapshotLocked(player));
             return false;
         }
@@ -2324,30 +2225,33 @@ public sealed partial class TickEngine
         }
 
         var hammer = FindEquippedRepairToolLocked(ch.Id);
-        var duration = castSeconds
-            ?? hammer?.Action.CastSeconds
-            ?? ResourceDropRules.DefaultRepairCastSeconds;
-        if (duration < 0.05f)
-        {
-            duration = ResourceDropRules.DefaultRepairCastSeconds;
-        }
-
         var repairKind = string.Equals(materialId, ResourceDropRules.RoughStoneId, StringComparison.OrdinalIgnoreCase)
             ? SkillActionKinds.RepairStone
             : SkillActionKinds.RepairWood;
-        duration = SkillRules.ScaleDuration(ch, repairKind, duration, _tuning);
+        var duration = SkillRules.ResolveActionCastSeconds(
+            ch,
+            repairKind,
+            _tuning,
+            _skillTuning,
+            castSeconds ?? hammer?.Action.CastSeconds);
 
-        var label = tile.TileType;
-        player.PendingRepair = new PendingRepairCast
+        var label = $"Repairing {tile.TileType}";
+        var reach = MathF.Max(InventoryRules.WorldContainerReachDistance, 2.2f);
+        player.PendingAction = new PendingWorldAction
         {
-            ZoneId = tile.ZoneId,
-            TileX = tile.TileX,
-            TileY = tile.TileY,
-            Z = tile.Z,
-            MaterialId = materialId,
+            Kind = PendingActionKind.Repair,
             Label = label,
             TotalSeconds = duration,
             RemainingSeconds = duration,
+            ZoneId = tile.ZoneId,
+            AnchorX = tile.TileX + 0.5f,
+            AnchorY = tile.TileY + 0.5f,
+            AnchorZ = tile.Z,
+            MaxReach = reach,
+            TargetX = tile.TileX,
+            TargetY = tile.TileY,
+            TargetZ = tile.Z,
+            MaterialId = materialId,
             PreferredContainerId = source.Id,
             PreferredItemId = stack.Id
         };
@@ -2355,29 +2259,43 @@ public sealed partial class TickEngine
         ch.LastSeenAt = DateTime.UtcNow;
         result = new InventoryActionResult(
             true,
-            $"Repairing {label}… ({duration:0.0}s)",
+            $"{label}… ({duration:0.0}s)",
             BuildInventorySnapshotLocked(player));
         return true;
     }
 
-    private void StepPendingRepairLocked(SimulatedPlayer player, float dt)
+    private void StepPendingWorldActionLocked(SimulatedPlayer player, float dt)
     {
-        var pending = player.PendingRepair;
+        var pending = player.PendingAction;
         if (pending is null)
         {
             return;
         }
 
-        if (player.RespawnSecondsRemaining > 0f || FindEquippedRepairToolLocked(player.Character.Id) is null)
+        if (player.RespawnSecondsRemaining > 0f)
         {
-            player.PendingRepair = null;
+            player.PendingAction = null;
             return;
         }
 
-        var tile = FindRepairTargetTileLocked(pending);
-        if (tile is null || tile.Health >= tile.MaxHealth - 0.05f || !IsWithinRepairReach(player.Character, tile))
+        var ch = player.Character;
+        if (!IsWithinActionReach(ch, pending))
         {
-            player.PendingRepair = null;
+            player.PendingAction = null;
+            return;
+        }
+
+        if (pending.Kind == PendingActionKind.Repair &&
+            FindEquippedRepairToolLocked(ch.Id) is null)
+        {
+            player.PendingAction = null;
+            return;
+        }
+
+        if (pending.Kind == PendingActionKind.Build &&
+            FindEquippedToolWithActionLocked(ch.Id, ItemActionKinds.Build) is null)
+        {
+            player.PendingAction = null;
             return;
         }
 
@@ -2387,7 +2305,49 @@ public sealed partial class TickEngine
             return;
         }
 
-        player.PendingRepair = null;
+        player.PendingAction = null;
+        CompletePendingWorldActionLocked(player, pending);
+    }
+
+    private static bool IsWithinActionReach(PlayerCharacter ch, PendingWorldAction pending)
+    {
+        if (!string.Equals(ch.ZoneId, pending.ZoneId, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var dx = ch.X - pending.AnchorX;
+        var dy = ch.Y - pending.AnchorY;
+        var reach = pending.MaxReach;
+        return dx * dx + dy * dy <= reach * reach &&
+               MathF.Abs(ch.Z - pending.AnchorZ) <= InventoryRules.WorldContainerMaxVerticalDelta + 0.6f;
+    }
+
+    private void CompletePendingWorldActionLocked(SimulatedPlayer player, PendingWorldAction pending)
+    {
+        switch (pending.Kind)
+        {
+            case PendingActionKind.Repair:
+                CompletePendingRepairLocked(player, pending);
+                break;
+            case PendingActionKind.Dig:
+            case PendingActionKind.Raise:
+            case PendingActionKind.Flatten:
+                CompletePendingSculptLocked(player, pending);
+                break;
+            case PendingActionKind.Build:
+                CompletePendingBuildLocked(player, pending);
+                break;
+        }
+    }
+
+    private void CompletePendingRepairLocked(SimulatedPlayer player, PendingWorldAction pending)
+    {
+        var tile = FindRepairTargetTileLocked(pending);
+        if (tile is null || tile.Health >= tile.MaxHealth - 0.05f || pending.MaterialId is null)
+        {
+            return;
+        }
 
         InventoryContainer? preferredContainer = null;
         InventoryItem? preferredItem = null;
@@ -2407,7 +2367,6 @@ public sealed partial class TickEngine
             out _,
             out _))
         {
-            // Validation failed at finish (material gone, etc.) — cast simply ends.
             return;
         }
 
@@ -2420,19 +2379,19 @@ public sealed partial class TickEngine
         }
     }
 
-    private WorldTile? FindRepairTargetTileLocked(PendingRepairCast pending)
+    private WorldTile? FindRepairTargetTileLocked(PendingWorldAction pending)
     {
         var nearby = _worldMap.GetTilesInRadius(
             pending.ZoneId,
-            pending.TileX + 0.5f,
-            pending.TileY + 0.5f,
-            pending.Z,
+            pending.TargetX + 0.5f,
+            pending.TargetY + 0.5f,
+            pending.TargetZ,
             0.2f,
             0.2f);
         return nearby.FirstOrDefault(t =>
-            t.TileX == pending.TileX &&
-            t.TileY == pending.TileY &&
-            MathF.Abs(t.Z - pending.Z) < 0.02f);
+            t.TileX == pending.TargetX &&
+            t.TileY == pending.TargetY &&
+            MathF.Abs(t.Z - pending.TargetZ) < 0.02f);
     }
 
     private (InventoryItem Item, ItemDefinition Def, ItemActionSpec Action)? FindEquippedRepairToolLocked(Guid characterId)
@@ -2519,7 +2478,8 @@ public sealed partial class TickEngine
             ch,
             repairKind,
             ResourceDropRules.RepairHealthPerItem,
-            _tuning);
+            _tuning,
+            _skillTuning);
 
         if (!_worldMap.TryRestoreTileHealth(tile.ZoneId, tile.TileX, tile.TileY, tile.Z, healAmount, out repairedTile) ||
             repairedTile is null)
@@ -2532,7 +2492,7 @@ public sealed partial class TickEngine
 
         _dirtyUpsertedTiles.Add(repairedTile);
         ConsumeOneLocked(source, stack);
-        SkillRules.TryGrantActionXp(ch, repairKind, _tuning);
+        GrantSkillXpLocked(player, repairKind);
         ch.LastSeenAt = DateTime.UtcNow;
         player.IsDirtyForPersistence = true;
 
@@ -2614,7 +2574,12 @@ public sealed partial class TickEngine
             var qty = drop.Quantity;
             if (striker is not null && actionKind is not null)
             {
-                qty = SkillRules.ScaleYieldQuantity(striker.Character, actionKind, qty, _tuning);
+                qty = SkillRules.ScaleYieldQuantity(
+                    striker.Character,
+                    actionKind,
+                    qty,
+                    _tuning,
+                    _skillTuning);
             }
             else if (_tuning.LootDropRateMultiplier is > 0f and not 1f)
             {
@@ -2629,7 +2594,7 @@ public sealed partial class TickEngine
 
         if (striker is not null && actionKind is not null)
         {
-            SkillRules.TryGrantActionXp(striker.Character, actionKind, _tuning);
+            GrantSkillXpLocked(striker, actionKind);
             striker.IsDirtyForPersistence = true;
         }
     }
@@ -3036,8 +3001,276 @@ public sealed partial class TickEngine
         return results;
     }
 
+    private bool TryBeginSculptCastLocked(
+        SimulatedPlayer player,
+        string itemActionKind,
+        string actionLabel,
+        float actionRange,
+        float? explicitCastSeconds,
+        float dirX,
+        float dirY,
+        out InventoryActionResult result)
+    {
+        var ch = player.Character;
+        if (player.PendingAction is { RemainingSeconds: > 0f })
+        {
+            result = new InventoryActionResult(
+                false,
+                $"Busy: {player.PendingAction.Label} ({player.PendingAction.RemainingSeconds:0.0}s left).",
+                BuildInventorySnapshotLocked(player));
+            return false;
+        }
+
+        var pendingKind = itemActionKind switch
+        {
+            ItemActionKinds.Flatten => PendingActionKind.Flatten,
+            ItemActionKinds.Raise => PendingActionKind.Raise,
+            _ => PendingActionKind.Dig
+        };
+        var skillKind = pendingKind switch
+        {
+            PendingActionKind.Flatten => SkillActionKinds.Flatten,
+            PendingActionKind.Raise => SkillActionKinds.Raise,
+            _ => SkillActionKinds.Dig
+        };
+
+        var targetX = (int)MathF.Round(ch.X + dirX * MathF.Max(1f, actionRange));
+        var targetY = (int)MathF.Round(ch.Y + dirY * MathF.Max(1f, actionRange));
+        var currentZ = _worldMap.GetTerrainVertexZ(ch.ZoneId, targetX, targetY);
+
+        var dirtNeeded = 0;
+        var baseDirtGain = 0;
+        if (pendingKind == PendingActionKind.Raise)
+        {
+            dirtNeeded = ResourceDropRules.DirtPerSculptStep;
+        }
+        else if (pendingKind == PendingActionKind.Dig)
+        {
+            baseDirtGain = ResourceDropRules.DirtPerSculptStep;
+        }
+        else
+        {
+            var flatZ = WorldTileTypes.SnapZ(
+                Math.Clamp(currentZ, TerrainHeightmap.MinSculptedZ, TerrainHeightmap.MaxSculptedZ));
+            var samples = new List<(float, float)>(9);
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    samples.Add((_worldMap.GetTerrainVertexZ(ch.ZoneId, targetX + dx, targetY + dy), flatZ));
+                }
+            }
+
+            (baseDirtGain, dirtNeeded) = ResourceDropRules.FlattenDirtExchange(samples);
+        }
+
+        // Soft-check materials at start; consume on completion so canceling doesn't spend Dirt.
+        if (dirtNeeded > 0)
+        {
+            var available = CountMaterialInRangeLocked(player, ResourceDropRules.DirtId, InventoryRules.WorldContainerReachDistance);
+            if (available < dirtNeeded)
+            {
+                result = new InventoryActionResult(
+                    false,
+                    $"Need {dirtNeeded}× Dirt in reach to {actionLabel.ToLowerInvariant()}.",
+                    BuildInventorySnapshotLocked(player));
+                return false;
+            }
+        }
+
+        var duration = SkillRules.ResolveActionCastSeconds(
+            ch,
+            skillKind,
+            _tuning,
+            _skillTuning,
+            explicitCastSeconds);
+        var label = $"{actionLabel} ({targetX}, {targetY})";
+        var reach = MathF.Max(actionRange + 0.75f, InventoryRules.WorldContainerReachDistance);
+        player.PendingAction = new PendingWorldAction
+        {
+            Kind = pendingKind,
+            Label = label,
+            TotalSeconds = duration,
+            RemainingSeconds = duration,
+            ZoneId = ch.ZoneId,
+            AnchorX = targetX + 0.5f,
+            AnchorY = targetY + 0.5f,
+            AnchorZ = currentZ,
+            MaxReach = reach,
+            TargetX = targetX,
+            TargetY = targetY,
+            TargetZ = currentZ,
+            DirtNeeded = dirtNeeded,
+            BaseDirtGain = baseDirtGain
+        };
+
+        ch.LastSeenAt = DateTime.UtcNow;
+        result = new InventoryActionResult(
+            true,
+            $"{label}… ({duration:0.0}s)",
+            BuildInventorySnapshotLocked(player));
+        return true;
+    }
+
+    private int CountMaterialInRangeLocked(SimulatedPlayer player, string itemId, float reach) =>
+        CollectMaterialSourcesInRangeLocked(player, itemId, reach)
+            .Sum(c => c.Items
+                .Where(i => string.Equals(i.ItemDefinitionId, itemId, StringComparison.OrdinalIgnoreCase))
+                .Sum(i => i.Quantity));
+
+    private void CompletePendingSculptLocked(SimulatedPlayer player, PendingWorldAction pending)
+    {
+        var ch = player.Character;
+        var sculptMode = pending.Kind switch
+        {
+            PendingActionKind.Flatten => TerrainSculptModes.Flatten,
+            PendingActionKind.Raise => TerrainSculptModes.Raise,
+            _ => TerrainSculptModes.Lower
+        };
+        var skillKind = pending.Kind switch
+        {
+            PendingActionKind.Flatten => SkillActionKinds.Flatten,
+            PendingActionKind.Raise => SkillActionKinds.Raise,
+            _ => SkillActionKinds.Dig
+        };
+
+        if (pending.DirtNeeded > 0 &&
+            !TryConsumeMaterialInRangeLocked(
+                player,
+                ResourceDropRules.DirtId,
+                pending.DirtNeeded,
+                InventoryRules.WorldContainerReachDistance,
+                out _,
+                out _))
+        {
+            return;
+        }
+
+        var sculpt = _worldMap.SculptTerrain(
+            pending.ZoneId,
+            pending.TargetX,
+            pending.TargetY,
+            sculptMode,
+            pending.TargetZ);
+        foreach (var v in sculpt.Upserted)
+        {
+            _dirtyTerrainVertices.Add(v);
+        }
+
+        foreach (var other in _players.Values)
+        {
+            var och = other.Character;
+            if (!string.Equals(och.ZoneId, pending.ZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (MathF.Abs(och.X - pending.TargetX) <= 2.2f && MathF.Abs(och.Y - pending.TargetY) <= 2.2f)
+            {
+                if (!_worldMap.TryFindSupportZ(och.ZoneId, och.X, och.Y, och.Z, out var adjustedZ))
+                {
+                    adjustedZ = _worldMap.GetTerrainHeight(och.ZoneId, och.X, och.Y);
+                }
+
+                och.Z = MathF.Round(adjustedZ, 3);
+                other.IsDirtyForPersistence = true;
+            }
+        }
+
+        var dirtGained = pending.BaseDirtGain;
+        if (dirtGained > 0)
+        {
+            dirtGained = SkillRules.ScaleYieldQuantity(ch, skillKind, dirtGained, _tuning, _skillTuning);
+            TryDepositLootLocked(
+                player,
+                ResourceDropRules.DirtId,
+                dirtGained,
+                dropX: pending.TargetX + 0.5f,
+                dropY: pending.TargetY + 0.5f,
+                dropZ: pending.TargetZ,
+                out _,
+                out _);
+        }
+
+        GrantSkillXpLocked(player, skillKind);
+        ch.LastSeenAt = DateTime.UtcNow;
+        player.IsDirtyForPersistence = true;
+        player.ItemActionCooldownRemaining = MathF.Max(player.ItemActionCooldownRemaining, 0.35f);
+    }
+
+    private void CompletePendingBuildLocked(SimulatedPlayer player, PendingWorldAction pending)
+    {
+        if (string.IsNullOrWhiteSpace(pending.BuildTileType) || pending.MaterialId is null)
+        {
+            return;
+        }
+
+        var cost = ResourceDropRules.BuildCostFor(pending.BuildTileType);
+        if (cost is null)
+        {
+            return;
+        }
+
+        var ch = player.Character;
+        var reach = InventoryRules.WorldContainerReachDistance;
+        var existing = _worldMap.GetTilesInRadius(
+                pending.ZoneId,
+                pending.TargetX + 0.5f,
+                pending.TargetY + 0.5f,
+                pending.TargetZ,
+                0.2f,
+                0.2f)
+            .FirstOrDefault(t =>
+                t.TileX == pending.TargetX &&
+                t.TileY == pending.TargetY &&
+                MathF.Abs(t.Z - pending.TargetZ) < 0.02f);
+        if (existing is not null &&
+            !string.Equals(existing.TileType, "Empty", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (!TryConsumeMaterialInRangeLocked(
+                player,
+                cost.Value.ItemId,
+                cost.Value.Quantity,
+                reach,
+                out _,
+                out _))
+        {
+            return;
+        }
+
+        var placedTile = _worldMap.SetTile(
+            pending.ZoneId,
+            pending.TargetX,
+            pending.TargetY,
+            pending.TargetZ,
+            WorldTileTypes.Normalize(pending.BuildTileType));
+        if (placedTile is null)
+        {
+            return;
+        }
+
+        var buildKind = string.Equals(cost.Value.ItemId, ResourceDropRules.RoughStoneId, StringComparison.OrdinalIgnoreCase)
+            ? SkillActionKinds.BuildStone
+            : SkillActionKinds.BuildWood;
+        var quality = SkillRules.ScaleQualityAmount(ch, buildKind, 1f, _tuning, _skillTuning);
+        if (quality > 1.01f && placedTile.MaxHealth > 0f)
+        {
+            placedTile.MaxHealth = MathF.Round(placedTile.MaxHealth * quality, 1);
+            placedTile.Health = placedTile.MaxHealth;
+        }
+
+        GrantSkillXpLocked(player, buildKind);
+        _dirtyUpsertedTiles.Add(placedTile);
+        ch.LastSeenAt = DateTime.UtcNow;
+        player.IsDirtyForPersistence = true;
+        player.ItemActionCooldownRemaining = MathF.Max(player.ItemActionCooldownRemaining, 0.45f);
+    }
+
     /// <summary>
-    /// Player hammer build: spends stone/wood in reach and places a structure tile.
+    /// Player hammer build: starts a timed cast, then spends stone/wood and places the structure.
     /// </summary>
     public bool TryPlayerBuildTile(
         string connectionId,
@@ -3062,6 +3295,15 @@ public sealed partial class TickEngine
             if (player.RespawnSecondsRemaining > 0f)
             {
                 result = new InventoryActionResult(false, "Cannot build while knocked out.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            if (player.PendingAction is { RemainingSeconds: > 0f })
+            {
+                result = new InventoryActionResult(
+                    false,
+                    $"Busy: {player.PendingAction.Label} ({player.PendingAction.RemainingSeconds:0.0}s left).",
+                    BuildInventorySnapshotLocked(player));
                 return false;
             }
 
@@ -3093,7 +3335,6 @@ public sealed partial class TickEngine
                 return false;
             }
 
-            // Block stacking on occupied solid tiles (allow replacing Empty / missing).
             var existing = _worldMap.GetTilesInRadius(ch.ZoneId, tileX + 0.5f, tileY + 0.5f, snappedZ, 0.2f, 0.2f)
                 .FirstOrDefault(t => t.TileX == tileX && t.TileY == tileY && MathF.Abs(t.Z - snappedZ) < 0.02f);
             if (existing is not null &&
@@ -3106,55 +3347,45 @@ public sealed partial class TickEngine
                 return false;
             }
 
-            if (!TryConsumeMaterialInRangeLocked(
-                    player,
-                    cost.Value.ItemId,
-                    cost.Value.Quantity,
-                    reach,
-                    out var spentFrom,
-                    out var spendErr))
+            var available = CountMaterialInRangeLocked(player, cost.Value.ItemId, reach);
+            if (available < cost.Value.Quantity)
             {
                 var matName = _itemCatalog.TryGetValue(cost.Value.ItemId, out var mat) ? mat.Name : cost.Value.ItemId;
                 result = new InventoryActionResult(
                     false,
-                    spendErr ?? $"Need {cost.Value.Quantity}× {matName} in reach to build that.",
+                    $"Need {cost.Value.Quantity}× {matName} in reach to build that.",
                     BuildInventorySnapshotLocked(player));
-                return false;
-            }
-
-            placedTile = _worldMap.SetTile(ch.ZoneId, tileX, tileY, snappedZ, WorldTileTypes.Normalize(tileType));
-            if (placedTile is null)
-            {
-                result = new InventoryActionResult(false, "Could not place that structure.", BuildInventorySnapshotLocked(player));
                 return false;
             }
 
             var buildKind = string.Equals(cost.Value.ItemId, ResourceDropRules.RoughStoneId, StringComparison.OrdinalIgnoreCase)
                 ? SkillActionKinds.BuildStone
                 : SkillActionKinds.BuildWood;
-            var quality = SkillRules.ScaleQualityAmount(ch, buildKind, 1f, _tuning);
-            if (quality > 1.01f && placedTile.MaxHealth > 0f)
+            var duration = SkillRules.ResolveActionCastSeconds(ch, buildKind, _tuning, _skillTuning);
+            var label = $"Building {WorldTileTypes.Normalize(tileType)}";
+            player.PendingAction = new PendingWorldAction
             {
-                placedTile.MaxHealth = MathF.Round(placedTile.MaxHealth * quality, 1);
-                placedTile.Health = placedTile.MaxHealth;
-            }
+                Kind = PendingActionKind.Build,
+                Label = label,
+                TotalSeconds = duration,
+                RemainingSeconds = duration,
+                ZoneId = ch.ZoneId,
+                AnchorX = tileX + 0.5f,
+                AnchorY = tileY + 0.5f,
+                AnchorZ = snappedZ,
+                MaxReach = reach,
+                TargetX = tileX,
+                TargetY = tileY,
+                TargetZ = snappedZ,
+                BuildTileType = WorldTileTypes.Normalize(tileType),
+                MaterialId = cost.Value.ItemId,
+                DirtNeeded = cost.Value.Quantity
+            };
 
-            SkillRules.TryGrantActionXp(ch, buildKind, _tuning);
-            _dirtyUpsertedTiles.Add(placedTile);
             ch.LastSeenAt = DateTime.UtcNow;
-            player.IsDirtyForPersistence = true;
-
-            var touched = new List<InventoryContainer>();
-            if (spentFrom is not null)
-            {
-                touched.Add(spentFrom.Clone());
-            }
-
-            modifiedContainers = touched;
-            var spentName = _itemCatalog.TryGetValue(cost.Value.ItemId, out var used) ? used.Name : cost.Value.ItemId;
             result = new InventoryActionResult(
                 true,
-                $"Built {placedTile.TileType} (−{cost.Value.Quantity}× {spentName}).",
+                $"{label}… ({duration:0.0}s)",
                 BuildInventorySnapshotLocked(player));
             return true;
         }

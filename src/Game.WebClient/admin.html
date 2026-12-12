@@ -373,6 +373,65 @@
             <p id="admin-tuning-message" class="feedback"></p>
         </section>
 
+        <!-- Per-Skill Tuning (overrides globals for individual trade skills) -->
+        <section class="panel admin-panel-full">
+            <div class="panel-header-row">
+                <div>
+                    <h2>Per-Skill Tuning</h2>
+                    <span class="meta">Overrides for each trade skill &bull; Blank = use global Trade Skills &amp; Loot values &bull; Saved under <code>SkillTune:*</code></span>
+                </div>
+            </div>
+
+            <div class="skill-tune-shell">
+                <div class="skill-tune-list-col">
+                    <label class="field-label" for="admin-skill-tune-select">Skill</label>
+                    <select id="admin-skill-tune-select" class="compact-select skill-tune-select" size="10"></select>
+                </div>
+                <form id="admin-skill-tune-form" class="skill-tune-form">
+                    <p id="admin-skill-tune-desc" class="tuning-hint">Select a skill to edit its XP and effect overrides.</p>
+                    <div class="tuning-grid">
+                        <label class="tuning-field">
+                            <span class="field-label">XP Gain (&times;)</span>
+                            <input id="skill-tune-xp" type="number" inputmode="decimal" min="0" max="100" step="any" value="1" required />
+                            <span class="tuning-hint">Stacks with global Skill XP Gain</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Speed Bonus at Cap</span>
+                            <input id="skill-tune-speed" type="number" inputmode="decimal" min="0" max="5" step="any" placeholder="(global)" />
+                            <span class="tuning-hint">Leave blank to use global</span>
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Yield Bonus at Cap</span>
+                            <input id="skill-tune-yield" type="number" inputmode="decimal" min="0" max="5" step="any" placeholder="(global)" />
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Quality Bonus at Cap</span>
+                            <input id="skill-tune-quality" type="number" inputmode="decimal" min="0" max="5" step="any" placeholder="(global)" />
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Soft Gate Level</span>
+                            <input id="skill-tune-soft-gate-level" type="number" inputmode="decimal" min="1" max="200" step="any" placeholder="(catalog)" />
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Soft Gate Penalty</span>
+                            <input id="skill-tune-soft-gate-penalty" type="number" inputmode="decimal" min="1" max="5" step="any" placeholder="(global)" />
+                        </label>
+                        <label class="tuning-field">
+                            <span class="field-label">Base Cast Seconds</span>
+                            <input id="skill-tune-cast" type="number" inputmode="decimal" min="0.05" max="60" step="any" placeholder="(action default)" />
+                            <span class="tuning-hint">Labor timer baseline before skill speed</span>
+                        </label>
+                    </div>
+                    <div class="tuning-actions">
+                        <button type="submit" class="btn-primary">Save Skill Overrides</button>
+                        <button type="button" id="admin-skill-tune-clear-btn" class="btn-secondary">Clear Overrides</button>
+                        <button type="button" id="admin-skill-tune-reload-btn" class="btn-secondary">Reload</button>
+                    </div>
+                </form>
+            </div>
+            <p id="admin-skill-tune-message" class="feedback"></p>
+        </section>
+
         <!-- Vital Aura Field Spawner Panel (live world injection until aura-generating world items land) -->
         <section class="panel admin-panel-full">
             <div class="panel-header-row">

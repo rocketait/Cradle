@@ -5,6 +5,8 @@ import {
     GameTuningDto,
     PlayerCharacterDto,
     ServerSettingsDto,
+    SkillTuningEntryDto,
+    SkillTuningStateDto,
     TuningStateDto,
     WorldAuraSourceDto
 } from "./models.js";
@@ -267,6 +269,25 @@ export async function adminDeleteTuningPreset(
         }
     );
     return parseJsonOrThrow<TuningStateDto>(response);
+}
+
+export async function adminGetSkillTuning(adminAccountId: string): Promise<SkillTuningStateDto> {
+    const response = await fetch("/api/admin/skill-tuning", {
+        headers: adminHeaders(adminAccountId)
+    });
+    return parseJsonOrThrow<SkillTuningStateDto>(response);
+}
+
+export async function adminUpdateSkillTuning(
+    adminAccountId: string,
+    entries: SkillTuningEntryDto[]
+): Promise<SkillTuningStateDto> {
+    const response = await fetch("/api/admin/skill-tuning", {
+        method: "PUT",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify({ entries })
+    });
+    return parseJsonOrThrow<SkillTuningStateDto>(response);
 }
 
 export async function adminUpdateCultivation(

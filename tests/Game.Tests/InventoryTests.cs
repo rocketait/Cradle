@@ -436,7 +436,15 @@ public sealed class InventoryTests
             out _));
         Assert.True(digRes.Success);
         Assert.Contains("Dig", digRes.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.NotEmpty(upserted);
+        Assert.Empty(upserted); // Dig now winds up on an action timer before sculpting.
+        for (var i = 0; i < 60; i++)
+        {
+            engine.StepOnce();
+        }
+
+        Assert.Contains(
+            engine.GetCharacterInventory("conn-tools")!.Containers.SelectMany(c => c.Items),
+            i => i.ItemDefinitionId == ResourceDropRules.DirtId && i.Quantity >= 1);
 
         Assert.True(engine.TryUnequipItem("conn-tools", equippedShovel.ItemId, null, out var unequipRes, out _));
         Assert.True(unequipRes.Success);
@@ -484,7 +492,12 @@ public sealed class InventoryTests
 
         Assert.True(engine.TryUseItemAction("conn-dirt", equipment.ContainerId, equipped.ItemId, "dig", out var dig, out _, out _));
         Assert.True(dig.Success, dig.Message);
-        Assert.Contains("Dirt", dig.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Dig", dig.Message, StringComparison.OrdinalIgnoreCase);
+        for (var i = 0; i < 60; i++)
+        {
+            engine.StepOnce();
+        }
+
         Assert.Contains(
             engine.GetCharacterInventory("conn-dirt")!.Containers.SelectMany(c => c.Items),
             i => i.ItemDefinitionId == ResourceDropRules.DirtId && i.Quantity >= 1);
@@ -497,6 +510,11 @@ public sealed class InventoryTests
 
         Assert.True(engine.TryUseItemAction("conn-dirt", equipment.ContainerId, equipped.ItemId, "raise", out var raiseOk, out _, out _));
         Assert.True(raiseOk.Success, raiseOk.Message);
+        for (var i = 0; i < 60; i++)
+        {
+            engine.StepOnce();
+        }
+
         Assert.DoesNotContain(
             engine.GetCharacterInventory("conn-dirt")!.Containers.SelectMany(c => c.Items),
             i => i.ItemDefinitionId == ResourceDropRules.DirtId && i.Quantity > 0);
@@ -550,8 +568,17 @@ public sealed class InventoryTests
             out var tile,
             out _));
         Assert.True(built.Success, built.Message);
-        Assert.NotNull(tile);
-        Assert.Equal(WorldTileTypes.StoneWall, tile!.TileType);
+        Assert.Null(tile); // Build winds up on the action timer first.
+        Assert.Contains("Building", built.Message, StringComparison.OrdinalIgnoreCase);
+        for (var i = 0; i < 80; i++)
+        {
+            engine.StepOnce();
+        }
+
+        var wall = map.GetTilesInRadius("StartingValley_Center", 0.5f, 1.5f, 0f, 0.2f, 0.2f)
+            .SingleOrDefault(t => t.TileX == 0 && t.TileY == 1);
+        Assert.NotNull(wall);
+        Assert.Equal(WorldTileTypes.StoneWall, wall!.TileType);
         Assert.DoesNotContain(
             engine.GetCharacterInventory("conn-build")!.Containers.SelectMany(c => c.Items),
             i => i.ItemDefinitionId == ResourceDropRules.RoughStoneId);

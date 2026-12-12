@@ -2272,6 +2272,42 @@ button.equip-slot:focus-visible {
     color: #fecaca;
 }
 
+.cast-toast.celebrate {
+    border-color: rgba(250, 204, 21, 0.85);
+    color: #fef9c3;
+    background: linear-gradient(135deg, rgba(30, 41, 20, 0.96), rgba(15, 20, 25, 0.96));
+    box-shadow: 0 0 18px rgba(250, 204, 21, 0.22);
+    animation: celebrate-pop 0.45s ease-out;
+    font-weight: 600;
+    max-width: min(360px, 92vw);
+    text-align: center;
+    align-self: center;
+}
+
+.cast-toast.celebrate-level {
+    border-color: rgba(74, 222, 128, 0.9);
+    color: #dcfce7;
+    box-shadow: 0 0 16px rgba(74, 222, 128, 0.2);
+}
+
+.cast-toast.celebrate-mastery {
+    border-color: rgba(96, 165, 250, 0.9);
+    color: #dbeafe;
+    box-shadow: 0 0 16px rgba(96, 165, 250, 0.22);
+}
+
+.cast-toast.celebrate-breakthrough {
+    border-color: rgba(251, 146, 60, 0.95);
+    color: #ffedd5;
+    box-shadow: 0 0 20px rgba(251, 146, 60, 0.28);
+}
+
+@keyframes celebrate-pop {
+    0% { transform: scale(0.86) translateY(8px); opacity: 0; }
+    60% { transform: scale(1.04) translateY(-2px); opacity: 1; }
+    100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+
 /* Admin In-World 3D Map Builder Palette */
 .hud-build-bar {
     width: 100%;
@@ -3370,6 +3406,37 @@ body.build-mode-active .hud-inspect-card {
     color: #c4b5fd;
 }
 
+.skill-tune-shell {
+    display: grid;
+    grid-template-columns: minmax(10rem, 14rem) 1fr;
+    gap: 1rem 1.25rem;
+    align-items: start;
+}
+
+.skill-tune-list-col {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.skill-tune-select {
+    width: 100%;
+    min-height: 16rem;
+    max-height: 22rem;
+    overflow: auto;
+    background: rgba(15, 20, 25, 0.85);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 0.5rem;
+    padding: 0.25rem;
+}
+
+.skill-tune-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
 @media (max-width: 720px) {
     .skills-modal {
         padding: 0.4rem;
@@ -3378,5 +3445,14 @@ body.build-mode-active .hud-inspect-card {
     .skills-modal-card {
         max-height: 100dvh;
         border-radius: 0.75rem;
+    }
+
+    .skill-tune-shell {
+        grid-template-columns: 1fr;
+    }
+
+    .skill-tune-select {
+        min-height: 8rem;
+        max-height: 12rem;
     }
 }

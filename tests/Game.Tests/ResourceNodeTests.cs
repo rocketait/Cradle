@@ -144,7 +144,7 @@ public sealed class ResourceNodeTests
 
         var casting = engine.BuildWorldSnapshotForConnection("conn-chop")!.SelfCore!;
         Assert.True(casting.RepairCastRemaining > 0f);
-        Assert.Equal(WorldTileTypes.WoodWall, casting.RepairCastLabel);
+        Assert.Contains(WorldTileTypes.WoodWall, casting.RepairCastLabel, StringComparison.OrdinalIgnoreCase);
 
         var healthBefore = map.GetTilesInRadius("StartingValley_Center", 0.5f, 2.5f, 0f, 0.2f, 0.2f)
             .Single(t => t.TileX == 0 && t.TileY == 2)

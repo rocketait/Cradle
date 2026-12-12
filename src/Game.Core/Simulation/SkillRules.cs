@@ -13,9 +13,8 @@ public static class SkillRules
         float QualityMultiplier,
         bool IsHardLocked);
 
-    /// <summary>
-    /// XP required to advance from <paramref name="level"/> to the next whole level.
-    /// </summary>
+    public readonly record struct SkillLevelUpEvent(string SkillId, string SkillName, float NewLevel);
+
     public static float XpToNextLevel(float level, GameTuningOptions? tuning = null)
     {
         var t = tuning ?? GameTuningOptions.Default;
@@ -56,55 +55,78 @@ public static class SkillRules
     }
 
     /// <summary>
-    /// Grants XP for a tagged action: most to the primary skill, a tunable share to its parent.
+    /// Grants XP for a tagged action. Returns any whole-level ups that occurred (primary and/or parent).
     /// </summary>
-    public static bool TryGrantActionXp(
+    public static IReadOnlyList<SkillLevelUpEvent> GrantActionXp(
         PlayerCharacter character,
         string actionKind,
         GameTuningOptions? tuning = null,
+        IReadOnlyDictionary<string, SkillTuningEntry>? skillTuning = null,
         float difficultyScale = 1f)
     {
         var binding = SkillCatalog.GetActionBinding(actionKind);
         if (binding is null)
         {
-            return false;
+            return Array.Empty<SkillLevelUpEvent>();
         }
 
         var t = (tuning ?? GameTuningOptions.Default).Sanitize();
-        // Flat XP × (1 + percent/100) × difficulty × global gain.
+        var primaryTune = SkillTuningStore.Get(skillTuning, binding.PrimarySkillId);
+        var gainMult = SkillTuningStore.ResolveXpGainMultiplier(t, primaryTune);
+
         var primaryXp = t.SkillXpPrimaryFlat *
                         (1f + t.SkillXpPrimaryPercent / 100f) *
                         MathF.Max(0.05f, binding.Difficulty) *
                         MathF.Max(0.05f, difficultyScale) *
-                        t.SkillXpGainMultiplier;
+                        gainMult;
 
         if (primaryXp <= 0f)
         {
-            return false;
+            return Array.Empty<SkillLevelUpEvent>();
         }
 
         SkillCatalog.EnsurePlayerSkills(character);
-        GrantXpToSkill(character, binding.PrimarySkillId, primaryXp, t);
+        var levelUps = new List<SkillLevelUpEvent>(2);
+        levelUps.AddRange(GrantXpToSkill(character, binding.PrimarySkillId, primaryXp, t));
 
         var parentId = SkillCatalog.GetParentId(binding.PrimarySkillId);
         if (!string.IsNullOrWhiteSpace(parentId))
         {
-            // Parent flat still gets the global gain mult; percent share is of already-scaled primary XP.
-            var parentXp = t.SkillXpParentFlat * t.SkillXpGainMultiplier +
+            var parentTune = SkillTuningStore.Get(skillTuning, parentId);
+            var parentGain = SkillTuningStore.ResolveXpGainMultiplier(t, parentTune);
+            var parentXp = t.SkillXpParentFlat * parentGain +
                            primaryXp * (t.SkillXpParentPercent / 100f);
             if (parentXp > 0f)
             {
-                GrantXpToSkill(character, parentId, parentXp, t);
+                levelUps.AddRange(GrantXpToSkill(character, parentId, parentXp, t));
             }
         }
 
+        return levelUps;
+    }
+
+    /// <summary> True when XP was applied for a known action binding (level-ups optional). </summary>
+    public static bool TryGrantActionXp(
+        PlayerCharacter character,
+        string actionKind,
+        GameTuningOptions? tuning = null,
+        float difficultyScale = 1f,
+        IReadOnlyDictionary<string, SkillTuningEntry>? skillTuning = null)
+    {
+        if (SkillCatalog.GetActionBinding(actionKind) is null)
+        {
+            return false;
+        }
+
+        _ = GrantActionXp(character, actionKind, tuning, skillTuning, difficultyScale);
         return true;
     }
 
     public static ActionModifiers ResolveActionModifiers(
         PlayerCharacter character,
         string actionKind,
-        GameTuningOptions? tuning = null)
+        GameTuningOptions? tuning = null,
+        IReadOnlyDictionary<string, SkillTuningEntry>? skillTuning = null)
     {
         var t = (tuning ?? GameTuningOptions.Default).Sanitize();
         var binding = SkillCatalog.GetActionBinding(actionKind);
@@ -124,44 +146,49 @@ public static class SkillRules
             return new ActionModifiers(1f, 1f, 1f, IsHardLocked: true);
         }
 
+        var skillTune = SkillTuningStore.Get(skillTuning, def.Id);
         var level = GetSkillValue(character, def.Id);
-        var underSoftGate = level + 0.001f < def.SoftGateLevel;
+        var softGate = SkillTuningStore.ResolveSoftGateLevel(def, skillTune);
+        var softPenalty = SkillTuningStore.ResolveSoftGatePenalty(t, skillTune);
+        var underSoftGate = level + 0.001f < softGate;
 
         float duration = 1f;
         float yield = 1f;
         float quality = 1f;
 
         var progress = Math.Clamp((level - 1f) / Math.Max(1f, t.SkillMaxLevel - 1f), 0f, 1f);
+        var speedBonus = SkillTuningStore.ResolveSpeedBonus(t, skillTune);
+        var yieldBonus = SkillTuningStore.ResolveYieldBonus(t, skillTune);
+        var qualityBonus = SkillTuningStore.ResolveQualityBonus(t, skillTune);
 
         if (def.Effects.HasFlag(SkillEffectFlags.Speed))
         {
-            // Higher skill → shorter timers (duration multiplier &lt; 1).
-            duration = 1f / (1f + progress * t.SkillSpeedBonusAtCap);
+            duration = 1f / (1f + progress * speedBonus);
             if (underSoftGate)
             {
-                duration *= t.SkillSoftGatePenalty;
+                duration *= softPenalty;
             }
         }
         else if (underSoftGate)
         {
-            duration *= t.SkillSoftGatePenalty;
+            duration *= softPenalty;
         }
 
         if (def.Effects.HasFlag(SkillEffectFlags.Yield))
         {
-            yield = 1f + progress * t.SkillYieldBonusAtCap;
+            yield = 1f + progress * yieldBonus;
             if (underSoftGate)
             {
-                yield = MathF.Max(0.25f, yield / t.SkillSoftGatePenalty);
+                yield = MathF.Max(0.25f, yield / softPenalty);
             }
         }
 
         if (def.Effects.HasFlag(SkillEffectFlags.Quality))
         {
-            quality = 1f + progress * t.SkillQualityBonusAtCap;
+            quality = 1f + progress * qualityBonus;
             if (underSoftGate)
             {
-                quality = MathF.Max(0.25f, quality / t.SkillSoftGatePenalty);
+                quality = MathF.Max(0.25f, quality / softPenalty);
             }
         }
 
@@ -176,9 +203,10 @@ public static class SkillRules
         PlayerCharacter character,
         string actionKind,
         float baseSeconds,
-        GameTuningOptions? tuning = null)
+        GameTuningOptions? tuning = null,
+        IReadOnlyDictionary<string, SkillTuningEntry>? skillTuning = null)
     {
-        var mods = ResolveActionModifiers(character, actionKind, tuning);
+        var mods = ResolveActionModifiers(character, actionKind, tuning, skillTuning);
         if (mods.IsHardLocked)
         {
             return baseSeconds;
@@ -191,7 +219,8 @@ public static class SkillRules
         PlayerCharacter character,
         string actionKind,
         int baseQuantity,
-        GameTuningOptions? tuning = null)
+        GameTuningOptions? tuning = null,
+        IReadOnlyDictionary<string, SkillTuningEntry>? skillTuning = null)
     {
         if (baseQuantity <= 0)
         {
@@ -199,7 +228,7 @@ public static class SkillRules
         }
 
         var t = (tuning ?? GameTuningOptions.Default).Sanitize();
-        var mods = ResolveActionModifiers(character, actionKind, tuning);
+        var mods = ResolveActionModifiers(character, actionKind, tuning, skillTuning);
         if (mods.IsHardLocked)
         {
             return baseQuantity;
@@ -213,15 +242,31 @@ public static class SkillRules
         PlayerCharacter character,
         string actionKind,
         float baseAmount,
-        GameTuningOptions? tuning = null)
+        GameTuningOptions? tuning = null,
+        IReadOnlyDictionary<string, SkillTuningEntry>? skillTuning = null)
     {
-        var mods = ResolveActionModifiers(character, actionKind, tuning);
+        var mods = ResolveActionModifiers(character, actionKind, tuning, skillTuning);
         if (mods.IsHardLocked)
         {
             return baseAmount;
         }
 
         return MathF.Max(0.01f, baseAmount * mods.QualityMultiplier);
+    }
+
+    public static float ResolveActionCastSeconds(
+        PlayerCharacter character,
+        string actionKind,
+        GameTuningOptions? tuning = null,
+        IReadOnlyDictionary<string, SkillTuningEntry>? skillTuning = null,
+        float? explicitCastSeconds = null)
+    {
+        var binding = SkillCatalog.GetActionBinding(actionKind);
+        var skillTune = binding is null ? null : SkillTuningStore.Get(skillTuning, binding.PrimarySkillId);
+        var baseSeconds = explicitCastSeconds is > 0.05f
+            ? explicitCastSeconds.Value
+            : SkillTuningStore.ResolveBaseCastSeconds(actionKind, skillTune);
+        return ScaleDuration(character, actionKind, baseSeconds, tuning, skillTuning);
     }
 
     public static string? DestructionActionKindForTile(string? tileType)
@@ -240,7 +285,7 @@ public static class SkillRules
         };
     }
 
-    private static void GrantXpToSkill(
+    private static IReadOnlyList<SkillLevelUpEvent> GrantXpToSkill(
         PlayerCharacter character,
         string skillId,
         float xp,
@@ -248,22 +293,24 @@ public static class SkillRules
     {
         if (xp <= 0f || SkillCatalog.GetDefinition(skillId) is null)
         {
-            return;
+            return Array.Empty<SkillLevelUpEvent>();
         }
 
+        var def = SkillCatalog.GetDefinition(skillId)!;
         var row = SkillCatalog.GetOrCreate(character, skillId);
         if (row.Value >= tuning.SkillMaxLevel - 0.001f)
         {
             row.Value = tuning.SkillMaxLevel;
             row.Experience = 0f;
             row.UpdatedAt = DateTime.UtcNow;
-            return;
+            return Array.Empty<SkillLevelUpEvent>();
         }
 
+        var levelBefore = MathF.Floor(row.Value);
         row.Experience += xp;
         row.UpdatedAt = DateTime.UtcNow;
 
-        // Level up while XP remains (diminishing via rising curve).
+        var levelUps = new List<SkillLevelUpEvent>(2);
         var guard = 0;
         while (row.Value < tuning.SkillMaxLevel - 0.001f && guard++ < 50)
         {
@@ -275,12 +322,24 @@ public static class SkillRules
 
             row.Experience -= need;
             row.Value = MathF.Min(tuning.SkillMaxLevel, MathF.Floor(row.Value) + 1f);
+            var whole = MathF.Floor(row.Value);
+            if (whole > levelBefore)
+            {
+                levelUps.Add(new SkillLevelUpEvent(def.Id, def.Name, whole));
+                levelBefore = whole;
+            }
         }
 
         if (row.Value >= tuning.SkillMaxLevel - 0.001f)
         {
             row.Value = tuning.SkillMaxLevel;
             row.Experience = 0f;
+            if (MathF.Floor(tuning.SkillMaxLevel) > levelBefore)
+            {
+                levelUps.Add(new SkillLevelUpEvent(def.Id, def.Name, tuning.SkillMaxLevel));
+            }
         }
+
+        return levelUps;
     }
 }

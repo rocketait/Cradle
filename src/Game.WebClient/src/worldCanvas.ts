@@ -1,4 +1,5 @@
 import {
+    CelebrationNotice,
     CoreOperationResult,
     DamageEventSnapshot,
     EquippedItemActionSnapshot,
@@ -206,7 +207,9 @@ export class WorldCanvasRenderer {
     private lastCoreIdsKey = "";
     private lastTechBarKey = "";
     private castToastTimer: number | null = null;
-    /** Client-side action cast bar (repair, etc.) — driven by server snapshots, smoothed locally. */
+    private celebrationToastTimer: number | null = null;
+    private celebrationQueue: CelebrationNotice[] = [];
+    /** Client-side action cast bar (repair/dig/build/etc.) — driven by server snapshots, smoothed locally. */
     private activeActionTimer: { label: string; totalSeconds: number; endsAtMs: number } | null = null;
 
     private cameraX = 0;
@@ -1161,6 +1164,9 @@ export class WorldCanvasRenderer {
             }
             void this.onBuildWorldTile(tileX, tileY, this.buildBrushZ, this.buildBrushType).then((res) => {
                 this.showCastToast(res.message, !res.success);
+                if (res.success) {
+                    this.beginActionTimerFromMessage(res.message, "Building…");
+                }
             });
             return;
         }
@@ -4071,6 +4077,7 @@ export class WorldCanvasRenderer {
 
         this.syncActionTimerFromCore(core);
         this.renderActionTimer();
+        this.enqueueCelebrations(core.celebrations);
 
         // Action buttons & Breakthrough state
         this.hud.breakthroughButton.classList.toggle("hidden", !core.canBreakthrough);
@@ -4177,17 +4184,45 @@ export class WorldCanvasRenderer {
         }
         void this.onUseEquippedAction(entry.action).then((res) => {
             this.showCastToast(res.message, !res.success);
-            if (res.success && entry.action.kind === "Repair") {
-                this.beginActionTimerFromMessage(res.message, `Repairing…`);
+            if (res.success && this.isTimedLaborMessage(res.message, entry.action.kind)) {
+                this.beginActionTimerFromMessage(res.message, this.laborFallbackLabel(entry.action.kind));
             }
         });
+    }
+
+    private isTimedLaborMessage(message: string, kind?: string): boolean {
+        if (/\(([0-9]+(?:\.[0-9]+)?)s\)/i.test(message)) {
+            return true;
+        }
+        const k = (kind ?? "").toLowerCase();
+        return k === "repair" || k === "dig" || k === "flatten" || k === "raise" || k === "build" || k === "mine";
+    }
+
+    private laborFallbackLabel(kind?: string): string {
+        switch ((kind ?? "").toLowerCase()) {
+            case "repair":
+                return "Repairing…";
+            case "dig":
+                return "Digging…";
+            case "flatten":
+                return "Flattening…";
+            case "raise":
+                return "Raising…";
+            case "build":
+                return "Building…";
+            case "mine":
+                return "Mining…";
+            default:
+                return "Working…";
+        }
     }
 
     private syncActionTimerFromCore(core: PlayerCoreSnapshot): void {
         const remaining = core.repairCastRemaining ?? 0;
         const total = core.repairCastTotal ?? 0;
         if (remaining > 0.02 && total > 0.02) {
-            const label = `Repairing ${core.repairCastLabel ?? "structure"}…`;
+            const raw = (core.repairCastLabel ?? "Working").trim();
+            const label = /…|\.\.\.$/.test(raw) ? raw : `${raw}…`;
             const endsAtMs = performance.now() + remaining * 1000;
             // Prefer a longer server remaining so we don't shrink the bar on late snapshots.
             if (!this.activeActionTimer || this.activeActionTimer.endsAtMs < endsAtMs - 80) {
@@ -4203,21 +4238,24 @@ export class WorldCanvasRenderer {
 
     /** Public so Inventory / other UI can kick the cast bar when a timed action starts. */
     public beginActionTimerFromMessage(message: string, fallbackLabel = "Working…"): void {
-        const match = /Repairing\s+(.+?)(?:…|\.\.\.)\s*\(([0-9]+(?:\.[0-9]+)?)s\)/i.exec(message)
+        const timed = /^(.*?)\s*(?:…|\.\.\.)\s*\(([0-9]+(?:\.[0-9]+)?)s\)\s*$/i.exec(message.trim())
             ?? /\(([0-9]+(?:\.[0-9]+)?)s\)/.exec(message);
         let label = fallbackLabel;
         let seconds = 2.2;
-        if (match && match.length >= 3 && match[2]) {
-            label = `Repairing ${match[1]}…`;
-            seconds = Number(match[2]);
-        } else if (match && match[1] && /Repairing/i.test(message)) {
-            seconds = Number(match[1]);
-            const nameMatch = /Repairing\s+([^(…\.]+)/i.exec(message);
-            if (nameMatch) {
-                label = `Repairing ${nameMatch[1].trim()}…`;
-            }
-        } else if (/Repairing/i.test(message)) {
+        if (timed && timed.length >= 3 && timed[2]) {
+            label = `${timed[1].trim()}…`;
+            seconds = Number(timed[2]);
+        } else if (timed && timed[1]) {
+            seconds = Number(timed[1]);
             label = message.replace(/\s*\([^)]*\)\s*$/, "").trim() || fallbackLabel;
+            if (!/…|\.\.\.$/.test(label)) {
+                label = `${label}…`;
+            }
+        } else {
+            label = message.replace(/\s*\([^)]*\)\s*$/, "").trim() || fallbackLabel;
+            if (!/…|\.\.\.$/.test(label)) {
+                label = `${label}…`;
+            }
         }
         if (!Number.isFinite(seconds) || seconds <= 0) {
             seconds = 2.2;
@@ -4228,6 +4266,57 @@ export class WorldCanvasRenderer {
             endsAtMs: performance.now() + seconds * 1000
         };
         this.renderActionTimer();
+    }
+
+    private enqueueCelebrations(notices: CelebrationNotice[] | null | undefined): void {
+        if (!notices || notices.length === 0) {
+            return;
+        }
+        for (const notice of notices) {
+            if (!notice?.title && !notice?.message) {
+                continue;
+            }
+            this.celebrationQueue.push(notice);
+        }
+        // Snapshots keep the same SelfCore reference between HUD refreshes — clear so we only toast once.
+        if (this.selfCore) {
+            this.selfCore.celebrations = null;
+        }
+        this.pumpCelebrationQueue();
+    }
+
+    private pumpCelebrationQueue(): void {
+        if (this.celebrationToastTimer !== null || this.celebrationQueue.length === 0) {
+            return;
+        }
+        const next = this.celebrationQueue.shift()!;
+        this.showCelebrationToast(next);
+    }
+
+    private showCelebrationToast(notice: CelebrationNotice): void {
+        const title = (notice.title || "").trim();
+        const message = (notice.message || "").trim();
+        const kind = (notice.kind || "").toLowerCase();
+        const toast = this.hud.castToast;
+        toast.textContent = title && message && title !== message ? `${title} — ${message}` : (title || message);
+        toast.classList.remove("error", "hidden");
+        toast.classList.add("celebrate");
+        toast.classList.toggle("celebrate-level", kind.includes("skill"));
+        toast.classList.toggle("celebrate-mastery", kind.includes("mastery"));
+        toast.classList.toggle("celebrate-breakthrough", kind.includes("breakthrough"));
+        if (this.celebrationToastTimer !== null) {
+            window.clearTimeout(this.celebrationToastTimer);
+        }
+        if (this.castToastTimer !== null) {
+            window.clearTimeout(this.castToastTimer);
+            this.castToastTimer = null;
+        }
+        this.celebrationToastTimer = window.setTimeout(() => {
+            toast.classList.add("hidden");
+            toast.classList.remove("celebrate", "celebrate-level", "celebrate-mastery", "celebrate-breakthrough");
+            this.celebrationToastTimer = null;
+            this.pumpCelebrationQueue();
+        }, 4200);
     }
 
     private renderActionTimer(): void {
@@ -4325,9 +4414,13 @@ export class WorldCanvasRenderer {
     }
 
     private showCastToast(message: string, isError: boolean): void {
+        // Don't clobber an active celebration toast with a routine cast message.
+        if (this.celebrationToastTimer !== null && !isError) {
+            return;
+        }
         this.hud.castToast.textContent = message;
         this.hud.castToast.classList.toggle("error", isError);
-        this.hud.castToast.classList.remove("hidden");
+        this.hud.castToast.classList.remove("hidden", "celebrate", "celebrate-level", "celebrate-mastery", "celebrate-breakthrough");
         if (this.castToastTimer !== null) {
             window.clearTimeout(this.castToastTimer);
         }

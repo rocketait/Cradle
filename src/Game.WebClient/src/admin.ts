@@ -11,11 +11,13 @@ import {
     adminGetCharacters,
     adminGetSessions,
     adminGetSettings,
+    adminGetSkillTuning,
     adminGetTuning,
     adminResetTuningPreset,
     adminSetAdminStatus,
     adminSpawnAuraField,
     adminUpdateCultivation,
+    adminUpdateSkillTuning,
     adminUpdateTickRate,
     adminUpdateTuning,
     getAccountById,
@@ -27,6 +29,9 @@ import {
     GameTuningDto,
     PlayerCharacterDto,
     ServerStatusSnapshot,
+    SkillDefinitionView,
+    SkillTuningEntryDto,
+    SkillTuningStateDto,
     TuningPresetDto,
     TuningStateDto,
     WorldAuraSourceDto
@@ -42,6 +47,9 @@ interface AdminState {
     tuningPresets: TuningPresetDto[];
     activePresetId: string;
     tuningDirty: boolean;
+    skillCatalog: SkillDefinitionView[];
+    skillEntries: SkillTuningEntryDto[];
+    selectedSkillId: string | null;
     inspectedAccountId: string | null;
     inspectedCharacters: PlayerCharacterDto[];
     searchQuery: string;
@@ -56,6 +64,9 @@ const state: AdminState = {
     tuningPresets: [],
     activePresetId: "balanced",
     tuningDirty: false,
+    skillCatalog: [],
+    skillEntries: [],
+    selectedSkillId: null,
     inspectedAccountId: null,
     inspectedCharacters: [],
     searchQuery: "",
@@ -117,6 +128,20 @@ const adminTuningDeleteBtn = byId<HTMLButtonElement>("admin-tuning-delete-btn");
 const adminTuningMessage = byId<HTMLParagraphElement>("admin-tuning-message");
 const tuneHealthPreview = byId<HTMLParagraphElement>("tune-health-preview");
 const tuneDamagePreview = byId<HTMLParagraphElement>("tune-damage-preview");
+
+const adminSkillTuneSelect = byId<HTMLSelectElement>("admin-skill-tune-select");
+const adminSkillTuneForm = byId<HTMLFormElement>("admin-skill-tune-form");
+const adminSkillTuneDesc = byId<HTMLParagraphElement>("admin-skill-tune-desc");
+const adminSkillTuneMessage = byId<HTMLParagraphElement>("admin-skill-tune-message");
+const adminSkillTuneClearBtn = byId<HTMLButtonElement>("admin-skill-tune-clear-btn");
+const adminSkillTuneReloadBtn = byId<HTMLButtonElement>("admin-skill-tune-reload-btn");
+const skillTuneXp = byId<HTMLInputElement>("skill-tune-xp");
+const skillTuneSpeed = byId<HTMLInputElement>("skill-tune-speed");
+const skillTuneYield = byId<HTMLInputElement>("skill-tune-yield");
+const skillTuneQuality = byId<HTMLInputElement>("skill-tune-quality");
+const skillTuneSoftGateLevel = byId<HTMLInputElement>("skill-tune-soft-gate-level");
+const skillTuneSoftGatePenalty = byId<HTMLInputElement>("skill-tune-soft-gate-penalty");
+const skillTuneCast = byId<HTMLInputElement>("skill-tune-cast");
 
 const tuningInputs: Record<keyof GameTuningDto, HTMLInputElement> = {
     playerHealthMultiplier: byId<HTMLInputElement>("tune-player-hp-mult"),
@@ -298,9 +323,139 @@ async function enterAdminDashboard(account: AccountDto): Promise<void> {
 }
 
 async function refreshAll(): Promise<void> {
-    await Promise.all([refreshSettings(), refreshTuning(), refreshSessions(), refreshAccounts(), refreshAuraSources()]);
+    await Promise.all([
+        refreshSettings(),
+        refreshTuning(),
+        refreshSkillTuning(),
+        refreshSessions(),
+        refreshAccounts(),
+        refreshAuraSources()
+    ]);
     if (state.inspectedAccountId) {
         await inspectAccount(state.inspectedAccountId);
+    }
+}
+
+function applySkillTuningState(snapshot: SkillTuningStateDto): void {
+    state.skillCatalog = [...snapshot.catalog].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+    state.skillEntries = [...snapshot.entries];
+    const keepId = state.selectedSkillId && state.skillCatalog.some((s) => s.id === state.selectedSkillId)
+        ? state.selectedSkillId
+        : (state.skillCatalog[0]?.id ?? null);
+    renderSkillTuneSelect();
+    if (keepId) {
+        adminSkillTuneSelect.value = keepId;
+        selectSkillTune(keepId);
+    }
+}
+
+function renderSkillTuneSelect(): void {
+    adminSkillTuneSelect.innerHTML = "";
+    for (const skill of state.skillCatalog) {
+        const opt = document.createElement("option");
+        opt.value = skill.id;
+        opt.textContent = skill.isSacredArtsMirror ? `${skill.name} (mirror)` : skill.name;
+        adminSkillTuneSelect.appendChild(opt);
+    }
+}
+
+function getSkillEntry(skillId: string): SkillTuningEntryDto {
+    const found = state.skillEntries.find((e) => e.skillId.toLowerCase() === skillId.toLowerCase());
+    return found ?? {
+        skillId,
+        xpGainMultiplier: 1,
+        speedBonusAtCap: null,
+        yieldBonusAtCap: null,
+        qualityBonusAtCap: null,
+        softGateLevel: null,
+        softGatePenalty: null,
+        baseCastSeconds: null
+    };
+}
+
+function selectSkillTune(skillId: string): void {
+    state.selectedSkillId = skillId;
+    const def = state.skillCatalog.find((s) => s.id === skillId);
+    const entry = getSkillEntry(skillId);
+    adminSkillTuneDesc.textContent = def
+        ? `${def.description}${def.parentId ? ` Parent: ${def.parentId}.` : ""} Soft gate default ${def.softGateLevel}.`
+        : "Select a skill to edit its XP and effect overrides.";
+    skillTuneXp.value = String(entry.xpGainMultiplier ?? 1);
+    skillTuneSpeed.value = entry.speedBonusAtCap == null ? "" : String(entry.speedBonusAtCap);
+    skillTuneYield.value = entry.yieldBonusAtCap == null ? "" : String(entry.yieldBonusAtCap);
+    skillTuneQuality.value = entry.qualityBonusAtCap == null ? "" : String(entry.qualityBonusAtCap);
+    skillTuneSoftGateLevel.value = entry.softGateLevel == null ? "" : String(entry.softGateLevel);
+    skillTuneSoftGatePenalty.value = entry.softGatePenalty == null ? "" : String(entry.softGatePenalty);
+    skillTuneCast.value = entry.baseCastSeconds == null ? "" : String(entry.baseCastSeconds);
+}
+
+function parseOptionalNumber(input: HTMLInputElement): number | null {
+    const raw = input.value.trim();
+    if (!raw) {
+        return null;
+    }
+    const n = Number.parseFloat(raw);
+    return Number.isFinite(n) ? n : null;
+}
+
+function readSkillTuneForm(): SkillTuningEntryDto | null {
+    if (!state.selectedSkillId) {
+        return null;
+    }
+    const xp = Number.parseFloat(skillTuneXp.value);
+    if (!Number.isFinite(xp)) {
+        return null;
+    }
+    return {
+        skillId: state.selectedSkillId,
+        xpGainMultiplier: xp,
+        speedBonusAtCap: parseOptionalNumber(skillTuneSpeed),
+        yieldBonusAtCap: parseOptionalNumber(skillTuneYield),
+        qualityBonusAtCap: parseOptionalNumber(skillTuneQuality),
+        softGateLevel: parseOptionalNumber(skillTuneSoftGateLevel),
+        softGatePenalty: parseOptionalNumber(skillTuneSoftGatePenalty),
+        baseCastSeconds: parseOptionalNumber(skillTuneCast)
+    };
+}
+
+async function refreshSkillTuning(): Promise<void> {
+    if (!state.adminAccount) {
+        return;
+    }
+    try {
+        const snapshot = await adminGetSkillTuning(state.adminAccount.id);
+        applySkillTuningState(snapshot);
+    } catch (error) {
+        setFeedback(adminSkillTuneMessage, (error as Error).message, true);
+    }
+}
+
+async function saveSkillTuningEntry(entry: SkillTuningEntryDto): Promise<void> {
+    if (!state.adminAccount) {
+        return;
+    }
+    const byId = new Map(state.skillEntries.map((e) => [e.skillId.toLowerCase(), e]));
+    byId.set(entry.skillId.toLowerCase(), entry);
+    // Keep one entry per catalog skill so PUT replaces the full SkillTune map cleanly.
+    const entries = state.skillCatalog.map((def) =>
+        byId.get(def.id.toLowerCase()) ?? {
+            skillId: def.id,
+            xpGainMultiplier: 1,
+            speedBonusAtCap: null,
+            yieldBonusAtCap: null,
+            qualityBonusAtCap: null,
+            softGateLevel: null,
+            softGatePenalty: null,
+            baseCastSeconds: null
+        }
+    );
+    try {
+        const snapshot = await adminUpdateSkillTuning(state.adminAccount.id, entries);
+        applySkillTuningState(snapshot);
+        const name = state.skillCatalog.find((s) => s.id === entry.skillId)?.name ?? entry.skillId;
+        setFeedback(adminSkillTuneMessage, `Saved per-skill overrides for "${name}" (live + SQL).`);
+    } catch (error) {
+        setFeedback(adminSkillTuneMessage, (error as Error).message, true);
     }
 }
 
@@ -1069,6 +1224,42 @@ adminTuningReloadBtn.addEventListener("click", () => {
     void refreshTuning().then(() => {
         const activeName = getActivePreset()?.name ?? state.activePresetId;
         setFeedback(adminTuningMessage, `Reverted unsaved edits and reloaded "${activeName}" from SQL.`);
+    });
+});
+
+adminSkillTuneSelect.addEventListener("change", () => {
+    selectSkillTune(adminSkillTuneSelect.value);
+});
+
+adminSkillTuneForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const parsed = readSkillTuneForm();
+    if (!parsed) {
+        setFeedback(adminSkillTuneMessage, "Select a skill and enter a valid XP multiplier.", true);
+        return;
+    }
+    void saveSkillTuningEntry(parsed);
+});
+
+adminSkillTuneClearBtn.addEventListener("click", () => {
+    if (!state.selectedSkillId) {
+        return;
+    }
+    void saveSkillTuningEntry({
+        skillId: state.selectedSkillId,
+        xpGainMultiplier: 1,
+        speedBonusAtCap: null,
+        yieldBonusAtCap: null,
+        qualityBonusAtCap: null,
+        softGateLevel: null,
+        softGatePenalty: null,
+        baseCastSeconds: null
+    });
+});
+
+adminSkillTuneReloadBtn.addEventListener("click", () => {
+    void refreshSkillTuning().then(() => {
+        setFeedback(adminSkillTuneMessage, "Reloaded per-skill tuning from SQL.");
     });
 });
 

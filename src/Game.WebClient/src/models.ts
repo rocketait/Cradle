@@ -173,6 +173,40 @@ export interface SkillTreeSnapshot {
     maxLevel: number;
 }
 
+export interface CelebrationNotice {
+    kind: string;
+    title: string;
+    message: string;
+}
+
+export interface SkillDefinitionView {
+    id: string;
+    name: string;
+    parentId: string | null;
+    description: string;
+    effectsMask: number;
+    softGateLevel: number;
+    revealRequiresParentLevel: number | null;
+    isSacredArtsMirror: boolean;
+    sortOrder: number;
+}
+
+export interface SkillTuningEntryDto {
+    skillId: string;
+    xpGainMultiplier: number;
+    speedBonusAtCap: number | null;
+    yieldBonusAtCap: number | null;
+    qualityBonusAtCap: number | null;
+    softGateLevel: number | null;
+    softGatePenalty: number | null;
+    baseCastSeconds: number | null;
+}
+
+export interface SkillTuningStateDto {
+    catalog: SkillDefinitionView[];
+    entries: SkillTuningEntryDto[];
+}
+
 export interface TuningPresetDto {
     id: string;
     name: string;
@@ -447,6 +481,7 @@ export interface PlayerCoreSnapshot {
     repairCastRemaining?: number;
     repairCastTotal?: number;
     repairCastLabel?: string | null;
+    celebrations?: CelebrationNotice[] | null;
 }
 
 export interface WorldTileSnapshot {

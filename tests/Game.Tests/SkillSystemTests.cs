@@ -36,10 +36,11 @@ public sealed class SkillSystemTests
             SkillXpCurveExponent = 1f
         };
 
-        Assert.True(SkillRules.TryGrantActionXp(character, SkillActionKinds.Mine, tuning));
+        _ = SkillRules.GrantActionXp(character, SkillActionKinds.Mine, tuning);
 
         var mining = SkillCatalog.GetOrCreate(character, SkillCatalog.Ids.Mining);
         var digging = SkillCatalog.GetOrCreate(character, SkillCatalog.Ids.Digging);
+        Assert.True(mining.Experience > 0f);
         Assert.True(mining.Experience > digging.Experience);
         Assert.Equal(mining.Experience * 0.25f, digging.Experience, precision: 3);
     }

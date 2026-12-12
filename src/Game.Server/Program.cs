@@ -136,6 +136,25 @@ await using (var scope = app.Services.CreateAsyncScope())
     // Apply SQL-backed live tuning after tiles load so WallHealthMultiplier & GroundHealth sync cleanly.
     tickEngine.UpdateTuning(loadedTuning);
 
+    // Seed missing per-skill overrides and hydrate live skill tuning.
+    allConfigs = await configRepository.GetAllAsync();
+    var skillTuneSeed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var (k, v) in SkillTuningStore.ToConfigDictionary(SkillTuningStore.BuildDefaults()))
+    {
+        if (!allConfigs.ContainsKey(k) && k.EndsWith(":XpGainMultiplier", StringComparison.OrdinalIgnoreCase))
+        {
+            skillTuneSeed[k] = v;
+        }
+    }
+
+    if (skillTuneSeed.Count > 0)
+    {
+        await configRepository.SetValuesAsync(skillTuneSeed);
+        allConfigs = await configRepository.GetAllAsync();
+    }
+
+    tickEngine.LoadSkillTuningFromConfigs(allConfigs);
+
     // Hydrate Vital Aura sources exclusively from SQL (dbo.AuraSources).
     // Seed initial starter valley sources ONCE on a brand-new DB; after that, SQL edits/deletions are 100% authoritative.
     var auraSourceRepository = scope.ServiceProvider.GetRequiredService<IAuraSourceRepository>();
@@ -449,6 +468,26 @@ adminGroup.MapGet("/tuning", async (
     CancellationToken ct) =>
 {
     var snapshot = await BuildTuningStateAsync(configRepository, tickEngine, ct);
+    return Results.Ok(snapshot);
+});
+
+adminGroup.MapGet("/skill-tuning", (
+    TickEngine tickEngine) => Results.Ok(tickEngine.GetSkillTuningState()));
+
+adminGroup.MapPut("/skill-tuning", async (
+    SaveSkillTuningRequest request,
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    CancellationToken ct) =>
+{
+    if (request.Entries is null)
+    {
+        return Results.BadRequest(new { error = "Skill tuning entries are required." });
+    }
+
+    var snapshot = tickEngine.UpdateSkillTuning(request.Entries);
+    await configRepository.DeleteByPrefixAsync(SkillTuningStore.KeyPrefix, ct);
+    await configRepository.SetValuesAsync(SkillTuningStore.ToConfigDictionary(snapshot.Entries), ct);
     return Results.Ok(snapshot);
 });
 

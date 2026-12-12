@@ -155,6 +155,14 @@ public sealed record PlayerTechniqueSummarySnapshot(
     float PowerMultiplier);
 
 /// <summary>
+/// Short-lived celebratory HUD toast (skill level-up, technique mastery, breakthrough).
+/// </summary>
+public sealed record CelebrationNotice(
+    string Kind,
+    string Title,
+    string Message);
+
+/// <summary>
 /// One node in the player's trade-skill tree (hidden hard-gated skills are omitted).
 /// </summary>
 public sealed record SkillNodeSnapshot(
@@ -304,12 +312,14 @@ public sealed record PlayerCoreSnapshot(
     ActiveEnforcerBuffSnapshot? ActiveEnforcer = null,
     IReadOnlyList<EquippedItemActionSnapshot>? EquippedActions = null,
     float ItemActionCooldownRemaining = 0f,
-    /// <summary>Seconds left on an in-progress structure repair (0 when idle).</summary>
+    /// <summary>Seconds left on an in-progress labor cast (repair/dig/flatten/build).</summary>
     float RepairCastRemaining = 0f,
-    /// <summary>Total cast length for the active repair (for progress bars).</summary>
+    /// <summary>Total cast length for the active labor action (for progress bars).</summary>
     float RepairCastTotal = 0f,
-    /// <summary>Short label of the structure being repaired, if any.</summary>
-    string? RepairCastLabel = null);
+    /// <summary>Short label of the active labor action, if any.</summary>
+    string? RepairCastLabel = null,
+    /// <summary>Celebratory notices to show once (drained each snapshot).</summary>
+    IReadOnlyList<CelebrationNotice>? Celebrations = null);
 
 /// <summary>
 /// Stage-filtered world snapshot scoped to a specific player's zone and spatial chunk neighborhood.

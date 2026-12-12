@@ -892,8 +892,8 @@ async function useInventoryItem(containerId: string, itemId: string): Promise<In
     }
     try {
         const result = await hubConnection.invoke<InventoryActionResult>("UseInventoryItem", containerId, itemId);
-        if (result.success && /Repairing/i.test(result.message)) {
-            worldCanvas.beginActionTimerFromMessage(result.message, "Repairing…");
+        if (result.success && /\(([0-9]+(?:\.[0-9]+)?)s\)/i.test(result.message)) {
+            worldCanvas.beginActionTimerFromMessage(result.message, "Working…");
         }
         return result;
     } catch (err) {
@@ -912,8 +912,17 @@ async function useEquippedItemAction(action: EquippedItemActionSnapshot): Promis
             action.itemId,
             action.actionId
         );
-        if (result.success && (action.kind === "Repair" || /Repairing/i.test(result.message))) {
-            worldCanvas.beginActionTimerFromMessage(result.message, "Repairing…");
+        if (result.success && (/\(([0-9]+(?:\.[0-9]+)?)s\)/i.test(result.message) ||
+            ["Repair", "Dig", "Flatten", "Raise", "Build", "Mine"].includes(action.kind))) {
+            const fallback =
+                action.kind === "Repair" ? "Repairing…" :
+                action.kind === "Dig" ? "Digging…" :
+                action.kind === "Flatten" ? "Flattening…" :
+                action.kind === "Raise" ? "Raising…" :
+                action.kind === "Build" ? "Building…" :
+                action.kind === "Mine" ? "Mining…" :
+                "Working…";
+            worldCanvas.beginActionTimerFromMessage(result.message, fallback);
         }
         return result;
     } catch (err) {
