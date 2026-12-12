@@ -18,6 +18,9 @@ public static class ResourceDropRules
     public const string WoodenBucketId = "wooden-bucket";
     public const string WoodenBucketWaterId = "wooden-bucket-water";
 
+    /// <summary>Reach when scooping from puddles or Water landmark aura sources.</summary>
+    public const float BucketWaterReach = 2.2f;
+
     /// <summary>Extra units when destroying a node with a preferred harvest aspect (Sword/Force vs trees, Earth/Force vs stone).</summary>
     public const int PreferredHarvestBonus = 2;
 

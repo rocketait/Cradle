@@ -10,24 +10,32 @@ namespace Game.Core.Models;
 public static class ItemActionKinds
 {
     public const string Attack = "Attack";
+    public const string Cleave = "Cleave";
+    public const string Backstab = "Backstab";
     public const string Dig = "Dig";
     public const string Flatten = "Flatten";
     public const string Raise = "Raise";
     public const string Mine = "Mine";
     public const string Repair = "Repair";
     public const string Build = "Build";
+    public const string GatherWater = "GatherWater";
+    public const string Douse = "Douse";
 
     /// <summary>Canonical kind strings — add a new tool verb here (and a TickEngine case) to extend.</summary>
     private static readonly Dictionary<string, string> CanonicalByKey =
         new(StringComparer.OrdinalIgnoreCase)
         {
             [Attack] = Attack,
+            [Cleave] = Cleave,
+            [Backstab] = Backstab,
             [Dig] = Dig,
             [Flatten] = Flatten,
             [Raise] = Raise,
             [Mine] = Mine,
             [Repair] = Repair,
-            [Build] = Build
+            [Build] = Build,
+            [GatherWater] = GatherWater,
+            [Douse] = Douse
         };
 
     public static IReadOnlyCollection<string> All => CanonicalByKey.Values;
@@ -66,7 +74,11 @@ public sealed record ItemActionSpec(
     string? Aspect = null,
     float CooldownSeconds = 0.6f,
     /// <summary>Wind-up before the action applies (0 = instant). Used by Repair.</summary>
-    float CastSeconds = 0f);
+    float CastSeconds = 0f,
+    /// <summary>AoE radius for <see cref="ItemActionKinds.Cleave"/> (0 = derive from Range).</summary>
+    float AreaRadius = 0f,
+    /// <summary>Damage multiplier when a Backstab lands from behind (ignored by other kinds).</summary>
+    float BackstabMultiplier = 1.75f);
 
 /// <summary>
 /// Client-facing action row returned inside inventory item views.
@@ -79,7 +91,9 @@ public sealed record ItemActionView(
     float Range,
     string? Aspect,
     float CooldownSeconds,
-    float CastSeconds);
+    float CastSeconds,
+    float AreaRadius = 0f,
+    float BackstabMultiplier = 1f);
 
 /// <summary>
 /// Serialize / parse <see cref="ItemDefinition.ActionsJson"/> for weapons and tools.
@@ -131,7 +145,9 @@ public static class ItemActionCatalog
                 a.Range,
                 a.Aspect,
                 a.CooldownSeconds,
-                a.CastSeconds))
+                a.CastSeconds,
+                a.AreaRadius,
+                a.BackstabMultiplier))
             .ToList();
 
     private static IReadOnlyList<ItemActionSpec> NormalizeList(IEnumerable<ItemActionSpec> actions)
@@ -165,7 +181,9 @@ public static class ItemActionCatalog
                 Range: Math.Clamp(raw.Range, 0.5f, 8f),
                 Aspect: string.IsNullOrWhiteSpace(raw.Aspect) ? null : AuraAspects.Normalize(raw.Aspect),
                 CooldownSeconds: Math.Clamp(raw.CooldownSeconds, 0.15f, 10f),
-                CastSeconds: Math.Clamp(raw.CastSeconds, 0f, 12f)));
+                CastSeconds: Math.Clamp(raw.CastSeconds, 0f, 12f),
+                AreaRadius: Math.Clamp(raw.AreaRadius, 0f, 6f),
+                BackstabMultiplier: Math.Clamp(raw.BackstabMultiplier, 1f, 3f)));
         }
 
         return result;

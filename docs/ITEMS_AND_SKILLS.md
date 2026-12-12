@@ -75,7 +75,7 @@ new(SkillActionKinds.Dig, Ids.Digging, Difficulty: 1f, DefaultCastSeconds: 1.4f)
 Rules:
 
 - Item needs an `EquipSlot` (usually `Weapon`). Actions only run from the private `Equipment` container.
-- `kind` must be in `ItemActionKinds` (`Attack`, `Dig`, `Flatten`, `Raise`, `Mine`, `Repair`, `Build`). Add a new verb to that dictionary **and** a `case` in `TickEngine.TryUseItemAction`.
+- `kind` must be in `ItemActionKinds` (`Attack`, `Cleave`, `Backstab`, `Dig`, `Flatten`, `Raise`, `Mine`, `Repair`, `Build`, `GatherWater`, `Douse`). Add a new verb to that dictionary **and** a `case` in `TickEngine.TryUseItemAction`. Optional `areaRadius` / `backstabMultiplier` tune Cleave and Backstab.
 - `castSeconds > 0` on the item overrides catalog defaults for that tool (Repair hammer uses this).
 - Timed labor kinds (`ItemActionKinds.IsTimedLabor`) share one pending cast; walking out of reach (XY + Z) or unequipping cancels without spending materials.
 

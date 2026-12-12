@@ -270,8 +270,12 @@ public sealed class WorldFieldEffectTests
     public void WoodenBucketItems_AreSeededInStarterCatalog()
     {
         var defs = InventoryRules.BuildStarterItemDefinitions();
-        Assert.Contains(defs, d => d.Id == ResourceDropRules.WoodenBucketId);
-        Assert.Contains(defs, d => d.Id == ResourceDropRules.WoodenBucketWaterId);
+        var empty = Assert.Single(defs, d => d.Id == ResourceDropRules.WoodenBucketId);
+        var filled = Assert.Single(defs, d => d.Id == ResourceDropRules.WoodenBucketWaterId);
+        Assert.Equal(EquipSlots.Weapon, empty.EquipSlot);
+        Assert.Equal(EquipSlots.Weapon, filled.EquipSlot);
+        Assert.Contains(ItemActionCatalog.Parse(empty.ActionsJson), a => a.Kind == ItemActionKinds.GatherWater);
+        Assert.Contains(ItemActionCatalog.Parse(filled.ActionsJson), a => a.Kind == ItemActionKinds.Douse);
     }
 
     [Fact]

@@ -1075,73 +1075,55 @@ public sealed partial class TickEngine
         out InventoryActionResult result,
         out InventoryContainer? modifiedContainer)
     {
-        var ch = player.Character;
-        var now = DateTime.UtcNow;
-
         if (string.Equals(def.Id, ResourceDropRules.WoodenBucketId, StringComparison.OrdinalIgnoreCase))
         {
-            // Fill from a nearby Water puddle.
-            ActiveWorldFieldEffect? puddle = null;
-            var best = float.MaxValue;
-            foreach (var field in _worldFields)
-            {
-                if (!string.Equals(field.Kind, WorldFieldKinds.Puddle, StringComparison.OrdinalIgnoreCase) ||
-                    !string.Equals(field.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase) ||
-                    MathF.Abs(field.Z - ch.Z) > 0.9f)
-                {
-                    continue;
-                }
-
-                var dx = field.X - ch.X;
-                var dy = field.Y - ch.Y;
-                var d2 = dx * dx + dy * dy;
-                var reach = field.Radius + 1.6f;
-                if (d2 <= reach * reach && d2 < best)
-                {
-                    best = d2;
-                    puddle = field;
-                }
-            }
-
-            if (puddle is null)
-            {
-                result = new InventoryActionResult(
-                    false,
-                    "No Water puddle in reach to fill the bucket.",
-                    BuildInventorySnapshotLocked(player));
-                modifiedContainer = null;
-                return false;
-            }
-
-            // Scooping thins the puddle.
-            puddle.Intensity = MathF.Max(0f, puddle.Intensity - 0.35f);
-            if (puddle.Intensity <= 0.08f)
-            {
-                _worldFields.Remove(puddle);
-            }
-
-            item.Quantity -= 1;
-            if (item.Quantity <= 0)
-            {
-                container.Items.Remove(item);
-                ReindexSlots(container);
-            }
-
-            if (_itemCatalog.TryGetValue(ResourceDropRules.WoodenBucketWaterId, out var waterDef))
-            {
-                AddItemToContainerLocked(container, waterDef, 1);
-            }
-
-            container.UpdatedAt = now;
-            ch.LastSeenAt = now;
-            player.IsDirtyForPersistence = true;
-            _dirtyContainerIds.Add(container.Id);
-            modifiedContainer = container.Clone();
-            result = new InventoryActionResult(true, "Filled the wooden bucket from a nearby puddle.", BuildInventorySnapshotLocked(player));
-            return true;
+            return TryFillWoodenBucketItemLocked(player, container, item, out result, out modifiedContainer);
         }
 
-        // Water bucket: douse nearby burns.
+        return TryDouseWithWoodenBucketItemLocked(player, container, item, out result, out modifiedContainer);
+    }
+
+    private bool TryFillWoodenBucketItemLocked(
+        SimulatedPlayer player,
+        InventoryContainer container,
+        InventoryItem item,
+        out InventoryActionResult result,
+        out InventoryContainer? modifiedContainer)
+    {
+        var ch = player.Character;
+        var now = DateTime.UtcNow;
+        if (!TryConsumeNearbyWaterForBucketLocked(ch, out var sourceLabel))
+        {
+            result = new InventoryActionResult(
+                false,
+                "No Water puddle or Water spring in reach to fill the bucket.",
+                BuildInventorySnapshotLocked(player));
+            modifiedContainer = null;
+            return false;
+        }
+
+        TransformBucketItemLocked(container, item, ResourceDropRules.WoodenBucketWaterId);
+        container.UpdatedAt = now;
+        ch.LastSeenAt = now;
+        player.IsDirtyForPersistence = true;
+        _dirtyContainerIds.Add(container.Id);
+        modifiedContainer = container.Clone();
+        result = new InventoryActionResult(
+            true,
+            $"Filled the wooden bucket from {sourceLabel}.",
+            BuildInventorySnapshotLocked(player));
+        return true;
+    }
+
+    private bool TryDouseWithWoodenBucketItemLocked(
+        SimulatedPlayer player,
+        InventoryContainer container,
+        InventoryItem item,
+        out InventoryActionResult result,
+        out InventoryContainer? modifiedContainer)
+    {
+        var ch = player.Character;
+        var now = DateTime.UtcNow;
         var doused = ExtinguishBurnsInRadiusLocked(
             ch.ZoneId,
             ch.X,
@@ -1158,18 +1140,7 @@ public sealed partial class TickEngine
             return false;
         }
 
-        item.Quantity -= 1;
-        if (item.Quantity <= 0)
-        {
-            container.Items.Remove(item);
-            ReindexSlots(container);
-        }
-
-        if (_itemCatalog.TryGetValue(ResourceDropRules.WoodenBucketId, out var emptyDef))
-        {
-            AddItemToContainerLocked(container, emptyDef, 1);
-        }
-
+        TransformBucketItemLocked(container, item, ResourceDropRules.WoodenBucketId);
         container.UpdatedAt = now;
         ch.LastSeenAt = now;
         player.IsDirtyForPersistence = true;
@@ -1180,6 +1151,179 @@ public sealed partial class TickEngine
             $"Doused {doused} burn{(doused == 1 ? "" : "s")} with the bucket.",
             BuildInventorySnapshotLocked(player));
         return true;
+    }
+
+    private static void TransformBucketItemLocked(InventoryContainer container, InventoryItem item, string newDefinitionId)
+    {
+        // Keep the same row/slot so equipped hotbar actions swap empty ↔ filled cleanly.
+        _ = container;
+        item.ItemDefinitionId = newDefinitionId;
+        item.Quantity = 1;
+        item.UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Positional dagger strike: requires a living target in a forward cone whose back faces the attacker.
+    /// </summary>
+    private bool TryApplyBackstabLocked(
+        SimulatedPlayer attacker,
+        PlayerCore attackerCore,
+        string aspect,
+        ItemActionSpec action,
+        float dirX,
+        float dirY,
+        DateTime now,
+        out string message)
+    {
+        var ch = attacker.Character;
+        SimulatedPlayer? best = null;
+        var bestScore = float.MaxValue;
+
+        foreach (var target in _players.Values)
+        {
+            if (target.Character.Id == ch.Id ||
+                target.RespawnSecondsRemaining > 0f ||
+                !string.Equals(target.Character.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(target.Character.Z - ch.Z) > 0.85f)
+            {
+                continue;
+            }
+
+            var toX = target.Character.X - ch.X;
+            var toY = target.Character.Y - ch.Y;
+            var dist = MathF.Sqrt(toX * toX + toY * toY);
+            if (dist < 0.15f || dist > action.Range + 0.35f)
+            {
+                continue;
+            }
+
+            var facing = (toX * dirX + toY * dirY) / dist;
+            if (facing < 0.35f)
+            {
+                continue; // Must be roughly in front of the attacker.
+            }
+
+            if (!IsAttackerBehindTarget(attacker, target))
+            {
+                continue;
+            }
+
+            // Prefer closer + better aligned targets.
+            var score = dist - facing * 0.8f;
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = target;
+            }
+        }
+
+        if (best is null)
+        {
+            message = $"{action.Label} needs an exposed back in reach.";
+            return false;
+        }
+
+        var mult = action.BackstabMultiplier > 1.01f ? action.BackstabMultiplier : 1.75f;
+        ApplyDamageToPlayerLocked(
+            best,
+            aspect,
+            action.Power,
+            attackerCore.CoreDensity,
+            powerMultiplier: mult,
+            aspectPotency: 1f,
+            now);
+        message = $"{action.Label} catches {best.Character.Name} from behind!";
+        return true;
+    }
+
+    private static bool IsAttackerBehindTarget(SimulatedPlayer attacker, SimulatedPlayer target)
+    {
+        var tFacingLen = MathF.Sqrt(target.FacingX * target.FacingX + target.FacingY * target.FacingY);
+        var tfx = tFacingLen > 0.0001f ? target.FacingX / tFacingLen : 0f;
+        var tfy = tFacingLen > 0.0001f ? target.FacingY / tFacingLen : 1f;
+
+        var fromTargetX = attacker.Character.X - target.Character.X;
+        var fromTargetY = attacker.Character.Y - target.Character.Y;
+        var fromLen = MathF.Sqrt(fromTargetX * fromTargetX + fromTargetY * fromTargetY);
+        if (fromLen < 0.05f)
+        {
+            return false;
+        }
+
+        // Behind = standing opposite the target's look direction.
+        var alignment = (fromTargetX * tfx + fromTargetY * tfy) / fromLen;
+        return alignment <= -0.35f;
+    }
+
+    /// <summary>
+    /// Scoops from a nearby Water puddle (thins it) or a Water landmark aura source (Azure Spirit Spring).
+    /// </summary>
+    private bool TryConsumeNearbyWaterForBucketLocked(PlayerCharacter ch, out string sourceLabel)
+    {
+        ActiveWorldFieldEffect? puddle = null;
+        var bestPuddle = float.MaxValue;
+        foreach (var field in _worldFields)
+        {
+            if (!string.Equals(field.Kind, WorldFieldKinds.Puddle, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(field.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(field.Z - ch.Z) > 0.9f)
+            {
+                continue;
+            }
+
+            var dx = field.X - ch.X;
+            var dy = field.Y - ch.Y;
+            var d2 = dx * dx + dy * dy;
+            var reach = field.Radius + ResourceDropRules.BucketWaterReach;
+            if (d2 <= reach * reach && d2 < bestPuddle)
+            {
+                bestPuddle = d2;
+                puddle = field;
+            }
+        }
+
+        if (puddle is not null)
+        {
+            puddle.Intensity = MathF.Max(0f, puddle.Intensity - 0.35f);
+            if (puddle.Intensity <= 0.08f)
+            {
+                _worldFields.Remove(puddle);
+            }
+
+            sourceLabel = "a nearby puddle";
+            return true;
+        }
+
+        WorldAuraSource? spring = null;
+        var bestSpring = float.MaxValue;
+        foreach (var source in _auraField.GetSources(ch.ZoneId))
+        {
+            if (!source.IsActive ||
+                !string.Equals(source.Aspect, AuraAspects.Water, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(source.Z - ch.Z) > 0.9f)
+            {
+                continue;
+            }
+
+            var dx = source.X - ch.X;
+            var dy = source.Y - ch.Y;
+            var d2 = dx * dx + dy * dy;
+            var reach = MathF.Max(source.Radius * 0.45f, ResourceDropRules.BucketWaterReach);
+            if (d2 <= reach * reach && d2 < bestSpring)
+            {
+                bestSpring = d2;
+                spring = source;
+            }
+        }
+
+        if (spring is not null)
+        {
+            sourceLabel = string.IsNullOrWhiteSpace(spring.Name) ? "a Water spring" : spring.Name;
+            return true;
+        }
+
+        sourceLabel = string.Empty;
+        return false;
     }
 
     /// <summary>
@@ -1306,6 +1450,87 @@ public sealed partial class TickEngine
                     message = hitTile is not null
                         ? $"{def.Name}: {action.Label} struck {hitTile.TileType}."
                         : $"{def.Name}: {action.Label}!";
+                    break;
+                }
+                case ItemActionKinds.Cleave:
+                {
+                    var radius = action.AreaRadius > 0.05f ? action.AreaRadius : MathF.Max(1.1f, action.Range * 0.75f);
+                    var centerX = ch.X + dirX * MathF.Max(0.6f, action.Range * 0.55f);
+                    var centerY = ch.Y + dirY * MathF.Max(0.6f, action.Range * 0.55f);
+                    ApplyAreaSkillDamageLocked(
+                        ch.Id,
+                        ch.ZoneId,
+                        centerX,
+                        centerY,
+                        ch.Z,
+                        radius,
+                        aspect,
+                        action.Power,
+                        core.CoreDensity,
+                        powerMultiplier: 1f,
+                        aspectPotency: 1f,
+                        damageTerrain: true,
+                        now,
+                        damageCaster: false);
+                    message = $"{def.Name}: {action.Label} sweeps the area!";
+                    break;
+                }
+                case ItemActionKinds.Backstab:
+                {
+                    if (!TryApplyBackstabLocked(
+                            player,
+                            core,
+                            aspect,
+                            action,
+                            dirX,
+                            dirY,
+                            now,
+                            out var backstabMsg))
+                    {
+                        result = new InventoryActionResult(false, backstabMsg, BuildInventorySnapshotLocked(player));
+                        return false;
+                    }
+
+                    message = backstabMsg;
+                    break;
+                }
+                case ItemActionKinds.GatherWater:
+                {
+                    if (!string.Equals(def.Id, ResourceDropRules.WoodenBucketId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        result = new InventoryActionResult(
+                            false,
+                            "Only an empty wooden bucket can gather water.",
+                            BuildInventorySnapshotLocked(player));
+                        return false;
+                    }
+
+                    if (!TryFillWoodenBucketItemLocked(player, container, item, out result, out _))
+                    {
+                        return false;
+                    }
+
+                    // Cooldown still applies below; inventory snapshot already built.
+                    message = result.Message;
+                    break;
+                }
+                case ItemActionKinds.Douse:
+                {
+                    if (!string.Equals(def.Id, ResourceDropRules.WoodenBucketWaterId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        result = new InventoryActionResult(
+                            false,
+                            "Only a water-filled bucket can douse fires.",
+                            BuildInventorySnapshotLocked(player));
+                        return false;
+                    }
+
+                    if (!TryDouseWithWoodenBucketItemLocked(player, container, item, out result, out _))
+                    {
+                        return false;
+                    }
+
+                    message = result.Message;
                     break;
                 }
                 case ItemActionKinds.Mine:
