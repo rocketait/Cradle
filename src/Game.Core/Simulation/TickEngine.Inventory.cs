@@ -265,6 +265,103 @@ public sealed partial class TickEngine
         }
     }
 
+    /// <summary>
+    /// Returns the caller's soft-gated mundane craft book. Execution is stubbed until spend/cast lands.
+    /// </summary>
+    public CraftBookSnapshot? GetCraftBook(string connectionId)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return null;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return null;
+            }
+
+            return BuildCraftBookSnapshotLocked(player);
+        }
+    }
+
+    private CraftBookSnapshot BuildCraftBookSnapshotLocked(SimulatedPlayer player)
+    {
+        var character = player.Character;
+        SkillCatalog.EnsurePlayerSkills(character);
+        // Discovery persistence comes later — empty set keeps RequiresDiscovery recipes hidden.
+        var visible = CraftRecipeCatalog.GetVisibleRecipes(character);
+        var inv = InventoryForLocked(player);
+        var cards = new List<CraftRecipeSnapshot>(visible.Count);
+
+        foreach (var recipe in visible)
+        {
+            var binding = SkillCatalog.GetActionBinding(recipe.SkillActionKind);
+            string? blocked = null;
+            var canAttempt = true;
+
+            if (CraftStationKinds.RequiresStation(recipe.RequiredStationKind))
+            {
+                canAttempt = false;
+                blocked = $"Requires a {recipe.RequiredStationKind} nearby.";
+            }
+            else
+            {
+                foreach (var input in recipe.Inputs)
+                {
+                    if (!inv.Has(input.ItemDefinitionId, input.Quantity))
+                    {
+                        canAttempt = false;
+                        var label = ResolveItemDisplayNameLocked(input.ItemDefinitionId);
+                        blocked = $"Need {input.Quantity}× {label}.";
+                        break;
+                    }
+                }
+            }
+
+            // Scaffolding: book is read-only until TryCraftRecipe lands.
+            if (canAttempt)
+            {
+                canAttempt = false;
+                blocked = "Crafting execution coming soon.";
+            }
+
+            cards.Add(new CraftRecipeSnapshot(
+                RecipeId: recipe.Id,
+                Name: recipe.Name,
+                Description: recipe.Description,
+                Kind: recipe.Kind,
+                SkillActionKind: recipe.SkillActionKind,
+                PrimarySkillId: binding?.PrimarySkillId,
+                RequiredStationKind: recipe.RequiredStationKind,
+                SoftGateSkillLevel: recipe.SoftGateSkillLevel,
+                DefaultCastSeconds: recipe.DefaultCastSeconds,
+                CanAttempt: canAttempt,
+                BlockedReason: blocked,
+                Inputs: recipe.Inputs
+                    .Select(i => new CraftIngredientSnapshot(
+                        i.ItemDefinitionId,
+                        ResolveItemDisplayNameLocked(i.ItemDefinitionId),
+                        i.Quantity))
+                    .ToArray(),
+                Outputs: recipe.Outputs
+                    .Select(o => new CraftIngredientSnapshot(
+                        o.ItemDefinitionId,
+                        ResolveItemDisplayNameLocked(o.ItemDefinitionId),
+                        o.Quantity))
+                    .ToArray(),
+                SortOrder: recipe.SortOrder));
+        }
+
+        return new CraftBookSnapshot(cards, CraftExecutionEnabled: false);
+    }
+
+    private string ResolveItemDisplayNameLocked(string itemDefinitionId) =>
+        _itemCatalog.TryGetValue(itemDefinitionId, out var def) && !string.IsNullOrWhiteSpace(def.Name)
+            ? def.Name
+            : itemDefinitionId;
+
     private SkillTreeSnapshot BuildSkillTreeSnapshotLocked(PlayerCharacter character)
     {
         SkillCatalog.EnsurePlayerSkills(character);

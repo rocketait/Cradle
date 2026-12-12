@@ -24,6 +24,12 @@ public static class ResourceDropRules
 
     public const string IronHammerId = "iron-hammer";
 
+    /// <summary>Empty wooden bucket (mundane craft output). Water-fill behavior may land separately.</summary>
+    public const string WoodenBucketId = "wooden-bucket";
+
+    /// <summary>Forged-Earth lookalike — never a mundane craft input (distinct from <see cref="RoughStoneId"/>).</summary>
+    public const string CondensedStoneId = "condensed-stone";
+
     /// <summary>One shovel Dig/Raise step moves terrain by 0.25 Z and transfers this many Dirt.</summary>
     public const int DirtPerSculptStep = 1;
 

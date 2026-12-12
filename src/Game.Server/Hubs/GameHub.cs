@@ -361,6 +361,12 @@ public sealed class GameHub : Hub
         _tickEngine.GetSkillTree(Context.ConnectionId);
 
     /// <summary>
+    /// Returns the caller's soft-gated mundane craft book (combine/process). Execution may still be stubbed.
+    /// </summary>
+    public CraftBookSnapshot? GetCraftBook() =>
+        _tickEngine.GetCraftBook(Context.ConnectionId);
+
+    /// <summary>
     /// Transfers items between two accessible containers (enforcing bulk, weight, slot, availability,
     /// and Soulspace privacy rules) and persists modified containers immediately to SQL.
     /// </summary>

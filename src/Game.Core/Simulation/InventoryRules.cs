@@ -161,6 +161,86 @@ public static class InventoryRules
             IconGlyph = "◆",
             ColorHex = "#292524"
         },
+        new ItemDefinition
+        {
+            Id = CraftRecipeCatalog.WoodPlankId,
+            Name = "Wood Plank",
+            Description = "Sawed boards from Cut Wood. Used for buckets, hafts, and early carpentry combines.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.9f,
+            MaxStack = 25,
+            IconGlyph = "=",
+            ColorHex = "#c2410c"
+        },
+        new ItemDefinition
+        {
+            Id = CraftRecipeCatalog.ScrapMetalId,
+            Name = "Scrap Metal",
+            Description = "Bent iron fragments. Placeholder feedstock for mundane Blacksmithing until ore smelting lands.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 1.8f,
+            MaxStack = 20,
+            IconGlyph = "≡",
+            ColorHex = "#64748b"
+        },
+        new ItemDefinition
+        {
+            Id = "cordage",
+            Name = "Cordage",
+            Description = "Twisted plant-fiber rope for binding planks and tool hafts.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Tiny,
+            Bulk = 1,
+            Weight = 0.15f,
+            MaxStack = 30,
+            IconGlyph = "~",
+            ColorHex = "#a3e635"
+        },
+        new ItemDefinition
+        {
+            Id = "weapon-haft",
+            Name = "Weapon Haft",
+            Description = "Seasoned haft blank for later tool and weapon assembly.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 4,
+            Weight = 1.1f,
+            MaxStack = 5,
+            IconGlyph = "/",
+            ColorHex = "#92400e"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.WoodenBucketId,
+            Name = "Wooden Bucket",
+            Description = "Empty wooden bucket assembled from planks and cordage fiber.",
+            Category = "Tool",
+            SizeCategory = ItemSizeCategories.Medium,
+            Bulk = 4,
+            Weight = 1.6f,
+            MaxStack = 1,
+            IconGlyph = "⊔",
+            ColorHex = "#b45309"
+        },
+        new ItemDefinition
+        {
+            Id = ResourceDropRules.CondensedStoneId,
+            Name = "Condensed Stone",
+            Description = "Earth Madra packed into stone-like mass. Looks like Rough Stone, but crafting/build recipes can exclude it until refined.",
+            Category = "Material",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 2.5f,
+            MaxStack = 20,
+            EmittedAuraAspect = AuraAspects.Earth,
+            EmittedAuraStrength = 0.08f,
+            IconGlyph = "◆",
+            ColorHex = "#78716c"
+        },
 
         // --- Medium (ideal for Backpack & Soulspace!) ---
         new ItemDefinition

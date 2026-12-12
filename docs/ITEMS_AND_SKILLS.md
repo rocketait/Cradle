@@ -123,7 +123,12 @@ Stable strings used by simulation. Prefer new tags + catalog bindings over hard-
 | `break-bush` | Woodcutting | Destroy bush |
 | `build-wood` / `build-stone` | Carpentry / Masonry | Hammer build cast |
 | `repair-wood` / `repair-stone` | Repairing | Hammer repair cast |
+| `process-wood` / `craft-wood` | Carpentry | Mundane craft book (planks, wood combines) |
+| `process-stone` / `craft-stone` | Stone Cutting / Masonry | Reserved for stone craft recipes |
+| `process-metal` / `craft-metal` | Blacksmithing | Mundane metal combines (not Soulsmithing) |
 | `cast-technique` / `weave-technique` | Mana Manipulation (mirror) | Sacred Arts (display XP only) |
+
+Mundane crafting recipes live in `CraftRecipeCatalog` (`combine` / `process`). Soft skill gates + optional `RequiresDiscovery`. Spend/deposit will use `IInventoryAccess` when execution lands. UI: Craft (R) → `GetCraftBook`. Condensed Stone is never a mundane input.
 
 Helpers:
 

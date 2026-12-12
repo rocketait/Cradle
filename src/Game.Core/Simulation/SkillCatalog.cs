@@ -18,6 +18,7 @@ public static class SkillCatalog
         public const string Masonry = "masonry";
         public const string StoneCutting = "stone-cutting";
         public const string Repairing = "repairing";
+        public const string Blacksmithing = "blacksmithing";
         public const string ManaManipulation = "mana-manipulation";
     }
 
@@ -53,6 +54,10 @@ public static class SkillCatalog
             "Mending damaged structures with hammer and materials.",
             SkillEffectFlags.Speed | SkillEffectFlags.Quality, SoftGateLevel: 1f, SortOrder: 80),
 
+        new(Ids.Blacksmithing, "Blacksmithing", Ids.Mining,
+            "Forging tools and shaping scrap metal. Mundane crafts only — not Soulsmithing.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Quality, SoftGateLevel: 1f, SortOrder: 90),
+
         // Display / soft XP only — does not rewrite Sacred Arts formulas.
         new(Ids.ManaManipulation, "Mana Manipulation", null,
             "How readily you settle new techniques into your spirit. Gains when casting or weaving; mirrors practice already underway.",
@@ -70,6 +75,12 @@ public static class SkillCatalog
         new(SkillActionKinds.BreakBush, Ids.Woodcutting, Difficulty: 0.7f),
         new(SkillActionKinds.BuildWood, Ids.Carpentry, Difficulty: 1.25f, DefaultCastSeconds: 2.5f),
         new(SkillActionKinds.BuildStone, Ids.Masonry, Difficulty: 1.25f, DefaultCastSeconds: 2.5f),
+        new(SkillActionKinds.ProcessWood, Ids.Carpentry, Difficulty: 1.05f, DefaultCastSeconds: 2.2f),
+        new(SkillActionKinds.CraftWood, Ids.Carpentry, Difficulty: 1.2f, DefaultCastSeconds: 2.8f),
+        new(SkillActionKinds.ProcessStone, Ids.StoneCutting, Difficulty: 1.1f, DefaultCastSeconds: 2.4f),
+        new(SkillActionKinds.CraftStone, Ids.Masonry, Difficulty: 1.2f, DefaultCastSeconds: 2.8f),
+        new(SkillActionKinds.ProcessMetal, Ids.Blacksmithing, Difficulty: 1.15f, DefaultCastSeconds: 3f),
+        new(SkillActionKinds.CraftMetal, Ids.Blacksmithing, Difficulty: 1.25f, DefaultCastSeconds: 3.5f),
         new(SkillActionKinds.RepairWood, Ids.Repairing, Difficulty: 1.1f, DefaultCastSeconds: ResourceDropRules.DefaultRepairCastSeconds),
         new(SkillActionKinds.RepairStone, Ids.Repairing, Difficulty: 1.15f, DefaultCastSeconds: ResourceDropRules.DefaultRepairCastSeconds),
         new(SkillActionKinds.CastTechnique, Ids.ManaManipulation, Difficulty: 0.85f),

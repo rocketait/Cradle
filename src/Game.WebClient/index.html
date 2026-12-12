@@ -183,6 +183,7 @@
                 <button type="button" id="btn-toggle-build" class="btn-secondary hidden" title="Admin map builder: walls, trees, rocks, and terrain">Build</button>
                 <button type="button" id="btn-open-inventory" class="btn-secondary" title="Open Multi-Container Inventory (I)">Bag (I)</button>
                 <button type="button" id="btn-open-skills" class="btn-secondary" title="Open trade skills tree (K)">Skills (K)</button>
+                <button type="button" id="btn-open-craft" class="btn-secondary" title="Open mundane craft book (R)">Craft (R)</button>
                 <button type="button" id="btn-open-character" class="btn-primary">Character (C)</button>
                 <button type="button" id="world-leave-btn" class="btn-danger">Leave World</button>
             </div>
@@ -608,6 +609,24 @@
                 </div>
                 <p id="skills-feedback" class="feedback"></p>
                 <div id="skills-tree" class="skills-tree"></div>
+            </div>
+        </div>
+
+        <!-- Mundane Craft Book (combine / process) -->
+        <div id="craft-modal" class="char-modal craft-modal hidden" role="dialog" aria-modal="true" aria-labelledby="craft-modal-title">
+            <div class="char-modal-card craft-modal-card">
+                <div class="char-modal-header">
+                    <div class="char-modal-title-group">
+                        <h2 id="craft-modal-title">Craft</h2>
+                        <span class="badge badge-muted">Mundane combine &amp; process</span>
+                    </div>
+                    <div class="char-modal-header-actions">
+                        <button type="button" id="btn-refresh-craft" class="btn-secondary btn-compact">Refresh</button>
+                        <button type="button" id="btn-close-craft" class="btn-secondary btn-compact">Close</button>
+                    </div>
+                </div>
+                <p id="craft-feedback" class="feedback"></p>
+                <div id="craft-list" class="craft-list"></div>
             </div>
         </div>
 
