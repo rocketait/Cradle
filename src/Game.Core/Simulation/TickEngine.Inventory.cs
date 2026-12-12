@@ -55,6 +55,59 @@ public sealed partial class TickEngine
         }
     }
 
+    /// <summary>How many of an item the player can currently spend (bags + hitching hauler + reach piles).</summary>
+    public int CountItemsInReach(string connectionId, string itemDefinitionId, float? reach = null)
+    {
+        lock (_simLock)
+        {
+            return _players.TryGetValue(connectionId, out var player)
+                ? InventoryForLocked(player).Count(itemDefinitionId, reach)
+                : 0;
+        }
+    }
+
+    /// <summary>Spend items from the standard search pool (no partial spend on failure).</summary>
+    public InventoryOpResult TrySpendItemsInReach(
+        string connectionId,
+        string itemDefinitionId,
+        int quantity,
+        float? reach = null)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return InventoryOpResult.Fail("No active character session.");
+            }
+
+            return InventoryForLocked(player).TrySpend(itemDefinitionId, quantity, reach);
+        }
+    }
+
+    /// <summary>Deposit loot into hitching hauler / bags, or a ground pile at the given point.</summary>
+    public InventoryOpResult TryDepositItems(
+        string connectionId,
+        string itemDefinitionId,
+        int quantity,
+        float dropX,
+        float dropY,
+        float dropZ)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return InventoryOpResult.Fail("No active character session.");
+            }
+
+            return InventoryForLocked(player).TryDeposit(itemDefinitionId, quantity, dropX, dropY, dropZ);
+        }
+    }
+
+    /// <summary>Creates the standard inventory façade for locked gameplay paths.</summary>
+    private IInventoryAccess InventoryForLocked(SimulatedPlayer player) =>
+        new PlayerInventoryAccess(this, player);
+
     public void LoadWorldContainers(IEnumerable<InventoryContainer> containers)
     {
         ArgumentNullException.ThrowIfNull(containers);
@@ -2198,6 +2251,7 @@ public sealed partial class TickEngine
             return false;
         }
 
+        var inv = InventoryForLocked(player);
         InventoryContainer? source = preferredContainer;
         InventoryItem? stack = preferredItem;
         if (source is null || stack is null ||
@@ -2205,16 +2259,28 @@ public sealed partial class TickEngine
             stack.Quantity <= 0 ||
             !source.Items.Contains(stack))
         {
-            var found = FindRepairStackLocked(player, materialId);
-            if (found is null)
+            var handle = inv.FindStack(materialId);
+            if (handle is null)
             {
                 var name = _itemCatalog.TryGetValue(materialId, out var missing) ? missing.Name : materialId;
-                result = new InventoryActionResult(false, $"You need {name} to repair that.", BuildInventorySnapshotLocked(player));
+                result = new InventoryActionResult(
+                    false,
+                    $"You need {name} in your bags, hitching cart/pack, or nearby piles to repair that.",
+                    BuildInventorySnapshotLocked(player));
                 return false;
             }
 
-            source = found.Value.Container;
-            stack = found.Value.Item;
+            source = FindAccessibleContainerRecordLocked(ch.Id, handle.Value.ContainerId);
+            stack = source?.Items.FirstOrDefault(i => i.Id == handle.Value.ItemId);
+            if (source is null || stack is null)
+            {
+                var name = _itemCatalog.TryGetValue(materialId, out var missingDef) ? missingDef.Name : materialId;
+                result = new InventoryActionResult(
+                    false,
+                    $"You need {name} to repair that.",
+                    BuildInventorySnapshotLocked(player));
+                return false;
+            }
         }
 
         var hammer = FindEquippedRepairToolLocked(ch.Id);
@@ -2441,25 +2507,17 @@ public sealed partial class TickEngine
             return false;
         }
 
-        InventoryContainer? source = preferredContainer;
-        InventoryItem? stack = preferredItem;
-        if (source is null || stack is null ||
-            !string.Equals(stack.ItemDefinitionId, materialId, StringComparison.OrdinalIgnoreCase) ||
-            stack.Quantity <= 0 ||
-            !source.Items.Contains(stack))
+        var inv = InventoryForLocked(player);
+        if (!inv.Has(materialId))
         {
-            var found = FindRepairStackLocked(player, materialId);
-            if (found is null)
-            {
-                var name = _itemCatalog.TryGetValue(materialId, out var missing) ? missing.Name : materialId;
-                result = new InventoryActionResult(false, $"You need {name} to repair that.", BuildInventorySnapshotLocked(player));
-                modifiedContainer = null;
-                repairedTile = null;
-                return false;
-            }
-
-            source = found.Value.Container;
-            stack = found.Value.Item;
+            var name = _itemCatalog.TryGetValue(materialId, out var missing) ? missing.Name : materialId;
+            result = new InventoryActionResult(
+                false,
+                $"You need {name} in your bags, hitching cart/pack, or nearby piles to repair that.",
+                BuildInventorySnapshotLocked(player));
+            modifiedContainer = null;
+            repairedTile = null;
+            return false;
         }
 
         var repairKind = ResourceDropRules.RepairSkillActionForMaterial(materialId);
@@ -2480,45 +2538,27 @@ public sealed partial class TickEngine
         }
 
         _dirtyUpsertedTiles.Add(repairedTile);
-        ConsumeOneLocked(source, stack);
+        var spend = inv.TrySpend(materialId, 1);
+        if (!spend.Success)
+        {
+            result = new InventoryActionResult(false, spend.Message, BuildInventorySnapshotLocked(player));
+            modifiedContainer = null;
+            return false;
+        }
+
         GrantSkillXpLocked(player, repairKind);
         ch.LastSeenAt = DateTime.UtcNow;
         player.IsDirtyForPersistence = true;
 
         var materialName = _itemCatalog.TryGetValue(materialId, out var usedDef) ? usedDef.Name : materialId;
-        modifiedContainer = source.Clone();
+        modifiedContainer = spend.ContainerId is Guid spentId
+            ? FindAccessibleContainerRecordLocked(ch.Id, spentId)?.Clone()
+            : null;
         result = new InventoryActionResult(
             true,
             $"Used 1× {materialName} to repair the {tile.TileType} ({MathF.Round(repairedTile.Health, 0):0}/{MathF.Round(repairedTile.MaxHealth, 0):0} HP).",
             BuildInventorySnapshotLocked(player));
         return true;
-    }
-
-    private (InventoryContainer Container, InventoryItem Item)? FindRepairStackLocked(SimulatedPlayer player, string materialId)
-    {
-        var personal = EnsurePersonalContainersLocked(player.Character.Id);
-        foreach (var container in personal)
-        {
-            var (avail, _, _) = InventoryRules.EvaluateAvailability(
-                container,
-                player.Character,
-                player.BurnSecondsRemaining > 0f,
-                player.RespawnSecondsRemaining > 0f);
-            if (!avail)
-            {
-                continue;
-            }
-
-            var stack = container.Items.FirstOrDefault(i =>
-                string.Equals(i.ItemDefinitionId, materialId, StringComparison.OrdinalIgnoreCase) &&
-                i.Quantity > 0);
-            if (stack is not null)
-            {
-                return (container, stack);
-            }
-        }
-
-        return null;
     }
 
     private static bool IsWithinRepairReach(PlayerCharacter ch, WorldTile tile)
@@ -2577,7 +2617,15 @@ public sealed partial class TickEngine
 
             var x = destroyed.TileX + 0.45f + offset * 0.35f;
             var y = destroyed.TileY + 0.55f;
-            SpawnGroundStackLocked(destroyed.ZoneId, x, y, destroyed.Z, drop.ItemId, qty);
+            if (striker is not null)
+            {
+                InventoryForLocked(striker).TryDeposit(drop.ItemId, qty, x, y, destroyed.Z);
+            }
+            else
+            {
+                SpawnGroundStackLocked(destroyed.ZoneId, x, y, destroyed.Z, drop.ItemId, qty);
+            }
+
             offset++;
         }
 
@@ -2938,10 +2986,33 @@ public sealed partial class TickEngine
             }
         }
 
+        // Hitching haulers first (materials available while pulling, even if they trail a bit).
+        foreach (var container in _worldContainers.Values
+                     .Where(c => c.IsFollowing &&
+                                 c.OwnerCharacterId == ch.Id &&
+                                 ContainerTypes.IsMobileWorldContainer(c.ContainerType))
+                     .OrderBy(c => string.Equals(c.ContainerType, ContainerTypes.Cart, StringComparison.OrdinalIgnoreCase) ? 0 : 1))
+        {
+            if (!string.Equals(container.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase) || isKo)
+            {
+                continue;
+            }
+
+            if (container.Items.Any(i =>
+                    string.Equals(i.ItemDefinitionId, itemId, StringComparison.OrdinalIgnoreCase) && i.Quantity > 0))
+            {
+                results.Add(container);
+            }
+        }
+
         foreach (var container in _worldContainers.Values)
         {
-            if (ContainerTypes.IsGroundItem(container.ContainerType))
+            if (ContainerTypes.IsGroundItem(container.ContainerType) ||
+                (ContainerTypes.IsMobileWorldContainer(container.ContainerType) &&
+                 container.IsFollowing &&
+                 container.OwnerCharacterId == ch.Id))
             {
+                // Ground piles handled below; hitching haulers already added above.
                 continue;
             }
 
@@ -3054,17 +3125,14 @@ public sealed partial class TickEngine
         }
 
         // Soft-check materials at start; consume on completion so canceling doesn't spend Dirt.
-        if (dirtNeeded > 0)
+        if (dirtNeeded > 0 &&
+            !InventoryForLocked(player).Has(ResourceDropRules.DirtId, dirtNeeded))
         {
-            var available = CountMaterialInRangeLocked(player, ResourceDropRules.DirtId, InventoryRules.WorldContainerReachDistance);
-            if (available < dirtNeeded)
-            {
-                result = new InventoryActionResult(
-                    false,
-                    $"Need {dirtNeeded}× Dirt in reach to {actionLabel.ToLowerInvariant()}.",
-                    BuildInventorySnapshotLocked(player));
-                return false;
-            }
+            result = new InventoryActionResult(
+                false,
+                $"Need {dirtNeeded}× Dirt in reach to {actionLabel.ToLowerInvariant()}.",
+                BuildInventorySnapshotLocked(player));
+            return false;
         }
 
         var duration = SkillRules.ResolveActionCastSeconds(
@@ -3123,14 +3191,9 @@ public sealed partial class TickEngine
             _ => SkillActionKinds.Dig
         };
 
+        var inv = InventoryForLocked(player);
         if (pending.DirtNeeded > 0 &&
-            !TryConsumeMaterialInRangeLocked(
-                player,
-                ResourceDropRules.DirtId,
-                pending.DirtNeeded,
-                InventoryRules.WorldContainerReachDistance,
-                out _,
-                out _))
+            !inv.TrySpend(ResourceDropRules.DirtId, pending.DirtNeeded).Success)
         {
             return;
         }
@@ -3170,15 +3233,12 @@ public sealed partial class TickEngine
         if (dirtGained > 0)
         {
             dirtGained = SkillRules.ScaleYieldQuantity(ch, skillKind, dirtGained, _tuning, _skillTuning);
-            TryDepositLootLocked(
-                player,
+            inv.TryDeposit(
                 ResourceDropRules.DirtId,
                 dirtGained,
                 dropX: pending.TargetX + 0.5f,
                 dropY: pending.TargetY + 0.5f,
-                dropZ: pending.TargetZ,
-                out _,
-                out _);
+                dropZ: pending.TargetZ);
         }
 
         GrantSkillXpLocked(player, skillKind);
@@ -3219,13 +3279,8 @@ public sealed partial class TickEngine
             return;
         }
 
-        if (!TryConsumeMaterialInRangeLocked(
-                player,
-                cost.Value.ItemId,
-                cost.Value.Quantity,
-                reach,
-                out _,
-                out _))
+        var inv = InventoryForLocked(player);
+        if (!inv.TrySpend(cost.Value.ItemId, cost.Value.Quantity, reach).Success)
         {
             return;
         }
@@ -3334,8 +3389,7 @@ public sealed partial class TickEngine
                 return false;
             }
 
-            var available = CountMaterialInRangeLocked(player, cost.Value.ItemId, reach);
-            if (available < cost.Value.Quantity)
+            if (!InventoryForLocked(player).Has(cost.Value.ItemId, cost.Value.Quantity, reach))
             {
                 var matName = _itemCatalog.TryGetValue(cost.Value.ItemId, out var mat) ? mat.Name : cost.Value.ItemId;
                 result = new InventoryActionResult(
@@ -3397,5 +3451,84 @@ public sealed partial class TickEngine
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Locked-session implementation of <see cref="IInventoryAccess"/> — gameplay systems should
+    /// take this façade instead of calling Collect/Consume/Deposit helpers directly.
+    /// </summary>
+    private sealed class PlayerInventoryAccess(TickEngine engine, SimulatedPlayer player) : IInventoryAccess
+    {
+        public float DefaultReach => InventoryRules.WorldContainerReachDistance;
+
+        public int Count(string itemDefinitionId, float? reach = null) =>
+            engine.CountMaterialInRangeLocked(player, itemDefinitionId, reach ?? DefaultReach);
+
+        public InventoryStackHandle? FindStack(string itemDefinitionId, float? reach = null)
+        {
+            foreach (var container in engine.CollectMaterialSourcesInRangeLocked(
+                         player,
+                         itemDefinitionId,
+                         reach ?? DefaultReach))
+            {
+                var stack = container.Items.FirstOrDefault(i =>
+                    string.Equals(i.ItemDefinitionId, itemDefinitionId, StringComparison.OrdinalIgnoreCase) &&
+                    i.Quantity > 0);
+                if (stack is not null)
+                {
+                    return new InventoryStackHandle(
+                        container.Id,
+                        stack.Id,
+                        stack.ItemDefinitionId,
+                        stack.Quantity);
+                }
+            }
+
+            return null;
+        }
+
+        public InventoryOpResult TrySpend(string itemDefinitionId, int quantity, float? reach = null)
+        {
+            if (engine.TryConsumeMaterialInRangeLocked(
+                    player,
+                    itemDefinitionId,
+                    quantity,
+                    reach ?? DefaultReach,
+                    out var source,
+                    out var error))
+            {
+                var name = engine._itemCatalog.TryGetValue(itemDefinitionId, out var def)
+                    ? def.Name
+                    : itemDefinitionId;
+                return InventoryOpResult.Ok(
+                    $"Spent {quantity}× {name}.",
+                    source?.Id);
+            }
+
+            return InventoryOpResult.Fail(error ?? $"Need {quantity}× {itemDefinitionId}.");
+        }
+
+        public InventoryOpResult TryDeposit(
+            string itemDefinitionId,
+            int quantity,
+            float dropX,
+            float dropY,
+            float dropZ)
+        {
+            if (engine.TryDepositLootLocked(
+                    player,
+                    itemDefinitionId,
+                    quantity,
+                    dropX,
+                    dropY,
+                    dropZ,
+                    out var destination,
+                    out var message))
+            {
+                return InventoryOpResult.Ok(message, destination?.Id);
+            }
+
+            return InventoryOpResult.Fail(string.IsNullOrWhiteSpace(message) ? "Deposit failed." : message);
+        }
     }
 }

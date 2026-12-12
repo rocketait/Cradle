@@ -198,6 +198,7 @@ export class WorldCanvasRenderer {
     private worldContainers: WorldContainerSnapshot[] = [];
     private onOpenInventoryContainer: ((containerId: string) => void) | null = null;
     private onPickupWorldItem: ((containerId: string) => Promise<void>) | null = null;
+    private onToggleContainerFollow: ((containerId: string) => Promise<{ success: boolean; message: string }>) | null = null;
     private onUseEquippedAction: UseEquippedActionCallback | null = null;
     private hotbarEntries: HotbarEntry[] = [];
     private worldTiles: WorldTileSnapshot[] = [];
@@ -309,6 +310,12 @@ export class WorldCanvasRenderer {
 
     public setPickupWorldItemHandler(handler: (containerId: string) => Promise<void>): void {
         this.onPickupWorldItem = handler;
+    }
+
+    public setToggleContainerFollowHandler(
+        handler: (containerId: string) => Promise<{ success: boolean; message: string }>
+    ): void {
+        this.onToggleContainerFollow = handler;
     }
 
     public setUseEquippedActionHandler(handler: UseEquippedActionCallback): void {
@@ -1533,6 +1540,7 @@ export class WorldCanvasRenderer {
             this.hud.inspectBadge.textContent = wc.isFollowing ? `${typeLabel} • Following` : typeLabel;
             this.hud.inspectBadge.className = inReach ? "badge badge-ok" : "badge badge-warn";
 
+            const isHauler = wc.containerType === "Cart" || wc.containerType === "PackAnimal";
             const rows: [string, string][] = isGround
                 ? [
                       ["Quantity", `${wc.quantity ?? 1}`],
@@ -1542,6 +1550,9 @@ export class WorldCanvasRenderer {
                   ]
                 : [
                       ["Storage", `${wc.itemCount} / ${wc.maxSlots} slots used`],
+                      ...(isHauler
+                          ? [["Status", wc.isFollowing ? "Pulling / following you" : "Parked"] as [string, string]]
+                          : []),
                       ["Reach", inReach ? `In reach (${dist.toFixed(1)}m)` : `Too far (${dist.toFixed(1)}m — move within 3.5m)`],
                       ["Elevation", `Z ${(wc.z ?? 0).toFixed(2)}`]
                   ];
@@ -1569,9 +1580,33 @@ export class WorldCanvasRenderer {
                 });
                 actionBar.appendChild(pickBtn);
             }
+            if (isHauler && this.onToggleContainerFollow) {
+                const followBtn = document.createElement("button");
+                followBtn.type = "button";
+                followBtn.className = wc.isFollowing ? "btn-primary btn-compact" : "btn-secondary btn-compact";
+                followBtn.textContent = wc.isFollowing ? "Stop Pulling (Park)" : "Pull Cart (Follow Me)";
+                if (wc.containerType === "PackAnimal") {
+                    followBtn.textContent = wc.isFollowing ? "Stop Following (Park)" : "Hitch (Follow Me)";
+                }
+                // Hitch needs reach; parking is allowed while already following even if slightly farther.
+                followBtn.disabled = !wc.isFollowing && !inReach;
+                followBtn.title = followBtn.disabled
+                    ? "Move within 3.5m to hitch this hauler."
+                    : wc.isFollowing
+                        ? "Park here so it stops trailing you."
+                        : "Hitch so it follows you across open ground.";
+                followBtn.addEventListener("click", () => {
+                    void this.onToggleContainerFollow!(wc.containerId).then((res) => {
+                        this.showCastToast(res.message, !res.success);
+                        this.lastInspectRenderKey = "";
+                        this.renderInspectCard(true);
+                    });
+                });
+                actionBar.appendChild(followBtn);
+            }
             const openBtn = document.createElement("button");
             openBtn.type = "button";
-            openBtn.className = isGround ? "btn-secondary btn-compact" : "btn-primary btn-compact";
+            openBtn.className = isGround || isHauler ? "btn-secondary btn-compact" : "btn-primary btn-compact";
             openBtn.textContent = inReach ? "Open in Inventory" : "View in Inventory";
             openBtn.addEventListener("click", () => {
                 this.onOpenInventoryContainer?.(wc.containerId);
@@ -3077,17 +3112,31 @@ export class WorldCanvasRenderer {
             const sy = this.worldToScreenY(ev.y, height, ev.z) - ev.progress * 36;
             const alpha = Math.max(0, 1 - ev.progress * ev.progress);
             const rgb = ASPECT_COLORS[ev.aspect] ?? "248, 250, 252";
+            const isLevelUp = (ev.targetKind ?? "").toLowerCase() === "levelup";
             const isCritTag = ev.tag === "WEAK!" || ev.tag === "BROKEN!" || ev.tag === "CRATER!" || ev.tag === "KO!";
 
             ctx.globalAlpha = alpha;
-            const label = ev.tag ? `-${Math.round(ev.amount)} ${ev.tag}` : `-${Math.round(ev.amount)}`;
-            ctx.font = isCritTag
+            let label: string;
+            if (isLevelUp) {
+                const skill = (ev.tag || "").trim();
+                const lvl = Math.round(ev.amount);
+                label = skill && skill !== "+lvl"
+                    ? (lvl > 0 ? `+lvl ${skill} ${lvl}` : `+lvl ${skill}`)
+                    : (lvl > 0 ? `+lvl ${lvl}` : "+lvl");
+            } else {
+                label = ev.tag ? `-${Math.round(ev.amount)} ${ev.tag}` : `-${Math.round(ev.amount)}`;
+            }
+            ctx.font = isLevelUp || isCritTag
                 ? '800 13px "Segoe UI", system-ui, sans-serif'
                 : '700 12px "Segoe UI", system-ui, sans-serif';
             ctx.strokeStyle = "rgba(2, 6, 14, 0.9)";
             ctx.lineWidth = 3;
             ctx.strokeText(label, sx, sy);
-            ctx.fillStyle = isCritTag ? "#fde047" : `rgb(${rgb})`;
+            ctx.fillStyle = isLevelUp
+                ? "#86efac"
+                : isCritTag
+                    ? "#fde047"
+                    : `rgb(${rgb})`;
             ctx.fillText(label, sx, sy);
         }
 

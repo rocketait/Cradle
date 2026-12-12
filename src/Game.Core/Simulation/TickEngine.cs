@@ -390,7 +390,38 @@ public sealed partial class TickEngine
                 "SkillLevelUp",
                 $"{up.SkillName} {up.NewLevel:0}!",
                 $"Your {up.SkillName} skill reached level {up.NewLevel:0}.");
+
+            // World-visible float so nearby players see the level-up (same channel as damage pops).
+            var ch = player.Character;
+            EmitLevelUpFloatLocked(ch.ZoneId, ch.X, ch.Y, ch.Z + 0.85f, up.SkillName, up.NewLevel);
         }
+    }
+
+    private void EmitLevelUpFloatLocked(
+        string zoneId,
+        float x,
+        float y,
+        float z,
+        string skillName,
+        float newLevel)
+    {
+        if (_damageEvents.Count >= 64)
+        {
+            _damageEvents.RemoveAt(0);
+        }
+
+        _damageEvents.Add(new ActiveDamageEvent(
+            EventId: Guid.NewGuid(),
+            ZoneId: zoneId,
+            Chunk: ChunkCoord.FromPosition(x, y),
+            X: MathF.Round(x, 2),
+            Y: MathF.Round(y, 2),
+            Z: MathF.Round(z, 2),
+            Amount: MathF.Round(newLevel, 0),
+            Aspect: AuraAspects.Life,
+            TargetKind: "LevelUp",
+            Tag: string.IsNullOrWhiteSpace(skillName) ? "+lvl" : skillName.Trim(),
+            DurationSeconds: 1.45f));
     }
 
     private void EnqueueCelebrationLocked(

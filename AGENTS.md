@@ -13,6 +13,7 @@ Keep this file concise; consult the deep-dive docs in `docs/` when working on a 
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Solution dependency graph, simulation loop (`GameLoop` / `TickEngine`), write-behind persistence, all 11 SQL tables, REST + SignalR `/gamehub` API surface, and TypeScript WebClient layout.
 - **[docs/GAME_SYSTEMS.md](docs/GAME_SYSTEMS.md)** — Complete game-design rules for Cultivation/Cores, Vital Aura, Paper Doll Cycling & Technique Weaving, 3D World & Rolling Terrain, Combat/Tuning Presets, and Multi-Container Inventory + Ground Props.
 - **[docs/ITEMS_AND_SKILLS.md](docs/ITEMS_AND_SKILLS.md)** — How to extend items (`ActionsJson`), trade skills (`SkillCatalog` / `SkillActionKinds`), labor timers, loot/build tables, and admin `SkillTune:*` overrides.
+- **[docs/INVENTORY_ACCESS.md](docs/INVENTORY_ACCESS.md)** — Generic `IInventoryAccess` façade (`Count` / `Has` / `FindStack` / `TrySpend` / `TryDeposit`) for gameplay systems — prefer this over hand-rolling bag/cart/ground reach logic.
 - **[docs/ROADMAP.md](docs/ROADMAP.md)** — Completed milestones, known quirks/placeholders, and planned upcoming systems.
 
 ---

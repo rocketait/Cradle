@@ -583,4 +583,43 @@ public sealed class InventoryTests
             engine.GetCharacterInventory("conn-build")!.Containers.SelectMany(c => c.Items),
             i => i.ItemDefinitionId == ResourceDropRules.RoughStoneId);
     }
+
+    [Fact]
+    public void InventoryAccess_CountsAndSpendsWithoutKnowingContainers()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: new WorldMap());
+        engine.LoadItemCatalog(InventoryRules.BuildStarterItemDefinitions());
+
+        var player = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Accessor",
+            Stage = "Copper",
+            CoreDensity = 120f,
+            ZoneId = "StartingValley_Center",
+            X = 0.5f,
+            Y = 0.5f,
+            Z = 0f
+        };
+        engine.LoadPersonalContainers(player.Id, InventoryRules.BuildDefaultPersonalContainers(player.Id));
+        engine.EnterWorld("conn-access", player);
+
+        Assert.True(engine.TryGrantItemToCharacter(player.Id, ResourceDropRules.DirtId, 3, null, out _, out _));
+        Assert.Equal(3, engine.CountItemsInReach("conn-access", ResourceDropRules.DirtId));
+
+        var spend = engine.TrySpendItemsInReach("conn-access", ResourceDropRules.DirtId, 2);
+        Assert.True(spend.Success, spend.Message);
+        Assert.Equal(1, engine.CountItemsInReach("conn-access", ResourceDropRules.DirtId));
+
+        var deposit = engine.TryDepositItems(
+            "conn-access",
+            ResourceDropRules.RoughStoneId,
+            1,
+            dropX: 1f,
+            dropY: 1f,
+            dropZ: 0f);
+        Assert.True(deposit.Success, deposit.Message);
+        Assert.True(engine.CountItemsInReach("conn-access", ResourceDropRules.RoughStoneId) >= 1);
+    }
 }

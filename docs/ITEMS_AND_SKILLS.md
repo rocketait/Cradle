@@ -2,7 +2,7 @@
 
 How Cradle wires **SQL item definitions**, **equipped tool actions**, **labor timers**, and the **Wurm-style skill tree**. Prefer editing catalogs and tables listed here over sprinkling new `switch` arms through `TickEngine`.
 
-Related: [GAME_SYSTEMS.md](GAME_SYSTEMS.md) (design rules), [ARCHITECTURE.md](ARCHITECTURE.md) (tables / hub), [ROADMAP.md](ROADMAP.md).
+Related: [INVENTORY_ACCESS.md](INVENTORY_ACCESS.md) (generic Count/Spend/Deposit API), [GAME_SYSTEMS.md](GAME_SYSTEMS.md) (design rules), [ARCHITECTURE.md](ARCHITECTURE.md) (tables / hub), [ROADMAP.md](ROADMAP.md).
 
 ---
 
@@ -79,7 +79,11 @@ Rules:
 - `castSeconds > 0` on the item overrides catalog defaults for that tool (Repair hammer uses this).
 - Timed labor kinds (`ItemActionKinds.IsTimedLabor`) share one pending cast; walking out of reach (XY + Z) or unequipping cancels without spending materials.
 
-### 4. New buildable / salvageable tile
+### 4. Spend or deposit materials from a new system
+
+**Do not** walk personal/world containers yourself. Use `IInventoryAccess` (`InventoryForLocked(player)` under the sim lock, or `CountItemsInReach` / `TrySpendItemsInReach` / `TryDepositItems` by connection). Full guide: [INVENTORY_ACCESS.md](INVENTORY_ACCESS.md).
+
+### 5. New buildable / salvageable tile
 
 **File:** `ResourceDropRules.cs` (keep these tables together):
 
@@ -96,7 +100,7 @@ Also ensure `WorldTileTypes` + client build brushes know the tile. Then wood vs 
 - `RepairSkillActionForMaterial(materialId)`
 - `BuildSkillActionForMaterial(materialId)`
 
-### 5. Tune without code
+### 6. Tune without code
 
 | Knob | Where |
 | --- | --- |

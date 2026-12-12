@@ -37,6 +37,8 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
    - Data-driven `SkillCatalog` + `PlayerSkills` SQL progress; parent/child XP; Speed/Yield/Quality effects; soft gates + hidden hard gates; admin Skills & Loot tuning; Skills page (`K`).
 13. **Per-Skill Tuning, Celebrations & Shared Labor Timers:**
    - Admin Per-Skill Tuning (`SkillTune:*`); HUD celebrations for skill level-ups / technique mastery / breakthrough; Dig/Flatten/Raise/Build use the same reach-cancel cast bar as Repair (skill-scaled). Extension guide: `docs/ITEMS_AND_SKILLS.md`.
+14. **Generic Inventory Access façade:**
+   - `IInventoryAccess` (`Count` / `Has` / `FindStack` / `TrySpend` / `TryDeposit`) with bags → hitching hauler → reach piles; repair/dig/build/loot hooked up. Guide: `docs/INVENTORY_ACCESS.md`.
 
 ---
 

@@ -1098,6 +1098,14 @@ worldCanvas.setPickupWorldItemHandler(async (containerId) => {
     }
 });
 
+worldCanvas.setToggleContainerFollowHandler(async (containerId) => {
+    const res = await toggleContainerFollow(containerId);
+    if (inventoryWindow.opened) {
+        await inventoryWindow.refresh();
+    }
+    return res;
+});
+
 worldCanvas.setRepairStructureHandler(async (tileX, tileY, z) => {
     const res = await repairStructure(tileX, tileY, z);
     if (inventoryWindow.opened) {

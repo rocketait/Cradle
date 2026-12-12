@@ -103,11 +103,10 @@ public sealed class ResourceNodeTests
         }
 
         Assert.False(TreeStillStanding(map));
-        var snap = engine.BuildWorldSnapshotForConnection("conn-chop");
-        Assert.NotNull(snap);
-        Assert.Contains(
-            snap!.WorldContainers ?? [],
-            c => c.ItemDefinitionId == ResourceDropRules.CutWoodId && c.Quantity >= 2);
+        // Loot prefers bags / hitching hauler via IInventoryAccess.TryDeposit (may not leave a ground pile).
+        Assert.True(
+            engine.CountItemsInReach("conn-chop", ResourceDropRules.CutWoodId) >= 2,
+            "Expected Cut Wood deposited into bags or nearby piles after felling.");
 
         Assert.True(engine.TryGrantItemToCharacter(
             woodcutter.Id,
@@ -244,6 +243,82 @@ public sealed class ResourceNodeTests
             .Where(i => i.ItemDefinitionId == ResourceDropRules.RoughStoneId)
             .Sum(i => i.Quantity);
         Assert.Equal(stoneBefore - 1, stoneAfter);
+    }
+
+    [Fact]
+    public void Repair_SpendsStoneFromHitchingCart()
+    {
+        var map = new WorldMap();
+        // Damaged wall beside the starter Merchant Hand Cart (-3.5, 2.0).
+        map.SetTile("StartingValley_Center", -4, 2, 0f, WorldTileTypes.StoneWall, health: 40f, maxHealth: 220f);
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        engine.LoadItemCatalog(InventoryRules.BuildStarterItemDefinitions());
+        engine.LoadWorldContainers(InventoryRules.BuildStarterWorldContainers("StartingValley_Center"));
+
+        var player = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Hauler",
+            Stage = "Copper",
+            CoreDensity = 120f,
+            ZoneId = "StartingValley_Center",
+            X = -3.5f,
+            Y = 2.0f,
+            Z = 0f
+        };
+        engine.LoadPersonalContainers(player.Id, InventoryRules.BuildDefaultPersonalContainers(player.Id));
+        engine.EnterWorld("conn-cart-repair", player);
+
+        var inv = engine.GetCharacterInventory("conn-cart-repair")!;
+        var cart = Assert.Single(inv.Containers, c => c.ContainerType == ContainerTypes.Cart);
+        Assert.True(engine.TryToggleContainerFollow("conn-cart-repair", cart.ContainerId, out var hitch, out _));
+        Assert.True(hitch.Success, hitch.Message);
+        Assert.True(engine.TryGrantItemToCharacter(
+            player.Id,
+            ResourceDropRules.RoughStoneId,
+            2,
+            cart.ContainerId,
+            out _,
+            out _));
+
+        Assert.DoesNotContain(
+            engine.GetCharacterInventory("conn-cart-repair")!.Containers
+                .Where(c => c.ContainerType is not (ContainerTypes.Cart or ContainerTypes.PackAnimal))
+                .SelectMany(c => c.Items),
+            i => i.ItemDefinitionId == ResourceDropRules.RoughStoneId);
+
+        var backpack = Assert.Single(
+            engine.GetCharacterInventory("conn-cart-repair")!.Containers,
+            c => c.ContainerType == ContainerTypes.Backpack);
+        var hammer = Assert.Single(backpack.Items, i => i.ItemDefinitionId == ResourceDropRules.IronHammerId);
+        Assert.True(engine.TryEquipItem("conn-cart-repair", backpack.ContainerId, hammer.ItemId, out _, out _));
+
+        Assert.True(engine.TryRepairStructure(
+            "conn-cart-repair",
+            -4,
+            2,
+            0f,
+            out var started,
+            out _,
+            out _));
+        Assert.True(started.Success, started.Message);
+
+        for (var i = 0; i < 80; i++)
+        {
+            engine.StepOnce();
+        }
+
+        var wall = map.GetTilesInRadius("StartingValley_Center", -3.5f, 2.5f, 0f, 0.2f, 0.2f)
+            .Single(t => t.TileX == -4 && t.TileY == 2);
+        Assert.True(wall.Health >= 40f + ResourceDropRules.RepairHealthPerItem - 0.1f);
+
+        var cartStone = engine.GetCharacterInventory("conn-cart-repair")!.Containers
+            .Where(c => c.ContainerId == cart.ContainerId)
+            .SelectMany(c => c.Items)
+            .Where(i => i.ItemDefinitionId == ResourceDropRules.RoughStoneId)
+            .Sum(i => i.Quantity);
+        Assert.Equal(1, cartStone);
     }
 
     [Fact]

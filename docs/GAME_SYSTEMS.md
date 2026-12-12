@@ -137,7 +137,7 @@ Accessible via the **Cycling / Techniques toggle** inside the Character Paper Do
 - **Sacred Arts mirror:** `Mana Manipulation` gains XP when casting/weaving but does not rewrite cultivation formulas.
 - **Per-skill admin overrides** (`SkillTune:*`) and labor cast defaults live on catalog bindings; celebrations toast skill level-ups, technique mastery, and breakthroughs.
 - Client: **Skills (K)** modal with expandable tree.
-- **Extension how-to:** see [ITEMS_AND_SKILLS.md](ITEMS_AND_SKILLS.md).
+- **Extension how-to:** see [ITEMS_AND_SKILLS.md](ITEMS_AND_SKILLS.md). Material spend/deposit for any system: [INVENTORY_ACCESS.md](INVENTORY_ACCESS.md).
 
 ---
 

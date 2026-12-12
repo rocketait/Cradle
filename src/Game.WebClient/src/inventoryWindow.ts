@@ -289,7 +289,10 @@ export class InventoryWindow {
             actionHtml = `<button type="button" id="inv-toggle-equip-btn" class="btn-secondary btn-compact">${c.isEquipped ? "Set Down Backpack" : "Equip Backpack"}</button>`;
         } else if (c.containerType === "Cart" || c.containerType === "PackAnimal") {
             const disabled = !c.isFollowing && !c.isAvailable ? "disabled" : "";
-            actionHtml = `<button type="button" id="inv-toggle-follow-btn" class="${c.isFollowing ? "btn-primary" : "btn-secondary"} btn-compact" ${disabled}>${c.isFollowing ? "Park Here" : "Hitch (Follow Me)"}</button>`;
+            const followLabel = c.containerType === "Cart"
+                ? (c.isFollowing ? "Stop Pulling (Park)" : "Pull Cart (Follow Me)")
+                : (c.isFollowing ? "Stop Following (Park)" : "Hitch (Follow Me)");
+            actionHtml = `<button type="button" id="inv-toggle-follow-btn" class="${c.isFollowing ? "btn-primary" : "btn-secondary"} btn-compact" ${disabled}>${followLabel}</button>`;
         }
 
         const weightPct = Math.min(100, (c.currentWeight / Math.max(1, c.maxWeight)) * 100);
