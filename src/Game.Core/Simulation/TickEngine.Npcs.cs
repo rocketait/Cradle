@@ -719,7 +719,16 @@ public sealed partial class TickEngine
 
         if (caster is not null)
         {
-            DropNpcLootLocked(npc, caster);
+            // Admin/template loot table wins when configured; otherwise role defaults (NpcLootRules).
+            if (npc.Loot.Count > 0)
+            {
+                DropNpcLootLocked(npc, caster);
+            }
+            else
+            {
+                SpawnNpcKillLootLocked(npc, caster);
+            }
+
             if (npc.KillXp > 0.01f)
             {
                 GrantSkillXpLocked(caster, SkillActionKinds.MeleeHit, difficultyScale: MathF.Max(0.25f, npc.KillXp / 10f));
@@ -734,6 +743,10 @@ public sealed partial class TickEngine
                 }
             }
         }
+        else
+        {
+            SpawnNpcKillLootLocked(npc, killer: null);
+        }
     }
 
     private void DropNpcLootLocked(NpcActor npc, SimulatedPlayer killer)
@@ -743,7 +756,8 @@ public sealed partial class TickEngine
             return;
         }
 
-        var inv = InventoryForLocked(killer);
+        var pickupParts = new List<string>();
+        var offset = 0;
         foreach (var line in npc.Loot)
         {
             if (line.DropChance <= 0f || _npcLootRng.NextDouble() > line.DropChance)
@@ -754,13 +768,24 @@ public sealed partial class TickEngine
             var min = Math.Max(0, line.MinQuantity);
             var max = Math.Max(min, line.MaxQuantity);
             var qty = min == max ? min : _npcLootRng.Next(min, max + 1);
+            if (_tuning.LootDropRateMultiplier is > 0f and not 1f)
+            {
+                qty = Math.Max(1, (int)MathF.Round(qty * _tuning.LootDropRateMultiplier));
+            }
+
             if (qty <= 0)
             {
                 continue;
             }
 
-            inv.TryDeposit(line.ItemDefinitionId, qty, npc.X, npc.Y, npc.Z);
+            var x = npc.X + 0.2f + offset * 0.3f;
+            var y = npc.Y + 0.15f;
+            DepositAutoLootLocked(killer, line.ItemDefinitionId, qty, x, y, npc.Z, pickupParts);
+            offset++;
         }
+
+        EnqueuePickupToastLocked(killer, pickupParts);
+        killer.IsDirtyForPersistence = true;
     }
 
     private List<WorldNpcSnapshot> GetVisibleNpcsLocked(SimulatedPlayer viewer, int perceptionRadius)

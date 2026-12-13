@@ -2475,6 +2475,12 @@ button.equip-slot:focus-visible {
     box-shadow: 0 0 20px rgba(251, 146, 60, 0.28);
 }
 
+.cast-toast.celebrate-loot {
+    border-color: rgba(167, 243, 208, 0.85);
+    color: #ecfdf5;
+    box-shadow: 0 0 14px rgba(52, 211, 153, 0.18);
+}
+
 @keyframes celebrate-pop {
     0% { transform: scale(0.86) translateY(8px); opacity: 0; }
     60% { transform: scale(1.04) translateY(-2px); opacity: 1; }

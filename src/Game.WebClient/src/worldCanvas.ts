@@ -5165,6 +5165,7 @@ export class WorldCanvasRenderer {
         toast.classList.toggle("celebrate-level", kind.includes("skill"));
         toast.classList.toggle("celebrate-mastery", kind.includes("mastery"));
         toast.classList.toggle("celebrate-breakthrough", kind.includes("breakthrough"));
+        toast.classList.toggle("celebrate-loot", kind.includes("loot"));
         if (this.celebrationToastTimer !== null) {
             window.clearTimeout(this.celebrationToastTimer);
         }
@@ -5172,12 +5173,19 @@ export class WorldCanvasRenderer {
             window.clearTimeout(this.castToastTimer);
             this.castToastTimer = null;
         }
+        // Loot pickups are shorter so harvest spam stays readable.
+        const holdMs = kind.includes("loot") ? 2600 : 4200;
         this.celebrationToastTimer = window.setTimeout(() => {
             toast.classList.add("hidden");
-            toast.classList.remove("celebrate", "celebrate-level", "celebrate-mastery", "celebrate-breakthrough");
+            toast.classList.remove(
+                "celebrate",
+                "celebrate-level",
+                "celebrate-mastery",
+                "celebrate-breakthrough",
+                "celebrate-loot");
             this.celebrationToastTimer = null;
             this.pumpCelebrationQueue();
-        }, 4200);
+        }, holdMs);
     }
 
     private renderActionTimer(): void {
