@@ -65,8 +65,8 @@ const PATTERN_GUIDES: Record<string, GuideDefinition> = {
         targetPressureMax: 0.96,
         targetRadius: 0.82,
         secondaryRadius: 0.34,
-        direction: 1,
-        hint: "84 BPM (0.7s • Frantic!) • Pressure 72–96% • Pump Expand ↔ Contract hard — gulp aura in pulses, don't hold a steady ring."
+        direction: -1,
+        hint: "84 BPM (0.7s • Frantic!) • Pressure 72–96% • Flip to CCW ↺ • Pump Expand ↔ Contract hard — gulp aura in pulses, don't hold a steady ring."
     },
     StillWater: {
         label: "Still Water (-Strain)",
@@ -727,6 +727,12 @@ export class CharacterPaperDollWindow {
                 const secPerBeat = (60 / def.baseBpm).toFixed(1);
                 this.els.breathBpmLabel.textContent = `${def.baseBpm} BPM (${secPerBeat}s) • Space`;
                 this.updatePressureGauge(this.renderPressure, def.targetPressureMin, def.targetPressureMax);
+                // Match circulatory spin to the technique's preferred rotation (e.g. Ravenous CCW straw pull).
+                if (this.currentFlowDirection !== def.direction) {
+                    this.currentFlowDirection = def.direction;
+                    this.updateDirectionButton();
+                    this.onSendControl(this.lastSentPressure, def.direction, this.lastSentRadial);
+                }
             }
 
             const targetAspect = isPurifier ? this.els.purifyAspectSelect.value : null;

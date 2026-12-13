@@ -1805,11 +1805,12 @@ public sealed class TickEngineTests
         Assert.Equal(18f, wheelSnap.CyclingFlow!.BreathBpm);
         Assert.InRange(wheelSnap.CyclingFlow.TargetPressureMin, 0.70f, 0.74f);
 
-        // Switching to RavenousDraw immediately speeds Breath tempo up to 84 BPM!
+        // Switching to RavenousDraw immediately speeds Breath tempo up to 84 BPM and flips to CCW straw pull!
         Assert.True(engine.TrySetCyclingTechnique("conn-ts", CyclingTechniques.RavenousDraw, null, out _));
         var ravSnap = engine.BuildWorldSnapshotForConnection("conn-ts")!.SelfCore!;
         Assert.Equal(CyclingTechniques.RavenousDraw, ravSnap.ActiveCyclingTechnique);
         Assert.Equal(84f, ravSnap.CyclingFlow!.BreathBpm);
+        Assert.Equal(-1, ravSnap.CyclingFlow.FlowDirection);
 
         // Selecting Focus updates the guide/breath timer (44 BPM) WITHOUT overwriting the last-used Cycle technique!
         Assert.True(engine.TrySetCyclingTechnique("conn-ts", "Focus", null, out _));

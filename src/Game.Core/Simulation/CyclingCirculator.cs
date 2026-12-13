@@ -23,21 +23,22 @@ public sealed class CyclingCirculator
     private readonly record struct PatternProfile(
         float BaseBpm,
         float TargetPressureMin,
-        float TargetPressureMax);
+        float TargetPressureMax,
+        int PreferredFlowDirection = 1);
 
     private static readonly Dictionary<string, PatternProfile> Profiles =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            [CyclingTechniques.PurificationWheel] = new(BaseBpm: 18f, TargetPressureMin: 0.72f, TargetPressureMax: 0.94f),
+            [CyclingTechniques.PurificationWheel] = new(BaseBpm: 18f, TargetPressureMin: 0.72f, TargetPressureMax: 0.94f, PreferredFlowDirection: -1),
             [CyclingTechniques.StillWater] = new(BaseBpm: 24f, TargetPressureMin: 0.14f, TargetPressureMax: 0.36f),
-            [CyclingTechniques.RefiningFilter] = new(BaseBpm: 32f, TargetPressureMin: 0.42f, TargetPressureMax: 0.66f),
+            [CyclingTechniques.RefiningFilter] = new(BaseBpm: 32f, TargetPressureMin: 0.42f, TargetPressureMax: 0.66f, PreferredFlowDirection: -1),
             [CyclingTechniques.Wellspring] = new(BaseBpm: 38f, TargetPressureMin: 0.34f, TargetPressureMax: 0.58f),
             ["Focus"] = new(BaseBpm: 44f, TargetPressureMin: 0.65f, TargetPressureMax: 0.90f),
             // Aspect Imprint: slow soak — wide outer orbit, moderate pressure, measured breaths.
             [CyclingTechniques.AspectImprint] = new(BaseBpm: 28f, TargetPressureMin: 0.30f, TargetPressureMax: 0.52f),
             [CyclingTechniques.Balanced] = new(BaseBpm: 56f, TargetPressureMin: 0.40f, TargetPressureMax: 0.66f),
-            // Ravenous Draw: frantic gulp — rapid breaths, high pressure, Expand↔Contract pumping.
-            [CyclingTechniques.RavenousDraw] = new(BaseBpm: 84f, TargetPressureMin: 0.72f, TargetPressureMax: 0.96f)
+            // Ravenous Draw: frantic CCW straw gulp — rapid breaths, high pressure, Expand↔Contract pumping.
+            [CyclingTechniques.RavenousDraw] = new(BaseBpm: 84f, TargetPressureMin: 0.72f, TargetPressureMax: 0.96f, PreferredFlowDirection: -1)
         };
 
     private readonly float _personalBpmOffset;
@@ -107,6 +108,15 @@ public sealed class CyclingCirculator
         var profile = GetPatternProfile(key);
         _detectedPattern = key;
         _currentBreathBpm = Math.Clamp(profile.BaseBpm + _personalBpmOffset, 14f, 90f);
+
+        // Align spin with the technique's preferred rotation (Ravenous / Wheel / Filter prefer CCW).
+        var preferredDir = profile.PreferredFlowDirection >= 0 ? 1 : -1;
+        if (_flowDirection != preferredDir)
+        {
+            _flowDirection = preferredDir;
+            _input = _input with { FlowDirection = _flowDirection };
+            _angularVelocity *= -0.45f;
+        }
     }
 
     /// <summary>
