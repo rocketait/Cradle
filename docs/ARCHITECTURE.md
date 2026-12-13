@@ -141,7 +141,8 @@ Compiled by `Microsoft.TypeScript.MSBuild` (`tsconfig.json`) into `src/Game.Serv
 | File | Responsibility |
 | --- | --- |
 | `index.html` & `styles.css` | Player client shell (Login -> Character Select -> Live 2.5D World HUD, touch joystick, mobile `100dvh` modals). |
-| `admin.html` & `src/admin.ts` | Dedicated `/admin` dashboard (accounts, admin flags, sessions, tick rate, 22 SQL tuning knobs + stateful presets, character cultivation/item grants, aura spawner, world containers). |
+| `admin.html` & `src/admin.ts` | `/admin` server console (tick rate, SQL tuning + presets, aura spawn, world tools; links to players page). |
+| `admin-players.html` & `src/admin-players.ts` | `/admin/players` — accounts, admin flags, characters, live sessions, cultivation/item grants (split from `/admin`). |
 | `src/app.ts` | Main client coordinator: SignalR lifecycle + reconnect auto-rejoin, ping/jitter network health monitor, HUD bindings, keyboard/touch controls, inspect card, admin build/sculpt toolbar. |
 | `src/worldCanvas.ts` | 2.5D HTML5 Canvas renderer: continuous terrain heightmap shading, 3D `(X, Y, Z)` depth-sorted walls/floors/stairs/railings, roof/overhang ghosting so doors & lower levels stay readable, Copper Sight Vital Aura overlays, skill VFX & damage popups, 2.5D world containers & custom ground prop art. |
 | `src/characterWindow.ts` | Interactive Character "Paper Doll" modal: core switcher, Split Core, circulatory cycling mini-game (pressure bar, breath beat ring, orbit visual), and Sacred Arts technique path drawing/weaving UI. |
