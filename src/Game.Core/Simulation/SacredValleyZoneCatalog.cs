@@ -481,22 +481,23 @@ public static class SacredValleyZoneCatalog
         bool IsWell(int x, int y, int zKey) => openWells.Contains((x, y, zKey));
 
         // --- Spiral First Elder tower (5×5, 8 stories, clockwise climb) ---
-        // Pavilion convention: StairsNorth rises while walking decreasing-Y; leave stair cells un-floored above.
+        // Mid-side stairs (not corners) so the south door leads straight onto the first ramp.
+        // Pavilion convention: leave stair cells un-floored above; landings one step in climb direction.
         const int towerMin = -2;
         const int towerMax = 2;
         const int towerStories = 8;
-        // Stair cell + type per story (rises to story+1). Landing neighbor is one step in walk direction.
-        int[] spiralSx = [1, 1, -1, -1];
-        int[] spiralSy = [1, -1, -1, 1];
+        // Interior mid-sides: S, E, N, W.
+        int[] spiralSx = [0, 1, 0, -1];
+        int[] spiralSy = [-1, 0, 1, 0];
         string[] spiralStair =
         [
-            WorldTileTypes.StairsNorth, // walk -Y
-            WorldTileTypes.StairsWest,  // walk -X
-            WorldTileTypes.StairsSouth, // walk +Y
-            WorldTileTypes.StairsEast   // walk +X
+            WorldTileTypes.StairsSouth, // (0,-1) climb +Y → land (0,0) — just inside south door
+            WorldTileTypes.StairsNorth, // (1,0) climb -Y → land (1,-1)
+            WorldTileTypes.StairsWest,  // (0,1) climb -X → land (-1,1)
+            WorldTileTypes.StairsNorth  // (-1,0) climb -Y → land (-1,-1)
         ];
-        int[] landDx = [0, -1, 0, 1];
-        int[] landDy = [-1, 0, 1, 0];
+        int[] landDx = [0, 0, -1, 0];
+        int[] landDy = [0, -1, 0, -1];
 
         for (var story = 0; story < towerStories - 1; story++)
         {
@@ -576,18 +577,6 @@ public static class SacredValleyZoneCatalog
             AddStory(ring, i, 0f, WorldTileTypes.StoneFloor);
         }
 
-        // Diagonal corner paths so corner tower doors meet the ring.
-        foreach (var (x, y) in new (int, int)[]
-                 {
-                     (-8, -8), (-8, -7), (-7, -8),
-                     (8, -8), (8, -7), (7, -8),
-                     (-8, 8), (-8, 7), (-7, 8),
-                     (8, 8), (8, 7), (7, 8)
-                 })
-        {
-            AddStory(x, y, 0f, WorldTileTypes.StoneFloor);
-        }
-
         // Spokes plaza → ring
         for (var i = 6; i < ring; i++)
         {
@@ -617,49 +606,98 @@ public static class SacredValleyZoneCatalog
             }
         }
 
-        // Corner watchtowers (2 stories) — door on the ring-facing edge, stairs inside, usable loft.
-        void CornerWatchtower(int ox, int oy, int doorDx, int doorDy)
+        // Corner watchtowers (4×4, 2 stories). One shared anchor Z so slope doesn't misalign floors/walls.
+        // Mid-side double doors face the ring; stairs climb inward from the door onto a loft landing.
+        void CornerWatchtower(
+            int ox,
+            int oy,
+            int doorFace,
+            int stairX,
+            int stairY,
+            string stairType,
+            int landX,
+            int landY)
         {
-            // Ground floor with door toward the village ring.
-            for (var x = ox; x <= ox + 2; x++)
+            const int extent = 3; // ox..ox+3
+            var maxX = ox + extent;
+            var maxY = oy + extent;
+            // Anchor to the ring-facing door so MaxStepHeight from the ring path stays walkable.
+            var doorAx = doorFace switch
             {
-                for (var y = oy; y <= oy + 2; y++)
+                0 => maxX, // east
+                1 => ox,   // west
+                2 => ox + 1, // south mid
+                _ => ox + 1  // north mid
+            };
+            var doorAy = doorFace switch
+            {
+                0 => oy + 1,
+                1 => oy + 1,
+                2 => oy,
+                _ => maxY
+            };
+            var anchor = TerrainHeightmap.EvaluateBaseZ(zoneId, doorAx + 0.5f, doorAy + 0.5f);
+
+            void AddAnchored(int x, int y, float relativeZ, string type) =>
+                AddAbs(x, y, anchor + relativeZ, type);
+
+            bool IsDoor(int x, int y)
+            {
+                // Double door on the mid two cells of the ring-facing face.
+                return doorFace switch
                 {
-                    var edge = x == ox || x == ox + 2 || y == oy || y == oy + 2;
-                    var door = x == ox + doorDx && y == oy + doorDy;
-                    var stair = x == ox + 1 && y == oy + 1;
-                    if (stair)
+                    0 => x == maxX && y >= oy + 1 && y <= oy + 2, // east
+                    1 => x == ox && y >= oy + 1 && y <= oy + 2,   // west
+                    2 => y == oy && x >= ox + 1 && x <= ox + 2,   // south
+                    _ => y == maxY && x >= ox + 1 && x <= ox + 2  // north
+                };
+            }
+
+            openWells.Add((stairX, stairY, WorldTileTypes.ToZKey(0f)));
+            openWells.Add((stairX, stairY, WorldTileTypes.ToZKey(1f)));
+            AddAnchored(stairX, stairY, 0f, stairType);
+
+            for (var x = ox; x <= maxX; x++)
+            {
+                for (var y = oy; y <= maxY; y++)
+                {
+                    if (x == stairX && y == stairY)
                     {
-                        openWells.Add((x, y, WorldTileTypes.ToZKey(0f)));
-                        openWells.Add((x, y, WorldTileTypes.ToZKey(1f)));
-                        // Rise walking toward +Y (village "north") into the loft.
-                        AddStory(x, y, 0f, WorldTileTypes.StairsSouth);
                         continue;
                     }
 
-                    if (edge && !door)
+                    var edge = x == ox || x == maxX || y == oy || y == maxY;
+                    if (edge && !IsDoor(x, y))
                     {
-                        AddStory(x, y, 0f, WorldTileTypes.StoneWall);
+                        AddAnchored(x, y, 0f, WorldTileTypes.StoneWall);
                     }
                     else
                     {
-                        AddStory(x, y, 0f, WorldTileTypes.StoneFloor);
+                        AddAnchored(x, y, 0f, WorldTileTypes.StoneFloor);
                     }
                 }
             }
 
-            // Loft / battlement
-            for (var x = ox; x <= ox + 2; x++)
+            // Loft: open well over stairs; landing floor; railing on outer edge.
+            for (var x = ox; x <= maxX; x++)
             {
-                for (var y = oy; y <= oy + 2; y++)
+                for (var y = oy; y <= maxY; y++)
                 {
                     if (IsWell(x, y, WorldTileTypes.ToZKey(1f)))
                     {
                         continue;
                     }
 
-                    var edge = x == ox || x == ox + 2 || y == oy || y == oy + 2;
-                    AddStory(x, y, 1f, edge ? WorldTileTypes.Railing : WorldTileTypes.StoneFloor);
+                    var edge = x == ox || x == maxX || y == oy || y == maxY;
+                    var landing = x == landX && y == landY;
+                    if (landing || !edge)
+                    {
+                        AddAnchored(x, y, 1f, WorldTileTypes.StoneFloor);
+                    }
+                    else
+                    {
+                        AddAnchored(x, y, 1f, WorldTileTypes.Railing);
+                    }
                 }
             }
         }
@@ -670,11 +708,19 @@ public static class SacredValleyZoneCatalog
         Cottage(-1, -10, 1, 2); // south → door (0,-8)
         Cottage(-1, 8, 1, 0);   // north → door (0,8)
 
-        // Corner towers — doors face diagonal paths into the ring.
-        CornerWatchtower(-10, -10, 2, 2); // SW door (-8,-8)
-        CornerWatchtower(8, -10, 0, 2);   // SE door (8,-8)
-        CornerWatchtower(-10, 8, 2, 0);   // NW door (-8,8)
-        CornerWatchtower(8, 8, 0, 0);     // NE door (8,8)
+        // Corner towers — mid-side doors onto the ring (x/y=±7). Stairs climb inward from the door.
+        // SW: east doors (-8,-10)/(-8,-9); stair (-9,-9) StairsWest → loft (-10,-9)
+        CornerWatchtower(-11, -11, doorFace: 0, stairX: -9, stairY: -9,
+            stairType: WorldTileTypes.StairsWest, landX: -10, landY: -9);
+        // SE: west doors (8,-10)/(8,-9); stair (9,-9) StairsEast → loft (10,-9)
+        CornerWatchtower(8, -11, doorFace: 1, stairX: 9, stairY: -9,
+            stairType: WorldTileTypes.StairsEast, landX: 10, landY: -9);
+        // NW: south doors (-10,8)/(-9,8); stair (-9,9) StairsSouth → loft (-9,10)
+        CornerWatchtower(-11, 8, doorFace: 2, stairX: -9, stairY: 9,
+            stairType: WorldTileTypes.StairsSouth, landX: -9, landY: 10);
+        // NE: west doors (8,9)/(8,10); stair (9,9) StairsEast → loft (10,9)
+        CornerWatchtower(8, 8, doorFace: 1, stairX: 9, stairY: 9,
+            stairType: WorldTileTypes.StairsEast, landX: 10, landY: 9);
 
         // Crafter hall + dye yard (east).
         for (var x = 5; x <= 10; x++)

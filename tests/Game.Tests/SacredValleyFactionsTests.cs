@@ -159,8 +159,11 @@ public class SacredValleyFactionsTests
         // Wei village: spiral center tower + ring + connected corner towers + forest.
         Assert.True(weiTiles.Count > liTiles.Count + 100);
         Assert.Contains(weiTiles, t => t.TileX == 0 && t.TileY == 0 && t.Z >= 6.5f);
-        Assert.Contains(weiTiles, t => t.TileType is WorldTileTypes.StairsNorth or WorldTileTypes.StairsEast
-            or WorldTileTypes.StairsSouth or WorldTileTypes.StairsWest);
+        // First spiral stair is mid-south (just inside the door), not a corner.
+        Assert.Contains(weiTiles, t =>
+            t.TileX == 0 && t.TileY == -1 && t.TileType == WorldTileTypes.StairsSouth && t.Z < 0.5f);
+        Assert.DoesNotContain(weiTiles, t =>
+            t.TileX == 1 && t.TileY == 1 && t.TileType == WorldTileTypes.StairsNorth && t.Z < 0.5f);
         Assert.Contains(weiTiles, t => WorldTileTypes.IsNaturalProp(t.TileType));
         Assert.Equal(weiTiles.Count, SacredValleyZoneCatalog.BuildWeiVillage().Count);
 
@@ -170,6 +173,63 @@ public class SacredValleyFactionsTests
         var map = new WorldMap();
         map.LoadTiles(weiTiles.Concat(liTiles).ToArray());
         Assert.True(map.TileCount >= weiTiles.Count + liTiles.Count);
+    }
+
+    [Fact]
+    public void WeiVillage_CornerTowersAndCenterSpiral_AreWalkable()
+    {
+        var map = new WorldMap();
+        map.LoadTiles(SacredValleyZoneCatalog.BuildWeiVillage());
+        const string zone = SacredValleyZoneCatalog.Ids.Wei;
+
+        // SW: ring (-7,-9) → east door (-8,-9) → StairsWest (-9,-9) → loft.
+        Assert.True(ClimbAlong(map, zone, -6.5f, -8.5f, dx: -0.08f, dy: 0f, minZGain: 0.7f), "SW corner tower");
+        Assert.True(ClimbAlong(map, zone, 6.5f, -8.5f, dx: 0.08f, dy: 0f, minZGain: 0.7f), "SE corner tower");
+        Assert.True(ClimbAlong(map, zone, -8.5f, 6.5f, dx: 0f, dy: 0.08f, minZGain: 0.7f), "NW corner tower");
+        Assert.True(ClimbAlong(map, zone, 6.5f, 9.5f, dx: 0.08f, dy: 0f, minZGain: 0.7f), "NE corner tower");
+
+        // Center: south door (0,-2) → mid-side StairsSouth (0,-1) → landing (0,0).
+        Assert.True(map.CanStandAt(zone, 0.5f, -1.5f, 0f, out var doorZ));
+        Assert.True(ClimbAlong(map, zone, 0.5f, -1.2f, dx: 0f, dy: 0.05f, minZGain: 0.7f, startZ: doorZ), "center spiral");
+    }
+
+    private static bool ClimbAlong(
+        WorldMap map,
+        string zone,
+        float startX,
+        float startY,
+        float dx,
+        float dy,
+        float minZGain,
+        float? startZ = null)
+    {
+        var z = startZ ?? 0f;
+        if (!map.CanStandAt(zone, startX, startY, z, out z))
+        {
+            return false;
+        }
+
+        var x = startX;
+        var y = startY;
+        var baseZ = z;
+        for (var i = 0; i < 60; i++)
+        {
+            var (nx, ny, nz) = map.ResolveMovement(zone, x, y, z, x + dx, y + dy);
+            if (MathF.Abs(nx - x) < 0.001f && MathF.Abs(ny - y) < 0.001f && MathF.Abs(nz - z) < 0.001f)
+            {
+                return nz - baseZ >= minZGain;
+            }
+
+            x = nx;
+            y = ny;
+            z = nz;
+            if (z - baseZ >= minZGain)
+            {
+                return true;
+            }
+        }
+
+        return z - baseZ >= minZGain;
     }
 
     [Fact]

@@ -184,13 +184,14 @@ await using (var scope = app.Services.CreateAsyncScope())
     }
 
     // One-shot Wei village redesign reseeds (latest flag wins for live Mars DBs).
-    var weiVillageFlag = await configRepository.GetValueAsync("WeiVillageV4Seeded");
+    var weiVillageFlag = await configRepository.GetValueAsync("WeiVillageV5Seeded");
     if (!string.Equals(weiVillageFlag, "true", StringComparison.OrdinalIgnoreCase))
     {
         await worldTileRepository.DeleteByZoneAsync(SacredValleyZoneCatalog.Ids.Wei);
         await worldTileRepository.SeedMissingTilesAsync(
             SacredValleyZoneCatalog.Ids.Wei,
             SacredValleyZoneCatalog.BuildWeiVillage());
+        await configRepository.SetValueAsync("WeiVillageV5Seeded", "true");
         await configRepository.SetValueAsync("WeiVillageV4Seeded", "true");
         await configRepository.SetValueAsync("WeiVillageV3Seeded", "true");
         await configRepository.SetValueAsync("WeiVillageV2Seeded", "true");
