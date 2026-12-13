@@ -1,4 +1,5 @@
 using Game.Core.Models;
+using Game.Core.Spatial;
 
 namespace Game.Core.Simulation;
 
@@ -10,10 +11,17 @@ public static class SacredBeastCatalog
 {
     public const string WindFoxTemplate = "sacred-wind-fox";
     public const string StoneLizardTemplate = "sacred-stone-lizard";
+    public const string DreamFoxTemplate = "sacred-dream-fox";
     public const string BeastTreatId = "beast-treat";
 
     public static readonly Guid WindFoxId = Guid.Parse("a1000001-0000-4000-8000-000000000021");
     public static readonly Guid StoneLizardId = Guid.Parse("a1000001-0000-4000-8000-000000000022");
+    public static readonly Guid WeiDreamFoxAId = Guid.Parse("a2000001-0000-4000-8000-000000000081");
+    public static readonly Guid WeiDreamFoxBId = Guid.Parse("a2000001-0000-4000-8000-000000000082");
+    public static readonly Guid WeiDreamFoxCId = Guid.Parse("a2000001-0000-4000-8000-000000000083");
+    public static readonly Guid WeiForestHareAId = Guid.Parse("a2000001-0000-4000-8000-000000000084");
+    public static readonly Guid WeiForestHareBId = Guid.Parse("a2000001-0000-4000-8000-000000000085");
+    public static readonly Guid WeiForestHareCId = Guid.Parse("a2000001-0000-4000-8000-000000000086");
 
     public sealed record BeastSpec(
         string TemplateId,
@@ -53,7 +61,19 @@ public static class SacredBeastCatalog
             MaxHealth: 90f,
             IconGlyph: "🦎",
             ColorHex: "#a3e635",
-            Greeting: "Stone-scaled and stubborn — this one will not kneel.")
+            Greeting: "Stone-scaled and stubborn — this one will not kneel."),
+        new(
+            TemplateId: DreamFoxTemplate,
+            Name: "Wei Dream Fox",
+            CanBeTamed: true,
+            CompanionHaulerProfile: HaulerMobilityProfiles.TamedWindFox,
+            PreferredGiftItemId: BeastTreatId,
+            GiftTameHealthRatioMax: 0.32f,
+            KindnessGiftsRequired: 2,
+            MaxHealth: 42f,
+            IconGlyph: "🦊",
+            ColorHex: "#e9d5ff",
+            Greeting: "Pale foxes drift the Wei woods — soft as dream, sharp if cornered.")
     ];
 
     private static readonly Dictionary<string, BeastSpec> ByTemplate =
@@ -75,19 +95,41 @@ public static class SacredBeastCatalog
         var lizard = GetByTemplate(StoneLizardTemplate)!;
         return
         [
-            MakeBeast(WindFoxId, fox, zoneId, -6.5f, 8.5f, 0f),
-            MakeBeast(StoneLizardId, lizard, zoneId, 14.5f, 6.5f, 0f)
+            MakeBeast(WindFoxId, fox, zoneId, -6.5f, 8.5f),
+            MakeBeast(StoneLizardId, lizard, zoneId, 14.5f, 6.5f)
         ];
     }
+
+    /// <summary>
+    /// Soft Wei forest wildlife — dream foxes + hares around the village ring (clan-heart danger stays low).
+    /// </summary>
+    public static IReadOnlyList<NpcDefinition> BuildWeiWildlife()
+    {
+        const string zone = SacredValleyZoneCatalog.Ids.Wei;
+        var dream = GetByTemplate(DreamFoxTemplate)!;
+        return
+        [
+            MakeBeast(WeiDreamFoxAId, dream, zone, -14f, 6f),
+            MakeBeast(WeiDreamFoxBId, dream, zone, 15f, -8f),
+            MakeBeast(WeiDreamFoxCId, dream, zone, 12f, 14f),
+            MakeHare(WeiForestHareAId, zone, -16f, -4f),
+            MakeHare(WeiForestHareBId, zone, 16f, 4f),
+            MakeHare(WeiForestHareCId, zone, -12f, 16f)
+        ];
+    }
+
+    private static float GroundZ(string zoneId, float x, float y) =>
+        MathF.Round(TerrainHeightmap.EvaluateBaseZ(zoneId, x, y), 3);
 
     private static NpcDefinition MakeBeast(
         Guid id,
         BeastSpec spec,
         string zoneId,
         float x,
-        float y,
-        float z) =>
-        new(
+        float y)
+    {
+        var z = GroundZ(zoneId, x, y);
+        return new(
             Id: id,
             TemplateId: spec.TemplateId,
             Name: spec.Name,
@@ -106,6 +148,31 @@ public static class SacredBeastCatalog
             Greeting: spec.Greeting,
             IconGlyph: spec.IconGlyph,
             ColorHex: spec.ColorHex);
+    }
+
+    private static NpcDefinition MakeHare(Guid id, string zoneId, float x, float y)
+    {
+        var z = GroundZ(zoneId, x, y);
+        return new(
+            Id: id,
+            TemplateId: "wei-forest-hare",
+            Name: "Forest Hare",
+            Role: NpcRoles.Vermin,
+            ZoneId: zoneId,
+            HomeX: x,
+            HomeY: y,
+            HomeZ: z,
+            MaxHealth: 18f,
+            IsHostile: true,
+            CanTalk: false,
+            OffersShop: false,
+            ShopId: null,
+            OfferedQuestIds: [],
+            Schedule: [new NpcScheduleEntry(0f, 24f, NpcDutyKinds.Idle, x, y, z)],
+            Greeting: string.Empty,
+            IconGlyph: "🐇",
+            ColorHex: "#d6d3d1");
+    }
 
     /// <summary>
     /// Evaluates whether a gift can tame this beast now.

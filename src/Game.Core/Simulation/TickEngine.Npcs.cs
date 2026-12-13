@@ -54,6 +54,14 @@ public sealed partial class TickEngine
             _npcs[def.Id] = actor;
         }
 
+        foreach (var def in SacredBeastCatalog.BuildWeiWildlife())
+        {
+            var actor = NpcCatalog.CreateActor(def);
+            ApplyZoneDangerToNpcLocked(actor);
+            _npcAdmin.ApplyToActor(actor);
+            _npcs[def.Id] = actor;
+        }
+
         ResyncShopStockFromAdminLocked(resetQuantities: true);
     }
 
@@ -287,6 +295,7 @@ public sealed partial class TickEngine
             if (npc.AggroCharacterId is Guid aggroId)
             {
                 StepCombatAggroLocked(npc, aggroId, dt);
+                SnapOutdoorNpcToTerrainLocked(npc);
                 continue;
             }
 
@@ -294,11 +303,32 @@ public sealed partial class TickEngine
                 string.Equals(npc.AiBehavior, NpcAiBehaviors.Aggressive, StringComparison.OrdinalIgnoreCase))
             {
                 StepHostileAiLocked(npc, dt);
+                SnapOutdoorNpcToTerrainLocked(npc);
                 continue;
             }
 
             // All duties (including Sleep/Eat) walk to their waypoint; once arrived, StepTowardTarget no-ops.
             NpcDutyRules.StepTowardTarget(npc, dt);
+            SnapOutdoorNpcToTerrainLocked(npc);
+        }
+    }
+
+    /// <summary>
+    /// Keep outdoor NPCs flush with the heightfield so HomeZ=0 seeds do not float on rolling hills.
+    /// Subterranean posts (well below terrain) keep their authored Z.
+    /// </summary>
+    private void SnapOutdoorNpcToTerrainLocked(NpcActor npc)
+    {
+        var terrainZ = _worldMap.GetTerrainHeight(npc.ZoneId, npc.X, npc.Y);
+        if (npc.TargetZ < terrainZ - 0.75f)
+        {
+            return;
+        }
+
+        npc.Z = terrainZ;
+        if (npc.TargetZ >= terrainZ - 0.5f)
+        {
+            npc.TargetZ = terrainZ;
         }
     }
 

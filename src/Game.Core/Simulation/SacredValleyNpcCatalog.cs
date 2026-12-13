@@ -1,4 +1,5 @@
 using Game.Core.Models;
+using Game.Core.Spatial;
 
 namespace Game.Core.Simulation;
 
@@ -47,17 +48,17 @@ public static class SacredValleyNpcCatalog
 
     public static IReadOnlyList<NpcDefinition> BuildAll() =>
     [
-        // --- Wei Clan (NE tower lands) ---
+        // --- Wei Clan (village ring around First Elder tower) ---
         Teacher(
             WeiCrafterId, "wei-crafter-sewi", "Sewi of the Fox Tailors", NpcRoles.CrafterTeacher,
-            SacredValleyZoneCatalog.Ids.Wei, homeX: -4f, homeY: 3f, teachX: 6f, teachY: -3f,
+            SacredValleyZoneCatalog.Ids.Wei, homeX: 9f, homeY: 0f, teachX: 7f, teachY: -2f,
             "#c4b5fd", "🧵",
             "Cloth and dye for festival veils. Bring patience — patterns aren't shouted in the street.",
             recipes: ["combine-fine-haft", "combine-herb-tonic"],
             techniques: null, cycling: null, clanId: null, schoolId: null),
         Teacher(
             WeiTeacherId, "wei-teacher-whisper", "Aunt Whisper-Taught", NpcRoles.SacredArtsTeacher,
-            SacredValleyZoneCatalog.Ids.Wei, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
+            SacredValleyZoneCatalog.Ids.Wei, homeX: -9f, homeY: 0f, teachX: 3f, teachY: 2f,
             "#a855f7", "🦊",
             "The White Fox walks in light and dream. Finish Fox Favor before induction — Foxfire is a lesson, not a dropdown.",
             recipes: null,
@@ -67,19 +68,18 @@ public static class SacredValleyNpcCatalog
             quests: ["wei-join-fox-favor", "wei-lesson-foxfire"]),
         Villager(
             WeiVillagerId, "wei-villager-kelsa", "Kelsa Wei",
-            SacredValleyZoneCatalog.Ids.Wei, homeX: -3f, homeY: 4f, workX: 2f, workY: 1f,
+            SacredValleyZoneCatalog.Ids.Wei, homeX: 0f, homeY: 9f, workX: 2f, workY: 3f,
             "#e9d5ff",
-            "First Elder's tower watches the NE road. Don't shame the clan with loud boasts."),
-        // Light heart fill — gate, dye bench, plaza (climb-first; not a crowd).
+            "Climb the First Elder's tower if you need a look at the roads. Keep your boasts soft."),
         new NpcDefinition(
             Id: WeiGateWatchId,
             TemplateId: "wei-guard-renshu",
             Name: "Gate Watch Renshu",
             Role: NpcRoles.Guard,
             ZoneId: SacredValleyZoneCatalog.Ids.Wei,
-            HomeX: -8f,
-            HomeY: 3f,
-            HomeZ: 0f,
+            HomeX: -9f,
+            HomeY: 9f,
+            HomeZ: GroundZ(SacredValleyZoneCatalog.Ids.Wei, -9f, 9f),
             MaxHealth: 110f,
             IsHostile: false,
             CanTalk: true,
@@ -88,21 +88,21 @@ public static class SacredValleyNpcCatalog
             OfferedQuestIds: [],
             Schedule:
             [
-                new NpcScheduleEntry(6f, 14f, NpcDutyKinds.GuardPost, 0f, 6f),
-                new NpcScheduleEntry(14f, 22f, NpcDutyKinds.Patrol, 10f, 4f),
-                new NpcScheduleEntry(22f, 6f, NpcDutyKinds.Sleep, -8f, 3f)
+                new NpcScheduleEntry(6f, 14f, NpcDutyKinds.GuardPost, 0f, 9f, GroundZ(SacredValleyZoneCatalog.Ids.Wei, 0f, 9f)),
+                new NpcScheduleEntry(14f, 22f, NpcDutyKinds.Patrol, 7f, 7f, GroundZ(SacredValleyZoneCatalog.Ids.Wei, 7f, 7f)),
+                new NpcScheduleEntry(22f, 6f, NpcDutyKinds.Sleep, -9f, 9f, GroundZ(SacredValleyZoneCatalog.Ids.Wei, -9f, 9f))
             ],
-            Greeting: "Wei roads stay quiet. Break a cottage wall and the Fox hears about it.",
+            Greeting: "Walk the ring path — tower at the heart, forest beyond. Break a cottage and the Fox hears.",
             IconGlyph: "🛡️",
             ColorHex: "#c4b5fd"),
         Villager(
             WeiDyeApprenticeId, "wei-villager-dye", "Lian the Dye-Pot",
-            SacredValleyZoneCatalog.Ids.Wei, homeX: -5.5f, homeY: 5.5f, workX: 7f, workY: -2f,
+            SacredValleyZoneCatalog.Ids.Wei, homeX: 9f, homeY: -9f, workX: 7f, workY: -2f,
             "#ddd6fe",
             "Purple for festival veils, white for the tower banners. Sewi keeps the patterns."),
         Villager(
             WeiPlazaElderId, "wei-villager-plaza", "Elder Auntie Fen",
-            SacredValleyZoneCatalog.Ids.Wei, homeX: -4.5f, homeY: 5.2f, workX: 1f, workY: -1f,
+            SacredValleyZoneCatalog.Ids.Wei, homeX: 0f, homeY: -9f, workX: 0f, workY: -5f,
             "#f5d0fe",
             "Offer at the fox shrine before you boast. Whisper-Taught listens for manners."),
 
@@ -388,6 +388,9 @@ public static class SacredValleyNpcCatalog
         return list;
     }
 
+    private static float GroundZ(string zoneId, float x, float y) =>
+        MathF.Round(TerrainHeightmap.EvaluateBaseZ(zoneId, x, y), 3);
+
     private static NpcDefinition Villager(
         Guid id,
         string templateId,
@@ -398,8 +401,11 @@ public static class SacredValleyNpcCatalog
         float workX,
         float workY,
         string color,
-        string greeting) =>
-        new(
+        string greeting)
+    {
+        var homeZ = GroundZ(zoneId, homeX, homeY);
+        var workZ = GroundZ(zoneId, workX, workY);
+        return new(
             Id: id,
             TemplateId: templateId,
             Name: name,
@@ -407,7 +413,7 @@ public static class SacredValleyNpcCatalog
             ZoneId: zoneId,
             HomeX: homeX,
             HomeY: homeY,
-            HomeZ: 0f,
+            HomeZ: homeZ,
             MaxHealth: 70f,
             IsHostile: false,
             CanTalk: true,
@@ -416,12 +422,13 @@ public static class SacredValleyNpcCatalog
             OfferedQuestIds: [],
             Schedule:
             [
-                new NpcScheduleEntry(7f, 20f, NpcDutyKinds.Idle, workX, workY),
-                new NpcScheduleEntry(20f, 7f, NpcDutyKinds.Sleep, homeX, homeY)
+                new NpcScheduleEntry(7f, 20f, NpcDutyKinds.Idle, workX, workY, workZ),
+                new NpcScheduleEntry(20f, 7f, NpcDutyKinds.Sleep, homeX, homeY, homeZ)
             ],
             Greeting: greeting,
             IconGlyph: "👤",
             ColorHex: color);
+    }
 
     private static NpcDefinition Teacher(
         Guid id,
@@ -442,8 +449,11 @@ public static class SacredValleyNpcCatalog
         string? clanId,
         string? schoolId,
         IReadOnlyList<string>? quests = null,
-        int feeScales = 0) =>
-        new(
+        int feeScales = 0)
+    {
+        var homeZ = GroundZ(zoneId, homeX, homeY);
+        var teachZ = GroundZ(zoneId, teachX, teachY);
+        return new(
             Id: id,
             TemplateId: templateId,
             Name: name,
@@ -451,7 +461,7 @@ public static class SacredValleyNpcCatalog
             ZoneId: zoneId,
             HomeX: homeX,
             HomeY: homeY,
-            HomeZ: 0f,
+            HomeZ: homeZ,
             MaxHealth: 90f,
             IsHostile: false,
             CanTalk: true,
@@ -460,8 +470,8 @@ public static class SacredValleyNpcCatalog
             OfferedQuestIds: quests ?? Array.Empty<string>(),
             Schedule:
             [
-                new NpcScheduleEntry(7f, 19f, NpcDutyKinds.Teach, teachX, teachY),
-                new NpcScheduleEntry(19f, 7f, NpcDutyKinds.Sleep, homeX, homeY)
+                new NpcScheduleEntry(7f, 19f, NpcDutyKinds.Teach, teachX, teachY, teachZ),
+                new NpcScheduleEntry(19f, 7f, NpcDutyKinds.Sleep, homeX, homeY, homeZ)
             ],
             Greeting: greeting,
             IconGlyph: glyph,
@@ -472,4 +482,5 @@ public static class SacredValleyNpcCatalog
             TeachClanId: clanId,
             TeachSchoolId: schoolId,
             TeachFeeScales: feeScales);
+    }
 }

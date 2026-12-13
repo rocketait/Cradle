@@ -135,17 +135,17 @@ public class SacredValleyFactionsTests
 
         var day = engine.GetNpcSnapshots().First(n => n.NpcId == SacredValleyNpcCatalog.WeiTeacherId);
         Assert.Equal(NpcDutyKinds.Teach, day.CurrentDuty);
-        Assert.True(MathF.Abs(day.X - 5f) < 1.2f && MathF.Abs(day.Y - (-4f)) < 1.2f);
+        Assert.True(MathF.Abs(day.X - 3f) < 1.2f && MathF.Abs(day.Y - 2f) < 1.2f);
 
         engine.SetWorldTimeOfDayHours(22f);
-        for (var i = 0; i < 400; i++)
+        for (var i = 0; i < 500; i++)
         {
             engine.StepOnce();
         }
 
         var night = engine.GetNpcSnapshots().First(n => n.NpcId == SacredValleyNpcCatalog.WeiTeacherId);
         Assert.Equal(NpcDutyKinds.Sleep, night.CurrentDuty);
-        Assert.True(MathF.Abs(night.X - (-5f)) < 0.35f && MathF.Abs(night.Y - 2f) < 0.35f);
+        Assert.True(MathF.Abs(night.X - (-9f)) < 0.35f && MathF.Abs(night.Y - 0f) < 0.35f);
     }
 
     [Fact]
@@ -156,10 +156,11 @@ public class SacredValleyFactionsTests
         Assert.NotEmpty(weiTiles);
         Assert.All(weiTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, t.ZoneId));
         Assert.All(liTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Li, t.ZoneId));
-        // Wei heart landmarks are folded into zone tiles (tower / shrine / paths).
-        Assert.True(weiTiles.Count > liTiles.Count);
-        Assert.Contains(weiTiles, t => t.TileX >= 9 && t.TileY >= 5 && t.TileType == WorldTileTypes.StoneWall);
-        Assert.NotEmpty(SacredValleyZoneCatalog.BuildWeiHeartLandmarks());
+        // Wei village: tall center tower + ring + grounded forest (far denser than generic clan camp).
+        Assert.True(weiTiles.Count > liTiles.Count + 100);
+        Assert.Contains(weiTiles, t => t.TileX == 0 && t.TileY == 0 && t.Z >= 3.5f);
+        Assert.Contains(weiTiles, t => WorldTileTypes.IsNaturalProp(t.TileType));
+        Assert.Equal(weiTiles.Count, SacredValleyZoneCatalog.BuildWeiVillage().Count);
 
         var weiAura = SacredValleyZoneCatalog.BuildZoneAuraSources(SacredValleyZoneCatalog.Ids.Wei);
         Assert.Contains(weiAura, a => a.Aspect == AuraAspects.Light || a.Aspect == AuraAspects.Dreams);
@@ -178,6 +179,9 @@ public class SacredValleyFactionsTests
         Assert.Contains(npcs, n => n.Role == NpcRoles.SacredArtsTeacher && n.TeachTechniqueIds is { Count: > 0 });
         Assert.Contains(npcs, n => n.Id == SacredValleyNpcCatalog.WeiGateWatchId && n.Role == NpcRoles.Guard);
         Assert.Equal(6, npcs.Count(n => n.ZoneId == SacredValleyZoneCatalog.Ids.Wei));
+        var wildlife = SacredBeastCatalog.BuildWeiWildlife();
+        Assert.True(wildlife.Count >= 6);
+        Assert.All(wildlife, n => Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, n.ZoneId));
         Assert.All(npcs, n =>
         {
             Assert.Contains(n.Schedule, e => e.DutyKind == NpcDutyKinds.Sleep);
@@ -204,8 +208,8 @@ public class SacredValleyFactionsTests
             ZoneId = SacredValleyZoneCatalog.Ids.Wei,
             ClanId = AffiliationCatalog.Ids.Clanless,
             // Teachers spawn at Home until they walk to the Teach post — stand at home for the lesson.
-            X = -5f,
-            Y = 2f,
+            X = -9f,
+            Y = 0f,
             ResonanceSeed = 3,
             ActiveCoreId = coreId,
             Cores =

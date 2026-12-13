@@ -183,15 +183,19 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync("StarterHitchPostsSeeded", "true");
     }
 
-    // Idempotent Wei heart landmarks for DBs that already seeded the sparse clan camp.
-    var weiHeartFlag = await configRepository.GetValueAsync("WeiHeartLandmarksSeeded");
-    var seededWeiHeart = 0;
-    if (!string.Equals(weiHeartFlag, "true", StringComparison.OrdinalIgnoreCase))
+    // One-shot Wei village v2: replace sparse/floating camp with grounded tower + ring + forest.
+    var weiVillageFlag = await configRepository.GetValueAsync("WeiVillageV2Seeded");
+    var seededWeiVillage = 0;
+    if (!string.Equals(weiVillageFlag, "true", StringComparison.OrdinalIgnoreCase))
     {
-        seededWeiHeart = await worldTileRepository.SeedMissingTilesAsync(
+        await worldTileRepository.DeleteByZoneAsync(SacredValleyZoneCatalog.Ids.Wei);
+        var weiTiles = SacredValleyZoneCatalog.BuildWeiVillage();
+        seededWeiVillage = await worldTileRepository.SeedMissingTilesAsync(
             SacredValleyZoneCatalog.Ids.Wei,
-            SacredValleyZoneCatalog.BuildWeiHeartLandmarks());
+            weiTiles);
+        await configRepository.SetValueAsync("WeiVillageV2Seeded", "true");
         await configRepository.SetValueAsync("WeiHeartLandmarksSeeded", "true");
+        await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Wei}", "true");
     }
 
     var allWorldTiles = await worldTileRepository.GetAllAsync();
