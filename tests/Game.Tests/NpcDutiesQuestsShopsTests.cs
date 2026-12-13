@@ -118,6 +118,121 @@ public sealed class NpcDutiesQuestsShopsTests
     }
 
     [Fact]
+    public void GuardRules_VerticalReach_SameFloorForSmall_AllowsLargeAcrossStories()
+    {
+        var fox = new NpcActor { Z = 0f, IsLarge = false };
+        Assert.True(GuardRules.IsWithinVerticalReach(fox, 0.5f));
+        Assert.False(GuardRules.IsWithinVerticalReach(fox, 1.0f)); // next tower story
+        Assert.False(GuardRules.IsWithinVerticalReach(fox, 7f));
+
+        var titan = new NpcActor { Z = 0f, IsLarge = true };
+        Assert.True(GuardRules.IsWithinVerticalReach(titan, 7f));
+        Assert.Equal(GuardRules.LargeCreatureVerticalReach, GuardRules.GetVerticalReach(titan));
+    }
+
+    [Fact]
+    public void NpcDutyRules_CombatChase_DoesNotZTeleportSmallCreatures()
+    {
+        var fox = new NpcActor
+        {
+            X = 0f,
+            Y = 0f,
+            Z = 0f,
+            TargetX = 0.4f,
+            TargetY = 0f,
+            TargetZ = 7f,
+            IsLarge = false,
+            Health = 40f,
+            MaxHealth = 40f
+        };
+
+        NpcDutyRules.StepTowardTarget(fox, dt: 0.2f, speed: 2f, stopDistance: GuardRules.VerminStandoffDistance);
+        Assert.Equal(0f, fox.Z);
+
+        var large = new NpcActor
+        {
+            X = 0f,
+            Y = 0f,
+            Z = 0f,
+            TargetX = 0.4f,
+            TargetY = 0f,
+            TargetZ = 7f,
+            IsLarge = true,
+            Health = 200f,
+            MaxHealth = 200f
+        };
+        NpcDutyRules.StepTowardTarget(large, dt: 0.2f, speed: 2f, stopDistance: GuardRules.GuardStandoffDistance);
+        Assert.Equal(7f, large.Z);
+    }
+
+    [Fact]
+    public void TickEngine_SmallBeastCannotAttackPlayerOnTowerStoryAbove()
+    {
+        var map = new WorldMap();
+        map.LoadTiles(SacredValleyZoneCatalog.BuildWeiVillage());
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        var foxDef = SacredBeastCatalog.BuildWeiWildlife()
+            .First(d => d.Id == SacredBeastCatalog.WeiDreamFoxAId);
+        engine.LoadNpcs([foxDef]);
+
+        // Plaza / tower footprint — XY overlap across stories is what used to let foxes bite upstairs.
+        const float towerX = 0.5f;
+        const float towerY = 0.5f;
+
+        var character = CreateTestCharacter("TowerWalker");
+        character.ZoneId = SacredValleyZoneCatalog.Ids.Wei;
+        character.X = towerX;
+        character.Y = towerY;
+        character.Z = 0f;
+        engine.EnterWorld("conn-tower", character);
+
+        Assert.True(engine.TryConfigureNpcForTests(
+            SacredBeastCatalog.WeiDreamFoxAId,
+            x: towerX,
+            y: towerY,
+            z: 0f,
+            aggroCharacterId: character.Id,
+            isLarge: false));
+
+        // Same floor — fox should land bites.
+        Assert.True(engine.TryGetCharacterState("conn-tower", out var beforeSame));
+        for (var i = 0; i < 40; i++)
+        {
+            engine.StepOnce();
+        }
+
+        Assert.True(engine.TryGetCharacterState("conn-tower", out var afterSame));
+        Assert.True(afterSame!.Health < beforeSame!.Health, "Expected same-floor fox bites to deal damage.");
+
+        // Climb to an upper tower story — fox stays at Z≈0 and must not bite through floors.
+        Assert.True(engine.TryGetCharacterState("conn-tower", out var mid));
+        mid!.Z = 7f;
+        mid.Health = mid.MaxHealth;
+        engine.EnterWorld("conn-tower", mid);
+        Assert.True(engine.TryGetCharacterState("conn-tower", out var seated));
+        Assert.True(seated!.Z > 5f, $"Expected player to stay on upper story support (z={seated.Z}).");
+
+        Assert.True(engine.TryConfigureNpcForTests(
+            SacredBeastCatalog.WeiDreamFoxAId,
+            x: towerX,
+            y: towerY,
+            z: 0f,
+            aggroCharacterId: seated.Id,
+            isLarge: false));
+
+        Assert.True(engine.TryGetCharacterState("conn-tower", out var beforeHigh));
+        for (var i = 0; i < 40; i++)
+        {
+            engine.StepOnce();
+        }
+
+        Assert.True(engine.TryGetCharacterState("conn-tower", out var afterHigh));
+        Assert.Equal(beforeHigh!.Health, afterHigh!.Health);
+        var foxSnap = engine.GetNpcSnapshots().First(n => n.NpcId == SacredBeastCatalog.WeiDreamFoxAId);
+        Assert.True(foxSnap.Z < 1.5f, "Small fox must not Z-teleport up the tower while chasing.");
+    }
+
+    [Fact]
     public void GuardRules_AggroAfterExcessiveHomeVandalism()
     {
         var score = 0f;
