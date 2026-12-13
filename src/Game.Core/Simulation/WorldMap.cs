@@ -198,29 +198,72 @@ public sealed class WorldMap
         {
             for (var dy = -chunkRadius; dy <= chunkRadius; dy++)
             {
-                var ck = new ZoneChunkKey(zoneId, new ChunkCoord(centerChunk.X + dx, centerChunk.Y + dy));
-                if (!_chunkIndex.TryGetValue(ck, out var keys))
-                {
-                    continue;
-                }
-
-                foreach (var key in keys)
-                {
-                    if (_tiles.TryGetValue(key, out var tile))
-                    {
-                        results.Add(new WorldTileSnapshot(
-                            tile.TileX,
-                            tile.TileY,
-                            tile.Z,
-                            tile.TileType,
-                            MathF.Round(tile.Health, 1),
-                            MathF.Round(tile.MaxHealth, 1)));
-                    }
-                }
+                AppendChunkTiles(zoneId, new ChunkCoord(centerChunk.X + dx, centerChunk.Y + dy), results);
             }
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Tiles that appear in <paramref name="newCenter"/>'s neighborhood but not <paramref name="oldCenter"/>'s.
+    /// Used when walking so Wei does not restream the overlapping ~2/3 of the 3x3 every chunk step.
+    /// </summary>
+    public IReadOnlyList<WorldTileSnapshot> GetTilesInNeighborhoodDelta(
+        string zoneId,
+        ChunkCoord oldCenter,
+        ChunkCoord newCenter,
+        int chunkRadius = 1)
+    {
+        var oldChunks = new HashSet<(int X, int Y)>();
+        for (var dx = -chunkRadius; dx <= chunkRadius; dx++)
+        {
+            for (var dy = -chunkRadius; dy <= chunkRadius; dy++)
+            {
+                oldChunks.Add((oldCenter.X + dx, oldCenter.Y + dy));
+            }
+        }
+
+        var results = new List<WorldTileSnapshot>();
+        for (var dx = -chunkRadius; dx <= chunkRadius; dx++)
+        {
+            for (var dy = -chunkRadius; dy <= chunkRadius; dy++)
+            {
+                var cx = newCenter.X + dx;
+                var cy = newCenter.Y + dy;
+                if (oldChunks.Contains((cx, cy)))
+                {
+                    continue;
+                }
+
+                AppendChunkTiles(zoneId, new ChunkCoord(cx, cy), results);
+            }
+        }
+
+        return results;
+    }
+
+    private void AppendChunkTiles(string zoneId, ChunkCoord chunk, List<WorldTileSnapshot> results)
+    {
+        var ck = new ZoneChunkKey(zoneId, chunk);
+        if (!_chunkIndex.TryGetValue(ck, out var keys))
+        {
+            return;
+        }
+
+        foreach (var key in keys)
+        {
+            if (_tiles.TryGetValue(key, out var tile))
+            {
+                results.Add(new WorldTileSnapshot(
+                    tile.TileX,
+                    tile.TileY,
+                    tile.Z,
+                    tile.TileType,
+                    MathF.Round(tile.Health, 1),
+                    MathF.Round(tile.MaxHealth, 1)));
+            }
+        }
     }
 
     public void LoadTerrainVertices(IEnumerable<TerrainVertex> vertices)

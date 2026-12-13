@@ -214,9 +214,27 @@ public sealed class TickEngineTests
 
         engine.StepOnce();
         var first = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
-        Assert.NotNull(first.WorldTiles);
-        Assert.Contains(first.WorldTiles!, t => t.TileType == WorldTileTypes.Tree);
+        Assert.NotNull(first.TileStream);
+        Assert.True(first.TileStream!.Replace);
+        // Tick-driven open is header-only; tiles arrive on drips / hub force.
+        Assert.Empty(first.WorldTiles ?? Array.Empty<WorldTileSnapshot>());
         Assert.True(first.NetSendStride >= 1);
+
+        // Drain the tiny one-tile stream before asserting idle omission.
+        var collected = 0;
+        for (var i = 0; i < 20 && collected < first.TileStream.Total; i++)
+        {
+            engine.StepOnce();
+            foreach (var (_, snap) in engine.BuildWorldSnapshotsForAllPlayers())
+            {
+                if (snap.TileStream?.Generation == first.TileStream.Generation)
+                {
+                    collected += snap.WorldTiles?.Count ?? 0;
+                }
+            }
+        }
+
+        Assert.Equal(first.TileStream.Total, collected);
 
         // Idle net cadence skips some sim ticks — step past the stride then confirm tiles stay omitted.
         for (var i = 0; i < 8; i++)
@@ -233,7 +251,7 @@ public sealed class TickEngineTests
             TickEngine.ResolveNetSendStride(20, idle: true, ClientNetQuality.Mid),
             second.NetSendStride);
 
-        // Hub/action path still forces a full geometry payload.
+        // Hub/action path still forces geometry with the first tile slice attached.
         var forced = engine.BuildWorldSnapshotForConnection("conn-geo");
         Assert.NotNull(forced!.WorldTiles);
         Assert.Contains(forced.WorldTiles!, t => t.TileType == WorldTileTypes.Tree);
@@ -264,11 +282,12 @@ public sealed class TickEngineTests
         Assert.True(first.TileStream!.Replace);
         Assert.Equal(0, first.TileStream.Offset);
         Assert.True(first.TileStream.Total > ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.High));
+        // Tick-driven opens announce the stream without packing the first tile slice beside SelfCore/NPCs.
         Assert.NotNull(first.WorldTiles);
-        Assert.True(first.WorldTiles!.Count <= ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.High));
-        Assert.NotNull(first.SelfCore); // hot state on the opening slice
+        Assert.Empty(first.WorldTiles!);
+        Assert.NotNull(first.SelfCore); // hot state on the opening header
 
-        var collected = first.WorldTiles.Count;
+        var collected = 0;
         var generation = first.TileStream.Generation;
         var maxTiles = ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.High);
         // Drain remaining slices — High drips every sim tick.
@@ -294,12 +313,9 @@ public sealed class TickEngineTests
             }
 
             Assert.True(snap.WorldTiles.Count <= maxTiles);
-            if (snap.TileStream.Offset > 0)
-            {
-                Assert.False(snap.TileStream.Replace);
-                // Drips must carry live TOD (not default 0) — exact hour drifts as StepOnce advances the clock.
-                Assert.InRange(snap.WorldTimeOfDayHours, 14f, 16f);
-            }
+            Assert.False(snap.TileStream.Replace);
+            // Drips must carry live TOD (not default 0) — exact hour drifts as StepOnce advances the clock.
+            Assert.InRange(snap.WorldTimeOfDayHours, 14f, 16f);
 
             collected += snap.WorldTiles.Count;
         }
@@ -331,8 +347,8 @@ public sealed class TickEngineTests
         Assert.NotNull(opening.TileStream);
         var versionAfterEnter = engine.WorldGeometryVersion;
 
-        // Drain first neighborhood stream.
-        var collected = opening.WorldTiles!.Count;
+        // Drain first neighborhood stream (opening is header-only).
+        var collected = 0;
         for (var i = 0; i < 80 && collected < opening.TileStream!.Total; i++)
         {
             engine.StepOnce();
@@ -394,9 +410,9 @@ public sealed class TickEngineTests
         engine.SetNetQuality("conn-patch", "High");
 
         engine.StepOnce();
-        // Drain initial stream.
+        // Drain initial stream (opening is header-only).
         var opening = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
-        var collected = opening.WorldTiles?.Count ?? 0;
+        var collected = 0;
         for (var i = 0; i < 80 && opening.TileStream is not null && collected < opening.TileStream.Total; i++)
         {
             engine.StepOnce();
@@ -503,6 +519,105 @@ public sealed class TickEngineTests
     }
 
     [Fact]
+    public void ChunkWalk_StreamsOnlyNewlyVisibleTiles_NotFullNeighborhood()
+    {
+        // Open synthetic map (no Wei collision) with dense tiles across chunks 0–2.
+        const string zone = "WalkZone";
+        var map = new WorldMap();
+        for (var x = 0; x < 48; x++)
+        {
+            for (var y = 0; y < 16; y++)
+            {
+                map.SetTile(zone, x, y, 0f, WorldTileTypes.StoneFloor);
+            }
+        }
+
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        engine.EnterWorld("conn-walk", new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Walker",
+            ZoneId = zone,
+            X = 8.5f,
+            Y = 8.5f
+        });
+        engine.SetNetQuality("conn-walk", "High");
+
+        engine.StepOnce();
+        var opening = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
+        Assert.NotNull(opening.TileStream);
+        Assert.True(opening.TileStream!.Replace);
+        var firstTotal = opening.TileStream.Total;
+        Assert.True(firstTotal > 200, $"expected dense neighborhood, got {firstTotal}");
+
+        var collected = 0;
+        for (var i = 0; i < 80 && collected < firstTotal; i++)
+        {
+            engine.StepOnce();
+            foreach (var (_, snap) in engine.BuildWorldSnapshotsForAllPlayers())
+            {
+                if (snap.TileStream?.Generation == opening.TileStream.Generation)
+                {
+                    collected += snap.WorldTiles?.Count ?? 0;
+                }
+            }
+        }
+
+        Assert.Equal(firstTotal, collected);
+
+        // Walk one chunk east — delta should be ~1/3 of a full 3x3 restream.
+        engine.SetPlayerInput("conn-walk", new MovementInput(1f, 0f));
+        WorldStateSnapshot? moved = null;
+        for (var i = 0; i < 200; i++)
+        {
+            engine.StepOnce();
+            foreach (var (_, snap) in engine.BuildWorldSnapshotsForAllPlayers())
+            {
+                if (snap.ChunkX >= 1 && snap.TileStream is not null)
+                {
+                    moved = snap;
+                    break;
+                }
+            }
+
+            if (moved is not null)
+            {
+                break;
+            }
+        }
+
+        Assert.NotNull(moved);
+        Assert.True(moved!.ChunkX >= 1, $"expected chunk cross, got chunk {moved.ChunkX}");
+        Assert.NotNull(moved.TileStream);
+        Assert.False(moved.TileStream!.Replace);
+        Assert.True(
+            moved.TileStream.Total < firstTotal * 0.55,
+            $"delta stream should be much smaller than full neighborhood: delta={moved.TileStream.Total} full={firstTotal}");
+        Assert.True(moved.TileStream.Total > 0);
+    }
+
+    [Fact]
+    public void WorldMap_NeighborhoodDelta_OmitsOverlappingChunks()
+    {
+        var map = new WorldMap();
+        for (var x = 0; x < 48; x++)
+        {
+            for (var y = 0; y < 16; y++)
+            {
+                map.SetTile("Z", x, y, 0f, WorldTileTypes.StoneFloor);
+            }
+        }
+
+        var full = map.GetTilesInNeighborhood("Z", new ChunkCoord(1, 0), chunkRadius: 1);
+        var delta = map.GetTilesInNeighborhoodDelta("Z", new ChunkCoord(0, 0), new ChunkCoord(1, 0), chunkRadius: 1);
+        Assert.True(full.Count > 200);
+        Assert.True(delta.Count > 0);
+        Assert.True(delta.Count < full.Count * 0.55);
+        Assert.All(delta, t => Assert.True(t.TileX >= 32)); // only the new eastern column of chunks
+    }
+
+    [Fact]
     public void SetNetQuality_ChangesTileBudgetAndSendStride()
     {
         var engine = new TickEngine(tickRatePerSecond: 20, worldMap: new WorldMap());
@@ -517,14 +632,16 @@ public sealed class TickEngineTests
         });
 
         Assert.Equal(ClientNetQuality.Low, engine.SetNetQuality("conn-q", "low"));
-        Assert.Equal(5, ClientNetQualityBudgets.ActiveSendHz(ClientNetQuality.Low));
-        Assert.Equal(20, ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.Low));
+        Assert.Equal(8, ClientNetQualityBudgets.ActiveSendHz(ClientNetQuality.Low));
+        Assert.Equal(24, ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.Low));
         Assert.True(
             TickEngine.ResolveNetSendStride(20, idle: false, ClientNetQuality.Low)
-            > TickEngine.ResolveNetSendStride(20, idle: false, ClientNetQuality.High));
+            >= TickEngine.ResolveNetSendStride(20, idle: false, ClientNetQuality.High));
 
         Assert.Equal(ClientNetQuality.High, engine.SetNetQuality("conn-q", "HIGH"));
-        Assert.Equal(48, ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.High));
+        Assert.Equal(40, ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.High));
+        Assert.Equal(10, ClientNetQualityBudgets.ActiveSendHz(ClientNetQuality.Mid));
+        Assert.Equal(32, ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.Mid));
     }
 
     [Fact]

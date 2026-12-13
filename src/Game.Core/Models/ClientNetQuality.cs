@@ -13,6 +13,7 @@ public enum ClientNetQuality
 
 /// <summary>
 /// Resolved send/chunk budgets for a <see cref="ClientNetQuality"/> preset.
+/// Mid/Low stay close to High Hz so phones feel responsive; slices stay small to avoid stream storms.
 /// </summary>
 public static class ClientNetQualityBudgets
 {
@@ -31,22 +32,22 @@ public static class ClientNetQualityBudgets
     public static int ActiveSendHz(ClientNetQuality quality) => quality switch
     {
         ClientNetQuality.High => 10,
-        ClientNetQuality.Low => 5,
-        _ => 8
+        ClientNetQuality.Low => 8,
+        _ => 10
     };
 
     public static int IdleSendHz(ClientNetQuality quality) => quality switch
     {
         ClientNetQuality.High => 5,
-        ClientNetQuality.Low => 2,
-        _ => 4
+        ClientNetQuality.Low => 4,
+        _ => 5
     };
 
     /// <summary>Max world tiles packed into one SignalR message.</summary>
     public static int MaxTilesPerMessage(ClientNetQuality quality) => quality switch
     {
-        ClientNetQuality.High => 48,
-        ClientNetQuality.Low => 20,
+        ClientNetQuality.High => 40,
+        ClientNetQuality.Low => 24,
         _ => 32
     };
 
@@ -56,8 +57,8 @@ public static class ClientNetQualityBudgets
         var hz = quality switch
         {
             ClientNetQuality.High => 20,
-            ClientNetQuality.Low => 5,
-            _ => 10
+            ClientNetQuality.Low => 10,
+            _ => 15
         };
         return Math.Max(1, (int)Math.Round(tickRatePerSecond / (double)hz));
     }

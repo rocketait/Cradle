@@ -5422,6 +5422,20 @@ public sealed partial class TickEngine
             Thirst: MathF.Round(ch.Thirst, 1),
             MaxThirst: MathF.Round(ch.MaxThirst, 1));
 
+        // Omit unchanged SelfCore on hot packets — madra/regen noise was ~1–2KB every send.
+        PlayerCoreSnapshot? selfCorePayload = selfCore;
+        var selfCoreFingerprint = FingerprintSelfCore(selfCore);
+        if (!forceStaticGeometry
+            && viewer.LastSelfCoreFingerprint == selfCoreFingerprint
+            && viewer.LastNetSendTick > 0)
+        {
+            selfCorePayload = null;
+        }
+        else
+        {
+            viewer.LastSelfCoreFingerprint = selfCoreFingerprint;
+        }
+
         IReadOnlyList<VitalAuraCell>? auraCells = ruleSet.CanPerceiveVitalAura
             ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius, GetAuraRelativeZ(ch))
             : null;
@@ -5473,9 +5487,8 @@ public sealed partial class TickEngine
         // Full TileStream only for zone/chunk moves, forced hub replies, or slow catch-up.
         // Incremental tile edits (flora/combat/build) go out as dirty patches — never ~1100-tile restreams.
         var catchUpEvery = Math.Max(TickRatePerSecond * 60, 600); // ~60s full sync
-        var neighborhoodChanged =
-            !string.Equals(viewer.LastStaticGeometryZoneId, ch.ZoneId, StringComparison.Ordinal)
-            || viewer.LastStaticGeometryChunk != viewer.CurrentChunk;
+        var zoneChanged = !string.Equals(viewer.LastStaticGeometryZoneId, ch.ZoneId, StringComparison.Ordinal);
+        var neighborhoodChanged = zoneChanged || viewer.LastStaticGeometryChunk != viewer.CurrentChunk;
         var catchUpDue = tick - viewer.LastStaticGeometryTick >= catchUpEvery;
         // Terrain/map-load version bumps still force a full refresh (patches are tiles-only).
         var structuralGeometryDue = viewer.LastStaticGeometryVersion != _worldGeometryVersion
@@ -5493,15 +5506,39 @@ public sealed partial class TickEngine
         }
         else if (wantFullTileStream)
         {
-            var allTiles = _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
+            var oldChunk = viewer.LastStaticGeometryChunk;
+            // Same-zone chunk walks: stream only newly visible chunks (~3 of 9) so opens stay thin.
+            var useDelta = !forceStaticGeometry
+                && !zoneChanged
+                && !catchUpDue
+                && !structuralGeometryDue
+                && neighborhoodChanged
+                && viewer.LastStaticGeometryZoneId is not null
+                && oldChunk.X != int.MinValue;
+            var allTiles = useDelta
+                ? _worldMap.GetTilesInNeighborhoodDelta(
+                    ch.ZoneId, oldChunk, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius)
+                : _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
             // Empty array (not null) means "clear overrides"; null on the wire means "unchanged".
-            visibleTerrain = _worldMap.GetTerrainVerticesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
+            // Delta walks keep prior terrain; full refresh (zone/force/catch-up) resyncs sculpt.
+            visibleTerrain = useDelta
+                ? null
+                : _worldMap.GetTerrainVerticesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
             viewer.LastStaticGeometryZoneId = ch.ZoneId;
             viewer.LastStaticGeometryChunk = viewer.CurrentChunk;
             viewer.LastStaticGeometryVersion = _worldGeometryVersion;
             viewer.LastStaticGeometryTick = tick;
             viewer.LastTilePatchEpoch = _tilePatchEpoch;
-            (visibleTiles, tileStream) = BeginTileStreamLocked(viewer, allTiles, viewer.NetQuality);
+            // Never attach the first tile slice to a fat hot open (SelfCore/NPCs/entities) —
+            // open with stream header only; drips carry the tiles.
+            // Hub force-replies keep the first slice attached so build/break feel immediate;
+            // tick-driven opens stay header-only so SelfCore/NPCs don't share the wire with tiles.
+            (visibleTiles, tileStream) = BeginTileStreamLocked(
+                viewer,
+                allTiles,
+                viewer.NetQuality,
+                attachFirstSlice: forceStaticGeometry,
+                replace: !useDelta);
         }
         else
         {
@@ -5523,7 +5560,15 @@ public sealed partial class TickEngine
         var visibleNpcs = GetVisibleNpcsLocked(viewer, ruleSet.PerceptionChunkRadius);
         var npcFingerprint = FingerprintNpcs(visibleNpcs);
         IReadOnlyList<WorldNpcSnapshot>? npcPayload;
-        if (visibleNpcs.Count == 0)
+        // While a hot packet is also carrying tile-stream slices, drop NPCs for this send —
+        // fingerprint stays stale so the next hot-only packet delivers them.
+        var deferNpcsForTileSlice = tileStream is not null
+            && visibleTiles is { Count: > 0 };
+        if (deferNpcsForTileSlice)
+        {
+            npcPayload = null;
+        }
+        else if (visibleNpcs.Count == 0)
         {
             // Empty array clears client NPC list; null means "unchanged".
             npcPayload = Array.Empty<WorldNpcSnapshot>();
@@ -5548,7 +5593,7 @@ public sealed partial class TickEngine
             ChunkX: viewer.CurrentChunk.X,
             ChunkY: viewer.CurrentChunk.Y,
             Entities: entities,
-            SelfCore: selfCore,
+            SelfCore: selfCorePayload,
             AuraCells: auraCells,
             ActiveEffects: visibleEffects,
             ForgedConstructs: visibleConstructs,
@@ -5680,18 +5725,23 @@ public sealed partial class TickEngine
     private static (IReadOnlyList<WorldTileSnapshot> Tiles, WorldTileStreamInfo Stream) BeginTileStreamLocked(
         SimulatedPlayer viewer,
         IReadOnlyList<WorldTileSnapshot> allTiles,
-        ClientNetQuality quality)
+        ClientNetQuality quality,
+        bool attachFirstSlice = true,
+        bool replace = true)
     {
         viewer.PendingTileChunks.Clear();
         viewer.TileStreamGeneration++;
         viewer.TileStreamTotal = allTiles.Count;
         viewer.TileStreamOffset = 0;
+        viewer.TileStreamReplace = replace;
+        viewer.TileStreamHeaderSent = false;
 
         if (allTiles.Count == 0)
         {
+            viewer.TileStreamHeaderSent = true;
             return (
                 Array.Empty<WorldTileSnapshot>(),
-                new WorldTileStreamInfo(viewer.TileStreamGeneration, 0, 0, Replace: true));
+                new WorldTileStreamInfo(viewer.TileStreamGeneration, 0, 0, Replace: replace));
         }
 
         var maxPerMessage = ClientNetQualityBudgets.MaxTilesPerMessage(quality);
@@ -5705,6 +5755,15 @@ public sealed partial class TickEngine
             }
 
             viewer.PendingTileChunks.Enqueue(slice);
+        }
+
+        if (!attachFirstSlice)
+        {
+            // Announce generation on the hot packet without packing tile bytes beside SelfCore/NPCs.
+            viewer.TileStreamHeaderSent = true;
+            return (
+                Array.Empty<WorldTileSnapshot>(),
+                new WorldTileStreamInfo(viewer.TileStreamGeneration, 0, viewer.TileStreamTotal, Replace: replace));
         }
 
         return DequeueTileChunkLocked(viewer);
@@ -5723,13 +5782,16 @@ public sealed partial class TickEngine
         var slice = viewer.PendingTileChunks.Dequeue();
         var offset = viewer.TileStreamOffset;
         viewer.TileStreamOffset += slice.Length;
+        // Replace only once per generation — if Begin already announced the header, drips never replace.
+        var replace = offset == 0 && !viewer.TileStreamHeaderSent && viewer.TileStreamReplace;
+        viewer.TileStreamHeaderSent = true;
         return (
             slice,
             new WorldTileStreamInfo(
                 Generation: viewer.TileStreamGeneration,
                 Offset: offset,
                 Total: viewer.TileStreamTotal,
-                Replace: offset == 0));
+                Replace: replace));
     }
 
     private static long FingerprintNpcs(IReadOnlyList<WorldNpcSnapshot> npcs)
@@ -5749,6 +5811,36 @@ public sealed partial class TickEngine
         }
 
         hash = hash * 31 + npcs.Count;
+        return hash;
+    }
+
+    /// <summary>
+    /// Coarse SelfCore fingerprint — omit the fat HUD blob when madra/action/flags are unchanged.
+    /// </summary>
+    private static long FingerprintSelfCore(PlayerCoreSnapshot core)
+    {
+        long hash = 17;
+        hash = hash * 31 + BitConverter.SingleToInt32Bits(core.MadraCurrent);
+        hash = hash * 31 + BitConverter.SingleToInt32Bits(core.MadraMax);
+        hash = hash * 31 + BitConverter.SingleToInt32Bits(core.CoreDensity);
+        hash = hash * 31 + BitConverter.SingleToInt32Bits(core.ChannelStrain);
+        hash = hash * 31 + BitConverter.SingleToInt32Bits(core.MadraRegenRate);
+        hash = hash * 31 + BitConverter.SingleToInt32Bits(core.Hunger);
+        hash = hash * 31 + BitConverter.SingleToInt32Bits(core.Thirst);
+        hash = hash * 31 + (core.IsBurned ? 1 : 0);
+        hash = hash * 31 + (core.CanFocus ? 1 : 0);
+        hash = hash * 31 + (core.CanCastStriker ? 1 : 0);
+        hash = hash * 31 + (core.CanBreakthrough ? 1 : 0);
+        hash = hash * 31 + (core.ActiveAction?.GetHashCode() ?? 0);
+        hash = hash * 31 + (core.ActiveCyclingTechnique?.GetHashCode() ?? 0);
+        hash = hash * 31 + (core.ActiveCoreId.GetHashCode());
+        hash = hash * 31 + BitConverter.SingleToInt32Bits(core.ItemActionCooldownRemaining);
+        hash = hash * 31 + BitConverter.SingleToInt32Bits(core.RepairCastRemaining);
+        hash = hash * 31 + (core.Celebrations is { Count: > 0 } ? 1 : 0);
+        hash = hash * 31 + (core.ActiveEnforcer?.Target?.GetHashCode() ?? 0);
+        hash = hash * 31 + BitConverter.SingleToInt32Bits(core.ActiveEnforcer?.RemainingSeconds ?? 0f);
+        hash = hash * 31 + BitConverter.SingleToInt32Bits(core.CyclingFlow?.FlowQuality ?? 0f);
+        hash = hash * 31 + (core.CyclingFlow?.IsManualActive == true ? 1 : 0);
         return hash;
     }
 
@@ -5829,10 +5921,13 @@ public sealed partial class TickEngine
         public long LastTilePatchEpoch { get; set; }
         public ClientNetQuality NetQuality { get; set; } = ClientNetQuality.Mid;
         public long LastNpcFingerprint { get; set; } = long.MinValue;
+        public long LastSelfCoreFingerprint { get; set; } = long.MinValue;
         public Queue<WorldTileSnapshot[]> PendingTileChunks { get; } = new();
         public long TileStreamGeneration { get; set; }
         public int TileStreamTotal { get; set; }
         public int TileStreamOffset { get; set; }
+        public bool TileStreamReplace { get; set; } = true;
+        public bool TileStreamHeaderSent { get; set; }
     }
 
     private sealed class ActiveStrikerEffect
