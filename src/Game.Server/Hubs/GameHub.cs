@@ -22,6 +22,7 @@ public sealed class GameHub : Hub
     private readonly IWorldTileRepository _worldTileRepository;
     private readonly IInventoryRepository _inventoryRepository;
     private readonly GameLoop _gameLoop;
+    private readonly ClientNetLogStore _clientNetLogStore;
     private readonly ILogger<GameHub> _logger;
 
     public GameHub(
@@ -31,6 +32,7 @@ public sealed class GameHub : Hub
         IWorldTileRepository worldTileRepository,
         IInventoryRepository inventoryRepository,
         GameLoop gameLoop,
+        ClientNetLogStore clientNetLogStore,
         ILogger<GameHub> logger)
     {
         _tickEngine = tickEngine;
@@ -39,6 +41,7 @@ public sealed class GameHub : Hub
         _worldTileRepository = worldTileRepository;
         _inventoryRepository = inventoryRepository;
         _gameLoop = gameLoop;
+        _clientNetLogStore = clientNetLogStore;
         _logger = logger;
     }
 
@@ -122,6 +125,43 @@ public sealed class GameHub : Hub
     {
         var applied = _tickEngine.SetNetQuality(Context.ConnectionId, quality);
         return applied.ToString();
+    }
+
+    /// <summary>
+    /// Persists a client net-diagnostics dump (sent when the player turns Log OFF) under logs/net-client/.
+    /// </summary>
+    public async Task<NetLogUploadResult> UploadNetLog(ClientNetLogDumpDto? dump, string? netQuality = null)
+    {
+        if (dump is null)
+        {
+            return new NetLogUploadResult(false, "Empty dump.", null, null, null, null);
+        }
+
+        string? characterName = null;
+        if (_tickEngine.TryGetCharacterState(Context.ConnectionId, out var character) && character is not null)
+        {
+            characterName = character.Name;
+        }
+
+        var http = Context.GetHttpContext();
+        var userAgent = http?.Request.Headers.UserAgent.ToString();
+
+        var saved = await _clientNetLogStore.SaveAsync(
+                dump,
+                Context.ConnectionId,
+                characterName,
+                userAgent,
+                netQuality,
+                Context.ConnectionAborted)
+            .ConfigureAwait(false);
+
+        return new NetLogUploadResult(
+            true,
+            $"Saved {saved.FileName}",
+            saved.FileName,
+            saved.RelativePath,
+            saved.FullPath,
+            saved.FetchUrl);
     }
 
     /// <summary>
