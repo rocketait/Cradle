@@ -38,6 +38,16 @@ import { SkillsWindow } from "./skillsWindow.js";
 import { CraftWindow } from "./craftWindow.js";
 import { RuneWindow } from "./runeWindow.js";
 import { WorldCanvasRenderer } from "./worldCanvas.js";
+import {
+    estimateJsonBytes,
+    installNetLogConsoleApi,
+    isNetLogEnabled,
+    logPingProbe,
+    logWorldStateReceive,
+    noteSendInput,
+    onNetLogChanged,
+    toggleNetLog
+} from "./netLog.js";
 
 type ClientScreen = "login" | "character-select" | "character-create" | "world";
 
@@ -119,6 +129,26 @@ hudNetQualitySelect.addEventListener("change", () => {
     localStorage.setItem(NET_QUALITY_STORAGE_KEY, next);
     void pushNetQualityToServer(next);
 });
+
+installNetLogConsoleApi();
+const hudNetLogToggle = byId<HTMLButtonElement>("btn-toggle-net-log");
+
+function syncNetLogToggleUi(): void {
+    const on = isNetLogEnabled();
+    hudNetLogToggle.setAttribute("aria-pressed", on ? "true" : "false");
+    hudNetLogToggle.classList.toggle("active", on);
+    hudNetLogToggle.textContent = on ? "Log ON" : "Log";
+    hudNetLogToggle.title = on
+        ? "Net diagnostics ON — check browser console. Click to disable. Also: window.cradleNetLog"
+        : "Enable net diagnostics in the browser console (packet size, cadence, tileStream, ping, apply ms)";
+}
+
+hudNetLogToggle.addEventListener("click", () => {
+    toggleNetLog();
+    syncNetLogToggleUi();
+});
+onNetLogChanged(() => syncNetLogToggleUi());
+syncNetLogToggleUi();
 
 // Live Network Telemetry (Ping RTT, Jitter, Dropped Packets/Ticks, & Server Stall/Offline Detection)
 type ConnectionPhase = "connecting" | "online" | "reconnecting" | "offline";
@@ -361,9 +391,11 @@ async function runPingProbe(): Promise<void> {
         const rtt = Math.max(1, Math.round(performance.now() - sentAt));
         netStats.consecutivePingFailures = 0;
         netStats.probes.push({ atMs: performance.now(), ok: true, rttMs: rtt });
+        logPingProbe(rtt, true);
     } catch {
         netStats.consecutivePingFailures++;
         netStats.probes.push({ atMs: performance.now(), ok: false, rttMs: 2500 });
+        logPingProbe(2500, false);
     } finally {
         if (timeoutHandle !== null) {
             window.clearTimeout(timeoutHandle);
@@ -489,6 +521,7 @@ function sendMovementInput(
         typeof facingY === "number" &&
         Number.isFinite(facingX) &&
         Number.isFinite(facingY);
+    noteSendInput();
     void hubConnection
         .invoke(
             "SendInput",
@@ -2104,6 +2137,8 @@ async function startSignalR(): Promise<boolean> {
     });
 
     hubConnection.on<WorldStateSnapshot>("ReceiveWorldState", (snapshot) => {
+        const t0 = performance.now();
+        const approxBytes = isNetLogEnabled() ? estimateJsonBytes(snapshot) : -1;
         recordWorldSnapshotArrival(snapshot.serverTick, snapshot.netSendStride ?? 1);
         worldCanvas.applyWorldSnapshot(snapshot);
         // Pure tile drips omit HUD. Hot packets that also continue a drip still refresh clock/core.
@@ -2125,6 +2160,12 @@ async function startSignalR(): Promise<boolean> {
         if (snapshot.zoneId && snapshot.zoneId !== travelOptionsZoneId) {
             refreshTravelOptions(snapshot.zoneId);
         }
+        logWorldStateReceive(
+            snapshot,
+            preferredNetQuality,
+            performance.now() - t0,
+            approxBytes
+        );
     });
 
     hubConnection.onreconnecting(() => {
