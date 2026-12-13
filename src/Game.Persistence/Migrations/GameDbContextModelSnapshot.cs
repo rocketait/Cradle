@@ -257,8 +257,10 @@ namespace Game.Persistence.Migrations
 
                     b.Property<string>("FactionReputationJson")
                         .IsRequired()
+                        .ValueGeneratedOnAdd()
                         .HasMaxLength(4000)
-                        .HasColumnType("nvarchar(4000)");
+                        .HasColumnType("nvarchar(4000)")
+                        .HasDefaultValue("{}");
 
                     b.Property<float>("ChannelRecoveryRate")
                         .HasColumnType("real");
@@ -308,8 +310,10 @@ namespace Game.Persistence.Migrations
 
                     b.Property<string>("UnlockedTeachIdsJson")
                         .IsRequired()
+                        .ValueGeneratedOnAdd()
                         .HasMaxLength(4000)
-                        .HasColumnType("nvarchar(4000)");
+                        .HasColumnType("nvarchar(4000)")
+                        .HasDefaultValue("[]");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
