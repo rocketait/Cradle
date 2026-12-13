@@ -44,10 +44,15 @@ const RAILING_HEIGHT_PX = 14;
 const CHUNK_SIZE_UNITS = 16;
 const INTERPOLATION_SPEED = 18;
 const SNAP_DISTANCE_SQ = 64;
-/** Soft reconcile blend toward server while predicting (per snapshot). */
-const PREDICTION_CORRECT_BLEND = 0.28;
-/** Hard snap if predicted pose drifts farther than this (units²). */
-const PREDICTION_SNAP_DISTANCE_SQ = 9; // 3 units
+/** Soft reconcile blend toward server while predicting (per snapshot). Prefer solid over sticky prediction. */
+const PREDICTION_CORRECT_BLEND = 0.55;
+/** Hard snap if predicted pose drifts farther than this (units²). ~1.1 units — snappier than pre-collision. */
+const PREDICTION_SNAP_DISTANCE_SQ = 1.21;
+/** Matches server WorldMap.PlayerRadius for predicted collision. */
+const PREDICT_PLAYER_RADIUS = 0.28;
+/** Matches server WorldTileTypes wall/railing vertical extents. */
+const PREDICT_WALL_HEIGHT = 1.0;
+const PREDICT_RAILING_HEIGHT = 0.65;
 const INPUT_SEND_MIN_INTERVAL_MS = 45;
 /** Matches server Foundation / Copper BaseMoveSpeed for local prediction. */
 const PREDICT_MOVE_SPEED_BY_STAGE: Record<string, number> = {
@@ -2576,6 +2581,90 @@ export class WorldCanvasRenderer {
         return base * actionMult;
     }
 
+    /** Matches server WorldTileTypes.BlocksMovement for known client tiles. */
+    private tileBlocksMovement(tileType: string): boolean {
+        return (
+            tileType === "StoneWall" ||
+            tileType === "WoodWall" ||
+            tileType === "Railing" ||
+            tileType === "Tree" ||
+            tileType === "Rock" ||
+            tileType === "Boulder" ||
+            tileType === "Thornvine" ||
+            tileType === "AuraTree" ||
+            tileType === "SacredAuraTree"
+        );
+    }
+
+    /**
+     * Approximate server WorldMap.IsBlockedByWallAt against tiles we already have locally.
+     * Unknown/unstreamed cells are treated as open (server will correct).
+     */
+    private isPredictedMoveBlockedAt(worldX: number, worldY: number, standingZ: number): boolean {
+        const r = PREDICT_PLAYER_RADIUS;
+        const rSq = r * r;
+        const minTx = Math.floor(worldX - r);
+        const maxTx = Math.floor(worldX + r);
+        const minTy = Math.floor(worldY - r);
+        const maxTy = Math.floor(worldY + r);
+
+        for (const tile of this.worldTiles) {
+            if (
+                tile.tileX < minTx ||
+                tile.tileX > maxTx ||
+                tile.tileY < minTy ||
+                tile.tileY > maxTy ||
+                tile.tileType === "Empty" ||
+                !this.tileBlocksMovement(tile.tileType)
+            ) {
+                continue;
+            }
+
+            const closestX = Math.max(tile.tileX, Math.min(worldX, tile.tileX + 1));
+            const closestY = Math.max(tile.tileY, Math.min(worldY, tile.tileY + 1));
+            const dx = worldX - closestX;
+            const dy = worldY - closestY;
+            if (dx * dx + dy * dy >= rSq) {
+                continue;
+            }
+
+            const blockerHeight =
+                tile.tileType === "Railing" ? PREDICT_RAILING_HEIGHT : PREDICT_WALL_HEIGHT;
+            const blockerZ = this.getTileWorldZ(tile);
+            if (standingZ >= blockerZ - 0.18 && standingZ < blockerZ + blockerHeight - 0.12) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Server-style axis slide: try X then Y independently so diagonals glide along walls
+     * instead of sticking or tunneling.
+     */
+    private resolvePredictedMovement(
+        currentX: number,
+        currentY: number,
+        currentZ: number,
+        targetX: number,
+        targetY: number
+    ): { x: number; y: number; z: number; moved: boolean } {
+        let x = currentX;
+        let y = currentY;
+        let z = currentZ;
+
+        if (Math.abs(targetX - x) > 1e-5 && !this.isPredictedMoveBlockedAt(targetX, y, z)) {
+            x = targetX;
+        }
+
+        if (Math.abs(targetY - y) > 1e-5 && !this.isPredictedMoveBlockedAt(x, targetY, z)) {
+            y = targetY;
+        }
+
+        return { x, y, z, moved: x !== currentX || y !== currentY };
+    }
+
     /** Advance local pose immediately from input; camera follows on the same frame. */
     private predictLocalMovement(dt: number): void {
         this.localPredicting = false;
@@ -2598,18 +2687,39 @@ export class WorldCanvasRenderer {
             return;
         }
 
-        this.localPredicting = true;
         const speed = this.resolveLocalPredictSpeed(local);
-        local.renderX += moveX * speed * dt;
-        local.renderY += moveY * speed * dt;
+        const desiredX = local.renderX + moveX * speed * dt;
+        const desiredY = local.renderY + moveY * speed * dt;
+        const resolved = this.resolvePredictedMovement(
+            local.renderX,
+            local.renderY,
+            local.renderZ,
+            desiredX,
+            desiredY
+        );
+
+        // Fully blocked by a known wall/prop — stay put; don't claim prediction credit that fights reconcile.
+        if (!resolved.moved) {
+            local.targetX = local.renderX;
+            local.targetY = local.renderY;
+            local.targetZ = local.renderZ;
+            return;
+        }
+
+        this.localPredicting = true;
+        local.renderX = resolved.x;
+        local.renderY = resolved.y;
+        local.renderZ = resolved.z;
         local.targetX = local.renderX;
         local.targetY = local.renderY;
+        local.targetZ = local.renderZ;
         local.chunkX = Math.floor(local.renderX / CHUNK_SIZE_UNITS);
         local.chunkY = Math.floor(local.renderY / CHUNK_SIZE_UNITS);
     }
 
     /**
-     * Server is still authority: soft-correct while predicting, lerp when idle, snap on large error.
+     * Server is still authority: prefer solid snaps over sticky prediction when we diverge
+     * (typical when prediction missed a blocker the server honored).
      */
     private reconcileLocalPlayer(
         local: WorldEntityView,
@@ -2626,6 +2736,17 @@ export class WorldCanvasRenderer {
         local.chunkX = chunkX;
         local.chunkY = chunkY;
 
+        // If the predicted cell is blocked by a tile we know about, snap immediately — don't soft-walk through.
+        if (this.isPredictedMoveBlockedAt(local.renderX, local.renderY, local.renderZ)) {
+            local.renderX = serverX;
+            local.renderY = serverY;
+            local.renderZ = serverZ;
+            local.targetX = serverX;
+            local.targetY = serverY;
+            local.targetZ = serverZ;
+            return;
+        }
+
         if (errSq > PREDICTION_SNAP_DISTANCE_SQ) {
             local.renderX = serverX;
             local.renderY = serverY;
@@ -2637,10 +2758,15 @@ export class WorldCanvasRenderer {
         }
 
         if (this.localPredicting || this.lastSentMoveX !== 0 || this.lastSentMoveY !== 0) {
-            // Bleed toward authority without yanking the camera mid-stride.
             local.renderX += dx * PREDICTION_CORRECT_BLEND;
             local.renderY += dy * PREDICTION_CORRECT_BLEND;
             local.renderZ += (serverZ - local.renderZ) * PREDICTION_CORRECT_BLEND;
+            // After soft correct, if we landed inside a blocker, accept server pose.
+            if (this.isPredictedMoveBlockedAt(local.renderX, local.renderY, local.renderZ)) {
+                local.renderX = serverX;
+                local.renderY = serverY;
+                local.renderZ = serverZ;
+            }
             local.targetX = local.renderX;
             local.targetY = local.renderY;
             local.targetZ = local.renderZ;
