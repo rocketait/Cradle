@@ -2554,8 +2554,23 @@ public sealed partial class TickEngine
     /// </summary>
     public const int MaxWorldTilesPerMessage = 48;
 
-    /// <summary>Minimum ticks between passive geometry restreams (flora growth etc.) — avoids Wei ping spikes.</summary>
-    public const int MinPassiveGeometryRestreamSeconds = 4;
+    /// <summary>
+    /// Minimum seconds between passive geometry restreams (non-force bumps). Flora health no longer bumps
+    /// version; this is a backstop for rare promote/other soft changes so standstill can go quiet.
+    /// </summary>
+    public const int MinPassiveGeometryRestreamSeconds = 30;
+
+    /// <summary>Test/admin visibility into the broadcast geometry generation counter.</summary>
+    public long WorldGeometryVersion
+    {
+        get
+        {
+            lock (_simLock)
+            {
+                return _worldGeometryVersion;
+            }
+        }
+    }
 
     public ServerStatusSnapshot CreateStatusSnapshot(bool databaseConnected) =>
         new(
@@ -4140,8 +4155,9 @@ public sealed partial class TickEngine
                 out var updated) &&
             updated is not null)
         {
+            // Persist health, but do NOT bump _worldGeometryVersion — passive flora heals were
+            // restarting full Wei TileStreams every few seconds and spiking client Ping (netlog-analysis).
             _dirtyUpsertedTiles.Add(updated);
-            _worldGeometryVersion++;
             healed = true;
             tile = updated;
         }
@@ -4151,8 +4167,9 @@ public sealed partial class TickEngine
             _worldMap.TryPromoteFlora(tile.ZoneId, tile.TileX, tile.TileY, tile.Z, out var promoted) &&
             promoted is not null)
         {
+            // Persist promote for SQL; skip geometry bump — full TileStream for sapling→tree was part of
+            // the idle Wei restream storm. Catch-up / chunk move / combat still refreshes clients.
             _dirtyUpsertedTiles.Add(promoted);
-            _worldGeometryVersion++;
             healed = true;
         }
 
