@@ -215,6 +215,20 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Kazan}", "true");
     }
 
+    // One-shot Li walled village + flattened building pads (does not touch Wei/Kazan tiles).
+    var liVillageFlag = await configRepository.GetValueAsync("LiVillageV1Seeded");
+    if (!string.Equals(liVillageFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        await worldTileRepository.DeleteByZoneAsync(SacredValleyZoneCatalog.Ids.Li);
+        await worldTileRepository.SeedMissingTilesAsync(
+            SacredValleyZoneCatalog.Ids.Li,
+            SacredValleyZoneCatalog.BuildLiVillage());
+        await worldTileRepository.UpsertTerrainVerticesAsync(
+            SacredValleyZoneCatalog.BuildLiVillagePads());
+        await configRepository.SetValueAsync("LiVillageV1Seeded", "true");
+        await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Li}", "true");
+    }
+
     var allWorldTiles = await worldTileRepository.GetAllAsync();
     tickEngine.LoadWorldTiles(allWorldTiles);
     var allTerrainVertices = await worldTileRepository.GetAllTerrainVerticesAsync();
@@ -340,6 +354,15 @@ await using (var scope = app.Services.CreateAsyncScope())
         await inventoryRepository.SeedMissingWorldContainersByIdAsync(
             SacredValleyNpcCatalog.BuildKazanPrimerStash());
         await configRepository.SetValueAsync("KazanMountainPrimerSeeded", "true");
+    }
+
+    // Li Serpent Tree Primer stash (idempotent; pairs with LiVillageV1Seeded tiles/pads).
+    var liPrimerFlag = await configRepository.GetValueAsync("LiSerpentPrimerSeeded");
+    if (!string.Equals(liPrimerFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        await inventoryRepository.SeedMissingWorldContainersByIdAsync(
+            SacredValleyNpcCatalog.BuildLiPrimerStash());
+        await configRepository.SetValueAsync("LiSerpentPrimerSeeded", "true");
     }
 
     var allWorldContainers = await inventoryRepository.GetWorldContainersAsync();

@@ -21,6 +21,11 @@ public static class SacredValleyNpcCatalog
     public static readonly Guid LiCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000011");
     public static readonly Guid LiTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000012");
     public static readonly Guid LiVillagerId = Guid.Parse("a2000001-0000-4000-8000-000000000013");
+    public static readonly Guid LiGateWatchId = Guid.Parse("a2000001-0000-4000-8000-000000000014");
+    public static readonly Guid LiAuntId = Guid.Parse("a2000001-0000-4000-8000-000000000015");
+    public static readonly Guid LiCousinId = Guid.Parse("a2000001-0000-4000-8000-000000000016");
+    public static readonly Guid LiApprenticeId = Guid.Parse("a2000001-0000-4000-8000-000000000017");
+    public static readonly Guid LiPrimerChestId = Guid.Parse("a3000001-0000-4000-8000-000000000012");
 
     public static readonly Guid KazanCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000021");
     public static readonly Guid KazanTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000022");
@@ -112,30 +117,74 @@ public static class SacredValleyNpcCatalog
             "#f5d0fe",
             "Offer at the fox shrine before you boast. Whisper-Taught listens for manners."),
 
-        // --- Li Clan (S / Dragon River) ---
+        // --- Li Clan (S / Dragon River — walled town, south gate) ---
         Teacher(
             LiCrafterId, "li-crafter-venomkettle", "Venomkettle Fen", NpcRoles.CrafterTeacher,
-            SacredValleyZoneCatalog.Ids.Li, homeX: -4f, homeY: 3f, teachX: 6f, teachY: -3f,
+            SacredValleyZoneCatalog.Ids.Li, homeX: -7f, homeY: -1f, teachX: 7f, teachY: -1.5f,
             "#4ade80", "🧪",
             "Serpent and tree. Compost and tonics — I'll show a recipe if you listen, not if you demand.",
             recipes: ["combine-rich-compost", "combine-herb-tonic"],
             techniques: null, cycling: null, clanId: null, schoolId: null),
         Teacher(
             LiTeacherId, "li-teacher-markuthline", "Cousin Markuth-Line", NpcRoles.SacredArtsTeacher,
-            SacredValleyZoneCatalog.Ids.Li, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
+            SacredValleyZoneCatalog.Ids.Li, homeX: -7f, homeY: 2f, teachX: 5.5f, teachY: -6f,
             "#16a34a", "🐍",
-            "Li blood carries Venom. Bring a Serpent Gift before induction — coils aren't wiki pages.",
+            "Li blood carries Venom. Dip Saet's bowl, walk your type Soft line, bring a Serpent Gift — then ask for a fang lesson.",
             recipes: null,
-            techniques: ["li-serpents-fang", "li-toxic-coil", "li-venom-orb"],
-            cycling: [CyclingTechniques.RavenousDraw, CyclingTechniques.RefiningFilter],
+            techniques:
+            [
+                "li-serpents-fang", "li-toxic-coil", "li-venom-orb",
+                "pure-empty-palm", "pure-soul-cloak", "pure-hollow-aegis"
+            ],
+            cycling: [CyclingTechniques.RavenousDraw, CyclingTechniques.RefiningFilter, CyclingTechniques.StillWater],
             clanId: AffiliationCatalog.Ids.Li, schoolId: null,
-            quests: ["li-join-serpent-gift"]),
+            quests: ["li-join-serpent-gift", "li-lesson-serpents-fang"]),
         Villager(
             LiVillagerId, "li-villager-saet", "Saet Li",
-            SacredValleyZoneCatalog.Ids.Li, homeX: -3f, homeY: 4f, workX: 1f, workY: 2f,
+            SacredValleyZoneCatalog.Ids.Li, homeX: -2f, homeY: 4f, workX: 0f, workY: 1f,
             "#86efac",
-            "Eat from the family chest, then dip the bowl of madra — your type comes before Venom coils.",
+            "Family chest inside the walls. Dip the bowl of madra — your type Soft line comes before Venom coils.",
             quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.LiMadraBowlId)),
+        new NpcDefinition(
+            Id: LiGateWatchId,
+            TemplateId: "li-guard-coil",
+            Name: "Gate Watch Coil",
+            Role: NpcRoles.Guard,
+            ZoneId: SacredValleyZoneCatalog.Ids.Li,
+            HomeX: 0f,
+            HomeY: -8f,
+            HomeZ: GroundZ(SacredValleyZoneCatalog.Ids.Li, 0f, -8f),
+            MaxHealth: 115f,
+            IsHostile: false,
+            CanTalk: true,
+            OffersShop: false,
+            ShopId: null,
+            OfferedQuestIds: [],
+            Schedule:
+            [
+                new NpcScheduleEntry(6f, 14f, NpcDutyKinds.GuardPost, 0f, -10f, GroundZ(SacredValleyZoneCatalog.Ids.Li, 0f, -10f)),
+                new NpcScheduleEntry(14f, 22f, NpcDutyKinds.Patrol, -5f, 0f, GroundZ(SacredValleyZoneCatalog.Ids.Li, -5f, 0f)),
+                new NpcScheduleEntry(22f, 6f, NpcDutyKinds.Sleep, 0f, -8f, GroundZ(SacredValleyZoneCatalog.Ids.Li, 0f, -8f))
+            ],
+            Greeting: "South gate only — wall keeps the river fog and strangers honest. Pads under every door; don't climb the slope into a cottage.",
+            IconGlyph: "🛡️",
+            ColorHex: "#16a34a"),
+        Villager(
+            LiAuntId, "li-villager-vinekettle", "Aunt Vinekettle Ness",
+            SacredValleyZoneCatalog.Ids.Li, homeX: -6f, homeY: 5f, workX: -2f, workY: 0f,
+            "#4ade80",
+            "Stew for kin, tea for guests. Saet keeps the bowl; I keep the vine pot."),
+        Villager(
+            LiCousinId, "li-villager-rens", "Cousin Rens the Herb-Picker",
+            SacredValleyZoneCatalog.Ids.Li, homeX: 2f, homeY: 6f, workX: 6f, workY: 1f,
+            "#86efac",
+            "Pick herbs outside the wall — carefully. Bring me Plant Fiber if you want something for your hands.",
+            quests: ["li-gather-fiber"]),
+        Villager(
+            LiApprenticeId, "li-villager-mei", "Apprentice Mei",
+            SacredValleyZoneCatalog.Ids.Li, homeX: 6f, homeY: 3f, workX: -5f, workY: -1f,
+            "#bbf7d0",
+            "Fen says practice the posts before the kettle. Markuth says practice the bowl before the posts."),
 
         // --- Kazan Clan (W — dugouts + mine gallery into Mount Venture) ---
         Teacher(
@@ -522,7 +571,7 @@ public static class SacredValleyNpcCatalog
                 LiHospitalityChestId,
                 SacredValleyZoneCatalog.Ids.Li,
                 "Li Family Hospitality Chest",
-                x: -2f, y: 4f, z: GroundZ(SacredValleyZoneCatalog.Ids.Li, -2f, 4f)),
+                x: -2f, y: 4f, z: SacredValleyZoneCatalog.ResolveLiPadZ(-2, 4)),
             Chest(
                 KazanHospitalityChestId,
                 SacredValleyZoneCatalog.Ids.Kazan,
@@ -563,6 +612,45 @@ public static class SacredValleyNpcCatalog
             Id = Guid.NewGuid(),
             ContainerId = id,
             ItemDefinitionId = "mountain-heart-primer",
+            Quantity = 1,
+            SlotIndex = 0,
+            UpdatedAt = now
+        });
+        return [chest];
+    }
+
+    /// <summary>
+    /// Small stash with Serpent Tree Primer near Saet's hearth (idempotent by stable container id).
+    /// </summary>
+    public static IReadOnlyList<InventoryContainer> BuildLiPrimerStash()
+    {
+        var now = DateTime.UtcNow;
+        var def = ContainerTypes.GetDefaults(ContainerTypes.WorldChest);
+        var id = LiPrimerChestId;
+        var chest = new InventoryContainer
+        {
+            Id = id,
+            OwnerCharacterId = null,
+            ContainerType = ContainerTypes.WorldChest,
+            Name = "Li Path Notes Stash",
+            MaxSlots = def.MaxSlots,
+            MaxWeight = def.MaxWeight,
+            MaxItemBulk = def.MaxItemBulk,
+            IsStealable = true,
+            IsPrivate = false,
+            IsEquipped = false,
+            IsFollowing = false,
+            ZoneId = SacredValleyZoneCatalog.Ids.Li,
+            X = -1.5f,
+            Y = 4.2f,
+            Z = SacredValleyZoneCatalog.ResolveLiPadZ(-2, 4),
+            UpdatedAt = now
+        };
+        chest.Items.Add(new InventoryItem
+        {
+            Id = Guid.NewGuid(),
+            ContainerId = id,
+            ItemDefinitionId = "serpent-tree-primer",
             Quantity = 1,
             SlotIndex = 0,
             UpdatedAt = now

@@ -417,6 +417,12 @@ public static class SacredValleyZoneCatalog
             return BuildKazanVillage();
         }
 
+        // Li gets a walled town with south gate + flattened pads.
+        if (string.Equals(def.ZoneId, Ids.Li, StringComparison.OrdinalIgnoreCase))
+        {
+            return BuildLiVillage();
+        }
+
         // Clan/school settlements also get cottage homes for night Sleep duties.
         if (def.Kind is SacredValleyZoneKind.Clan or SacredValleyZoneKind.School)
         {
@@ -1228,6 +1234,312 @@ public static class SacredValleyZoneCatalog
         _ = doorTileX;
         _ = doorTileY;
         return 0f;
+    }
+
+    /// <summary>
+    /// Li clan heart: walled serpent-tree town with a clear south gate, family cottages,
+    /// venomkettle hall, and Markuth teach hall. Buildings use a single door-anchor Z
+    /// (Wei watchtower pattern) and expect <see cref="BuildLiVillagePads"/> terrain flats.
+    /// Compact vs Wei forest ring; denser than the old generic camp.
+    /// </summary>
+    public static IReadOnlyList<WorldTile> BuildLiVillage()
+    {
+        var list = new List<WorldTile>();
+        var now = DateTime.UtcNow;
+        const string zoneId = Ids.Li;
+        var occupiedXy = new HashSet<(int X, int Y)>();
+        var occupiedCells = new HashSet<(int X, int Y, int ZKey)>();
+
+        void AddAbs(int x, int y, float worldZ, string type)
+        {
+            var snapped = WorldTileTypes.SnapZ(worldZ);
+            var key = (x, y, WorldTileTypes.ToZKey(snapped));
+            if (!occupiedCells.Add(key))
+            {
+                return;
+            }
+
+            var maxHp = WorldTileTypes.GetDefaultMaxHealth(type);
+            list.Add(new WorldTile
+            {
+                Id = Guid.NewGuid(),
+                ZoneId = zoneId,
+                TileX = x,
+                TileY = y,
+                Z = snapped,
+                TileType = type,
+                Health = maxHp,
+                MaxHealth = maxHp,
+                UpdatedAt = now
+            });
+            occupiedXy.Add((x, y));
+        }
+
+        void AddProp(int x, int y, string type)
+        {
+            if (occupiedXy.Contains((x, y)))
+            {
+                return;
+            }
+
+            var ground = TerrainHeightmap.EvaluateBaseZ(zoneId, x + 0.5f, y + 0.5f);
+            var placeZ = WorldTileTypes.SnapZ(WorldTileTypes.ResolveGroundedPropZ(type, 0f, ground));
+            AddAbs(x, y, placeZ, type);
+        }
+
+        // Door-anchored building: entire footprint shares one Z so interiors stay flush on slopes.
+        void AnchoredCottage(int ox, int oy, int doorDx, int doorDy, bool stone = false)
+        {
+            var doorX = ox + doorDx;
+            var doorY = oy + doorDy;
+            var padZ = ResolveLiPadZ(doorX, doorY);
+            var wall = stone ? WorldTileTypes.StoneWall : WorldTileTypes.WoodWall;
+            var floor = stone ? WorldTileTypes.StoneFloor : WorldTileTypes.WoodFloor;
+
+            for (var x = ox; x <= ox + 2; x++)
+            {
+                for (var y = oy; y <= oy + 2; y++)
+                {
+                    var edge = x == ox || x == ox + 2 || y == oy || y == oy + 2;
+                    var door = x == doorX && y == doorY;
+                    if (edge && !door)
+                    {
+                        AddAbs(x, y, padZ, wall);
+                    }
+                    else
+                    {
+                        AddAbs(x, y, padZ, floor);
+                    }
+                }
+            }
+        }
+
+        void AnchoredHall(int minX, int maxX, int minY, int maxY, int doorMinX, int doorMaxX, int doorY)
+        {
+            var doorMidX = (doorMinX + doorMaxX) / 2;
+            var padZ = ResolveLiPadZ(doorMidX, doorY);
+            for (var x = minX; x <= maxX; x++)
+            {
+                for (var y = minY; y <= maxY; y++)
+                {
+                    var edge = x == minX || x == maxX || y == minY || y == maxY;
+                    var door = y == doorY && x >= doorMinX && x <= doorMaxX;
+                    if (edge && !door)
+                    {
+                        AddAbs(x, y, padZ, WorldTileTypes.StoneWall);
+                    }
+                    else
+                    {
+                        AddAbs(x, y, padZ, WorldTileTypes.StoneFloor);
+                    }
+                }
+            }
+        }
+
+        // --- Central plaza (natural clearing ~Z 0) ---
+        for (var x = -3; x <= 3; x++)
+        {
+            for (var y = -3; y <= 3; y++)
+            {
+                AddAbs(x, y, 0f, WorldTileTypes.StoneFloor);
+            }
+        }
+
+        // Path spokes toward cottages / halls / south gate
+        for (var y = 4; y <= 5; y++)
+        {
+            AddAbs(0, y, 0f, WorldTileTypes.StoneFloor);
+            AddAbs(-2, y, ResolveLiPadZ(-2, y), WorldTileTypes.StoneFloor);
+        }
+
+        for (var x = 4; x <= 5; x++)
+        {
+            AddAbs(x, -1, ResolveLiPadZ(x, -1), WorldTileTypes.StoneFloor);
+        }
+
+        for (var y = -4; y >= -8; y--)
+        {
+            AddAbs(0, y, ResolveLiPadZ(0, y), WorldTileTypes.StoneFloor);
+        }
+
+        for (var x = -4; x >= -5; x--)
+        {
+            AddAbs(x, 0, ResolveLiPadZ(x, 0), WorldTileTypes.StoneFloor);
+        }
+
+        // Saet family cottage — door south onto path; hospitality chest stays at (-2,4).
+        AnchoredCottage(-3, 3, doorDx: 1, doorDy: 2);
+        // Herb-picker cousin NE
+        AnchoredCottage(1, 5, doorDx: 1, doorDy: 0);
+        // Aunt Vinekettle NW
+        AnchoredCottage(-7, 4, doorDx: 2, doorDy: 1);
+        // Markuth sleep cottage west
+        AnchoredCottage(-8, 1, doorDx: 2, doorDy: 1);
+        // Venomkettle sleep cottage SW
+        AnchoredCottage(-8, -2, doorDx: 2, doorDy: 1);
+        // Gate watch loft just inside south gate
+        AnchoredCottage(-1, -9, doorDx: 1, doorDy: 2, stone: true);
+        // Apprentice bunk east of plaza
+        AnchoredCottage(5, 2, doorDx: 0, doorDy: 1);
+
+        // Venomkettle craft hall (east) — door west onto path
+        AnchoredHall(5, 9, -3, 0, doorMinX: 5, doorMaxX: 5, doorY: -1);
+        // Markuth teach hall (SE) — door north
+        AnchoredHall(3, 8, -8, -4, doorMinX: 4, doorMaxX: 6, doorY: -4);
+
+        // Training posts west of plaza
+        var trainZ = ResolveLiPadZ(-5, -1);
+        AddAbs(-5, -2, trainZ, WorldTileTypes.WoodFloor);
+        AddAbs(-5, -1, trainZ, WorldTileTypes.WoodFloor);
+        AddAbs(-5, 0, trainZ, WorldTileTypes.WoodFloor);
+        AddAbs(-6, -1, trainZ, WorldTileTypes.Railing);
+        AddAbs(-6, 0, trainZ, WorldTileTypes.Railing);
+
+        // --- Town wall with clear south gate (Dragon River approach) ---
+        const int wallMin = -10;
+        const int wallMax = 10;
+        for (var x = wallMin; x <= wallMax; x++)
+        {
+            for (var y = wallMin; y <= wallMax; y++)
+            {
+                var onPerimeter = x == wallMin || x == wallMax || y == wallMin || y == wallMax;
+                if (!onPerimeter)
+                {
+                    continue;
+                }
+
+                // South gate opening: three-wide floor entry at y = wallMin.
+                var southGate = y == wallMin && x is >= -1 and <= 1;
+                var wallZ = ResolveLiPadZ(x, y);
+                if (southGate)
+                {
+                    AddAbs(x, y, wallZ, WorldTileTypes.StoneFloor);
+                }
+                else
+                {
+                    AddAbs(x, y, wallZ, WorldTileTypes.StoneWall);
+                }
+            }
+        }
+
+        // Gate towers flanking the south opening (one tile thicker, still grounded).
+        var gateTowerZ = ResolveLiPadZ(-2, -10);
+        AddAbs(-2, -10, gateTowerZ, WorldTileTypes.StoneWall);
+        AddAbs(-2, -9, gateTowerZ, WorldTileTypes.StoneWall);
+        AddAbs(2, -10, ResolveLiPadZ(2, -10), WorldTileTypes.StoneWall);
+        AddAbs(2, -9, ResolveLiPadZ(2, -9), WorldTileTypes.StoneWall);
+
+        // Approach road south of the gate (outside the wall).
+        for (var y = -14; y <= -11; y++)
+        {
+            AddAbs(0, y, ResolveLiPadZ(0, y), WorldTileTypes.StoneFloor);
+            AddAbs(-1, y, ResolveLiPadZ(-1, y), WorldTileTypes.StoneFloor);
+            AddAbs(1, y, ResolveLiPadZ(1, y), WorldTileTypes.StoneFloor);
+        }
+
+        // Herb / vine props inside + sparse riverbank flora outside (avoid Wei-scale forest).
+        foreach (var (x, y) in new (int, int)[]
+                 {
+                     (-5, 6), (6, 5), (-8, 6), (3, -2), (-4, 7), (4, 4), (-3, -5), (7, -6)
+                 })
+        {
+            AddProp(x, y, WorldTileTypes.Herb);
+        }
+
+        foreach (var (x, y) in new (int, int)[]
+                 {
+                     (-9, 5), (8, 1), (-4, -5), (2, 7), (-6, -5), (9, -3)
+                 })
+        {
+            AddProp(x, y, WorldTileTypes.Bush);
+        }
+
+        foreach (var (x, y) in new (int, int)[]
+                 {
+                     (-12, 0), (-12, 3), (12, -2), (11, 4), (-3, -16), (3, -15), (0, -17), (-8, 12), (8, 11)
+                 })
+        {
+            AddProp(x, y, WorldTileTypes.Tree);
+        }
+
+        foreach (var (x, y) in new (int, int)[]
+                 {
+                     (-11, -4), (11, -5), (-7, 11), (6, 12), (4, -13)
+                 })
+        {
+            AddProp(x, y, WorldTileTypes.AuraTree);
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Flattened terrain vertex pads under Li buildings / wall / gate so door steps stay within MaxStepHeight.
+    /// </summary>
+    public static IReadOnlyList<TerrainVertex> BuildLiVillagePads()
+    {
+        var now = DateTime.UtcNow;
+        const string zoneId = Ids.Li;
+        var byKey = new Dictionary<(int X, int Y), TerrainVertex>();
+
+        void FlattenRect(int minTileX, int maxTileX, int minTileY, int maxTileY, float padZ)
+        {
+            var z = WorldTileTypes.SnapZ(Math.Clamp(padZ, TerrainHeightmap.MinSculptedZ, TerrainHeightmap.MaxSculptedZ));
+            // Tile (x,y) uses vertices (x,y), (x+1,y), (x,y+1), (x+1,y+1).
+            for (var vx = minTileX; vx <= maxTileX + 1; vx++)
+            {
+                for (var vy = minTileY; vy <= maxTileY + 1; vy++)
+                {
+                    byKey[(vx, vy)] = new TerrainVertex
+                    {
+                        Id = Guid.NewGuid(),
+                        ZoneId = zoneId,
+                        VertexX = vx,
+                        VertexY = vy,
+                        Z = z,
+                        UpdatedAt = now
+                    };
+                }
+            }
+        }
+
+        // Plaza stays at natural 0; pin vertices so hills don't creep in.
+        FlattenRect(-3, 3, -3, 3, 0f);
+
+        // Cottages / halls / yards — pad Z matches door-anchor used by BuildLiVillage.
+        FlattenRect(-3, -1, 3, 5, ResolveLiPadZ(-2, 5));       // Saet
+        FlattenRect(1, 3, 5, 7, ResolveLiPadZ(2, 5));          // cousin
+        FlattenRect(-7, -5, 4, 6, ResolveLiPadZ(-5, 5));       // aunt
+        FlattenRect(-8, -6, 1, 3, ResolveLiPadZ(-6, 2));       // Markuth home
+        FlattenRect(-8, -6, -2, 0, ResolveLiPadZ(-6, -1));     // Venomkettle home
+        FlattenRect(-1, 1, -9, -7, ResolveLiPadZ(0, -7));     // gate watch loft
+        FlattenRect(5, 7, 2, 4, ResolveLiPadZ(5, 3));          // apprentice
+        FlattenRect(5, 9, -3, 0, ResolveLiPadZ(5, -1));        // craft hall
+        FlattenRect(3, 8, -8, -4, ResolveLiPadZ(5, -4));       // Markuth hall
+        FlattenRect(-6, -5, -2, 0, ResolveLiPadZ(-5, -1));     // training posts
+
+        // Path spokes + south gate corridor + approach road.
+        FlattenRect(-2, 0, 4, 5, ResolveLiPadZ(-2, 5));
+        FlattenRect(4, 5, -1, -1, ResolveLiPadZ(5, -1));
+        FlattenRect(-1, 1, -8, -4, ResolveLiPadZ(0, -6));
+        FlattenRect(-5, -4, 0, 0, ResolveLiPadZ(-5, 0));
+        FlattenRect(-10, 10, -10, -10, ResolveLiPadZ(0, -10)); // south wall line + gate
+        FlattenRect(-10, -10, -10, 10, ResolveLiPadZ(-10, 0)); // west wall
+        FlattenRect(10, 10, -10, 10, ResolveLiPadZ(10, 0));    // east wall
+        FlattenRect(-10, 10, 10, 10, ResolveLiPadZ(0, 10));    // north wall
+        FlattenRect(-2, 2, -9, -9, ResolveLiPadZ(0, -9));      // gate towers / watch
+        FlattenRect(-1, 1, -14, -11, ResolveLiPadZ(0, -12));   // approach road
+
+        return byKey.Values.ToArray();
+    }
+
+    /// <summary>
+    /// Door-anchor pad height for Li: snap natural heightmap at the door cell so outdoor approach matches floors.
+    /// </summary>
+    public static float ResolveLiPadZ(int doorTileX, int doorTileY)
+    {
+        var raw = TerrainHeightmap.EvaluateBaseZ(Ids.Li, doorTileX + 0.5f, doorTileY + 0.5f);
+        return WorldTileTypes.SnapZ(Math.Clamp(raw, TerrainHeightmap.MinSculptedZ, TerrainHeightmap.MaxSculptedZ));
     }
 
     /// <summary>

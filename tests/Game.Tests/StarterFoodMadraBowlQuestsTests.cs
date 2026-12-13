@@ -157,6 +157,9 @@ public sealed class StarterFoodMadraBowlQuestsTests
         Assert.True(QuestCatalog.IsEligibleToOffer(li, QuestCatalog.Get(QuestCatalog.PathUnsouledId)!));
         CompleteQuest(li, QuestCatalog.PathUnsouledId);
         Assert.True(QuestCatalog.IsEligibleToOffer(li, QuestCatalog.Get("li-join-serpent-gift")!));
+        Assert.False(QuestCatalog.IsEligibleToOffer(li, QuestCatalog.Get("li-lesson-serpents-fang")!));
+        CompleteQuest(li, "li-join-serpent-gift");
+        Assert.True(QuestCatalog.IsEligibleToOffer(li, QuestCatalog.Get("li-lesson-serpents-fang")!));
 
         var kazan = CreateClanCharacter("OreKid", AffiliationCatalog.Ids.Kazan, FindSeed(TechniqueTypes.Ruler));
         CompleteQuest(kazan, QuestCatalog.KazanMadraBowlId);
@@ -180,6 +183,21 @@ public sealed class StarterFoodMadraBowlQuestsTests
             n => n.TemplateId == "kazan-villager-tam");
         Assert.Contains("kazan-sort-ore", tam.OfferedQuestIds);
         Assert.NotNull(QuestCatalog.Get("kazan-sort-ore"));
+    }
+
+    [Fact]
+    public void Li_HasPrimerStashAndGatherQuest()
+    {
+        var stash = Assert.Single(SacredValleyNpcCatalog.BuildLiPrimerStash());
+        Assert.Equal(SacredValleyNpcCatalog.LiPrimerChestId, stash.Id);
+        Assert.Contains(stash.Items, i => i.ItemDefinitionId == "serpent-tree-primer");
+        Assert.Contains(InventoryRules.BuildStarterItemDefinitions(), d => d.Id == "serpent-tree-primer");
+
+        var rens = Assert.Single(
+            SacredValleyNpcCatalog.BuildAll(),
+            n => n.TemplateId == "li-villager-rens");
+        Assert.Contains("li-gather-fiber", rens.OfferedQuestIds);
+        Assert.NotNull(QuestCatalog.Get("li-gather-fiber"));
     }
 
     private static int FindSeed(string pathType)

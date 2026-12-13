@@ -116,6 +116,19 @@ public static class InventoryRules
         },
         new ItemDefinition
         {
+            Id = "serpent-tree-primer",
+            Name = "Serpent Tree Primer",
+            Description = "Margin notes on Serpent's Fang. Deliver to Cousin Markuth-Line for the lesson — not a complete weave.",
+            Category = "Book",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.38f,
+            MaxStack = 5,
+            IconGlyph = "📗",
+            ColorHex = "#16a34a"
+        },
+        new ItemDefinition
+        {
             Id = "still-water-margin",
             Name = "Still Water Margin Notes",
             Description = "Found cycling notes. Festival Veilwright Sera unlocks Still Water when you return them.",
@@ -1720,6 +1733,7 @@ public static class InventoryRules
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "white-fox-primer", Quantity = 1, SlotIndex = 27, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "still-water-margin", Quantity = 1, SlotIndex = 28, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "mountain-heart-primer", Quantity = 1, SlotIndex = 29, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "serpent-tree-primer", Quantity = 1, SlotIndex = 30, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "iron-spear", Quantity = 1, SlotIndex = 6, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "quarry-pickaxe", Quantity = 1, SlotIndex = 7, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.IronHammerId, Quantity = 1, SlotIndex = 8, UpdatedAt = now },

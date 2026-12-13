@@ -334,6 +334,46 @@ public static class QuestCatalog
             RequiresAnyCompletedQuestIds: AllPathLineIds),
 
         new QuestDefinition(
+            Id: "li-lesson-serpents-fang",
+            Title: "Serpent's Fang Sketch",
+            Description:
+                "Return a Serpent Tree Primer so Markuth-Line can walk you through Serpent's Fang — feel before form. " +
+                "Finish Serpent Gift first.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: "li-teacher-markuthline",
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: "serpent-tree-primer",
+            RequiredCount: 1,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 2,
+            IsInvisible: false,
+            CompletionMessage:
+                "Markuth sets your stance over the coil posts. \"Drive Venom through the fang — your PersonalPath still decides the true line.\"",
+            RewardReputationFactionId: AffiliationCatalog.Ids.Li,
+            RewardReputationAmount: 8,
+            RewardTechniqueIds: ["li-serpents-fang"],
+            RewardUnlockTeachId: "li-serpents-fang",
+            RequiresCompletedQuestId: "li-join-serpent-gift"),
+
+        new QuestDefinition(
+            Id: "li-gather-fiber",
+            Title: "Pick the Vine",
+            Description: "Cousin Rens wants Plant Fiber from outside the wall — bring two bundles for the vine bins.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: "li-villager-rens",
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: ResourceDropRules.PlantFiberId,
+            RequiredCount: 2,
+            RewardItemDefinitionId: ResourceDropRules.SimpleStewId,
+            RewardQuantity: 1,
+            RewardScales: 2,
+            IsInvisible: false,
+            CompletionMessage: "Rens bins the fiber. \"Hands before Path. Saet's bowl still comes first for Soft lines.\"",
+            RewardReputationFactionId: AffiliationCatalog.Ids.Li,
+            RewardReputationAmount: 3),
+
+        new QuestDefinition(
             Id: "kazan-join-ore-tithe",
             Title: "Ore Tithe",
             Description: "Bring Rough Stone to Heartstone Elder Brann as a miner's tithe.",

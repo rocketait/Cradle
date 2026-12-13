@@ -156,8 +156,15 @@ public class SacredValleyFactionsTests
         Assert.NotEmpty(weiTiles);
         Assert.All(weiTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, t.ZoneId));
         Assert.All(liTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Li, t.ZoneId));
+
+        Assert.Equal(liTiles.Count, SacredValleyZoneCatalog.BuildLiVillage().Count);
+        Assert.True(liTiles.Count > 80);
+        Assert.Contains(liTiles, t => t.TileX == -2 && t.TileY == 4 && WorldTileTypes.IsFloor(t.TileType));
+        Assert.Contains(liTiles, t => t.TileY == -10 && t.TileX == 0 && WorldTileTypes.IsFloor(t.TileType));
+        Assert.Contains(liTiles, t => t.TileY == -10 && t.TileX == -3 && WorldTileTypes.IsWall(t.TileType));
+        Assert.NotEmpty(SacredValleyZoneCatalog.BuildLiVillagePads());
         // Wei village: spiral center tower + ring + connected corner towers + forest.
-        Assert.True(weiTiles.Count > liTiles.Count + 100);
+        Assert.True(weiTiles.Count > liTiles.Count + 50);
         Assert.Contains(weiTiles, t => t.TileX == 0 && t.TileY == 0 && t.Z >= 6.5f);
         // First spiral stair is mid-south (just inside the door), not a corner.
         Assert.Contains(weiTiles, t =>
@@ -214,6 +221,35 @@ public class SacredValleyFactionsTests
         Assert.Equal(0f, map.GetTerrainVertexZ(zone, -2, 5));
         Assert.Equal(0f, map.GetTerrainVertexZ(zone, -1, 4));
         Assert.True(map.GetTerrainVertexZ(zone, -13, 6) >= 1f);
+    }
+
+    [Fact]
+    public void LiVillage_PadsFlatten_GateAndCottageDoorsAreStandable()
+    {
+        var map = new WorldMap();
+        map.LoadTiles(SacredValleyZoneCatalog.BuildLiVillage());
+        map.LoadTerrainVertices(SacredValleyZoneCatalog.BuildLiVillagePads());
+        const string zone = SacredValleyZoneCatalog.Ids.Li;
+
+        // Saet cottage door (-2,5) and interior (-2,4) share one pad Z.
+        Assert.True(map.CanStandAt(zone, -1.5f, 5.5f, 0f, out var doorZ));
+        Assert.True(map.CanStandAt(zone, -1.5f, 4.5f, doorZ, out var insideZ));
+        Assert.True(MathF.Abs(insideZ - doorZ) <= WorldMap.MaxStepHeight);
+
+        // South gate floor into town (0,-10) → approach inside (0,-8).
+        Assert.True(map.CanStandAt(zone, 0.5f, -9.5f, 0f, out var gateZ));
+        Assert.True(map.CanStandAt(zone, 0.5f, -7.5f, gateZ, out var insideGateZ));
+        Assert.True(MathF.Abs(insideGateZ - gateZ) <= WorldMap.MaxStepHeight);
+
+        // Markuth hall north door mid (~5,-4) into teach floor.
+        Assert.True(map.CanStandAt(zone, 5.5f, -3.5f, 0f, out var hallDoorZ));
+        Assert.True(map.CanStandAt(zone, 5.5f, -5.5f, hallDoorZ, out var hallInsideZ));
+        Assert.True(MathF.Abs(hallInsideZ - hallDoorZ) <= WorldMap.MaxStepHeight);
+
+        // Pad vertices pin Saet footprint flat.
+        var padZ = SacredValleyZoneCatalog.ResolveLiPadZ(-2, 5);
+        Assert.Equal(padZ, map.GetTerrainVertexZ(zone, -2, 5));
+        Assert.Equal(padZ, map.GetTerrainVertexZ(zone, -1, 4));
     }
 
     [Fact]
@@ -277,13 +313,20 @@ public class SacredValleyFactionsTests
     public void SacredValleyNpcCatalog_HasTeachersWithHomesAndSleep()
     {
         var npcs = SacredValleyNpcCatalog.BuildAll();
-        Assert.True(npcs.Count >= 21);
+        Assert.True(npcs.Count >= 25);
         Assert.Contains(npcs, n => n.Role == NpcRoles.CrafterTeacher && n.TeachRecipeIds is { Count: > 0 });
         Assert.Contains(npcs, n => n.Role == NpcRoles.SacredArtsTeacher && n.TeachTechniqueIds is { Count: > 0 });
         Assert.Contains(npcs, n => n.Id == SacredValleyNpcCatalog.WeiGateWatchId && n.Role == NpcRoles.Guard);
         Assert.Equal(6, npcs.Count(n => n.ZoneId == SacredValleyZoneCatalog.Ids.Wei));
         Assert.Equal(7, npcs.Count(n => n.ZoneId == SacredValleyZoneCatalog.Ids.Kazan));
+        Assert.Equal(7, npcs.Count(n => n.ZoneId == SacredValleyZoneCatalog.Ids.Li));
         Assert.Contains(npcs, n => n.Id == SacredValleyNpcCatalog.KazanGateWatchId && n.Role == NpcRoles.Guard);
+        Assert.Contains(npcs, n => n.Id == SacredValleyNpcCatalog.LiGateWatchId && n.Role == NpcRoles.Guard);
+        Assert.Contains(npcs, n =>
+            n.TemplateId == "li-teacher-markuthline" &&
+            n.OfferedQuestIds.Contains("li-join-serpent-gift") &&
+            n.OfferedQuestIds.Contains("li-lesson-serpents-fang") &&
+            n.TeachTechniqueIds!.Contains("pure-empty-palm"));
         Assert.Contains(npcs, n => n.TemplateId == "kazan-villager-mira" && n.OfferedQuestIds.Contains(QuestCatalog.KazanMadraBowlId));
         Assert.Contains(npcs, n =>
             n.TemplateId == "kazan-teacher-heartstone" &&
