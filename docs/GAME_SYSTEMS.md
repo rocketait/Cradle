@@ -117,6 +117,7 @@ Deep dive (extend clans/zones/teachers safely): [SACRED_VALLEY.md](SACRED_VALLEY
 - **Day/night:** `TickEngine` advances `WorldTimeOfDayHours` (~20 real minutes per in-game day). Snapshots surface the clock on the player HUD (night tint); admins can set time under NPC tools. Tile-only TileStream drips must still carry authentic TOD (missing values historically snapped the client to night).
 - **World-state networking & net logs:** Per-connection High/Mid/Low budgets, capped TileStream, keep-until-replace apply, dirty tile patches (no full Wei restream on flora/combat/build), and HUD **Log** dumps under `logs/net-client/`. Deep dive for bandwidth/Ping diagnosis: [NETWORKING_AND_NETLOGS.md](NETWORKING_AND_NETLOGS.md).
 - **NPC schedules:** civilians Teach/work by day and **Sleep at `HomeX/Y`** at night (walk home before resting). Guards keep night patrol; vermin stay hostile.
+- **Vertical melee reach:** small creatures (fox, hare, rat — `IsLarge == false`) need same-floor Z (`GuardRules.SameFloorVerticalReach`) to aggro or bite; they do not Z-teleport up towers. Large creatures may reach across stories.
 
 ### Runes, soulsmithing & companions
 Deep dive: [RUNE_SOULSMITH_COMPANIONS.md](RUNE_SOULSMITH_COMPANIONS.md).
