@@ -516,4 +516,54 @@ public class SacredValleyFactionsTests
             SacredValleyZoneCatalog.Ids.GoldenSword,
             out _));
     }
+
+    [Fact]
+    public void PathNetwork_BuildsRoadsSignsTravelersAndWildlife()
+    {
+        var byZone = SacredValleyPathNetworkCatalog.BuildAllTilesByZone();
+        Assert.True(byZone.ContainsKey(SacredValleyZoneCatalog.Ids.Wei));
+        Assert.True(byZone.ContainsKey(SacredValleyZoneCatalog.Ids.Li));
+        Assert.True(byZone.ContainsKey(SacredValleyZoneCatalog.Ids.Kazan));
+        Assert.True(byZone.ContainsKey(SacredValleyZoneCatalog.Ids.Floor));
+
+        // Li south gate approach extended past village road; Kazan Venture road north of adit.
+        Assert.Contains(byZone[SacredValleyZoneCatalog.Ids.Li], t =>
+            t.TileX == 0 && t.TileY == -18 && t.TileType == WorldTileTypes.StoneFloor);
+        Assert.Contains(byZone[SacredValleyZoneCatalog.Ids.Kazan], t =>
+            t.TileX == 0 && t.TileY == 14 && t.TileType == WorldTileTypes.StoneFloor);
+        Assert.Contains(byZone[SacredValleyZoneCatalog.Ids.Floor], t =>
+            t.TileX == 0 && t.TileY == 10 && t.TileType == WorldTileTypes.StoneFloor);
+
+        Assert.Contains(SacredValleyPathNetworkCatalog.Signs, s =>
+            s.ZoneId == SacredValleyZoneCatalog.Ids.Li && s.TileX == 2 && s.TileY == -15);
+        Assert.Contains(SacredValleyPathNetworkCatalog.Signs, s =>
+            s.ZoneId == SacredValleyZoneCatalog.Ids.Kazan && s.TileX == 1 && s.TileY == 12);
+        Assert.Equal(
+            "← Li Clan gate · Valley Floor & Holy Wind →",
+            SacredValleyPathNetworkCatalog.TryGetSignText(SacredValleyZoneCatalog.Ids.Li, 2, -15));
+
+        var signs = byZone.Values.SelectMany(t => t).Where(t => t.TileType == WorldTileTypes.Signpost).ToArray();
+        Assert.True(signs.Length >= SacredValleyPathNetworkCatalog.Signs.Count);
+
+        var travelers = SacredValleyPathNetworkCatalog.BuildTravelers();
+        Assert.Contains(travelers, n => n.Id == SacredValleyPathNetworkCatalog.FloorCourierId);
+        Assert.Contains(travelers, n => n.Id == SacredValleyPathNetworkCatalog.LiRiverRunnerId);
+        Assert.Contains(travelers, n => n.Id == SacredValleyPathNetworkCatalog.KazanOreHaulerId);
+        Assert.Contains(travelers, n => n.OfferedQuestIds.Contains(QuestCatalog.PathTrailBreadId));
+
+        Assert.NotNull(QuestCatalog.Get(QuestCatalog.PathOreParcelId));
+        Assert.NotNull(QuestCatalog.Get(QuestCatalog.PathRiverFiberId));
+
+        var wildlife = SacredBeastCatalog.BuildPathNetworkWildlife();
+        Assert.Contains(wildlife, n => n.ZoneId == SacredValleyZoneCatalog.Ids.Floor);
+        Assert.Contains(wildlife, n => n.ZoneId == SacredValleyZoneCatalog.Ids.BorderVenture);
+        var serpent = SacredBeastCatalog.GetByTemplate(SacredBeastCatalog.RoadSerpentTemplate);
+        Assert.NotNull(serpent);
+        Assert.False(serpent!.CanBeTamed);
+
+        // Wei path tiles stay sparse vs village forest (net care).
+        var weiPath = byZone[SacredValleyZoneCatalog.Ids.Wei];
+        var weiVillage = SacredValleyZoneCatalog.BuildWeiVillage();
+        Assert.True(weiPath.Count < weiVillage.Count / 4);
+    }
 }

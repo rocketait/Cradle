@@ -23,6 +23,7 @@ Keep Path identity and lesson outlines in catalogs — personal technique resona
 | --- | --- |
 | Affiliation catalog | `src/Game.Core/Simulation/AffiliationCatalog.cs` |
 | Zone graph / danger / festival tiles | `src/Game.Core/Simulation/SacredValleyZoneCatalog.cs` |
+| Path network / signs / travelers | `src/Game.Core/Simulation/SacredValleyPathNetworkCatalog.cs` |
 | Settlement NPCs / homes | `src/Game.Core/Simulation/SacredValleyNpcCatalog.cs` |
 | Reputation + teach unlocks | `src/Game.Core/Simulation/FactionReputationRules.cs` |
 | Technique / cycling discovery JSON | `src/Game.Core/Simulation/DiscoveryArts.cs` |
@@ -90,6 +91,7 @@ Home spawn: `ResolveHomeZoneId(clanId, schoolId)` → school peak if set, else c
 - **Kazan** uses mountain-cut `BuildKazanVillage` (plaza + west adit, dugout/cave homes, forge & Heartstone chambers) + `BuildKazanVillagePads` (flat gallery floors, raised cliff mass; flag `KazanVillageV2Seeded`) — does not reseed Wei/Li.
 - **Li** uses `BuildLiVillage` + `BuildLiVillagePads` (`LiVillageV1Seeded`) — walled town, south gate, door-anchored cottages/halls; does not reseed Wei/Kazan.
 - Other clan/school zones also get cottage floors via `SacredValleyNpcCatalog.BuildSettlementHomes`.
+- **Path network** (`SacredValleyPathNetworkCatalog`, flag `SacredValleyPathNetworkV1Seeded`): additive StoneFloor corridors + `Signpost` props linking Wei ↔ Li ↔ Kazan via Floor triangle, clan→school approaches, Festival procession stubs; sparse roadside flora; traveling NPCs + path wildlife (harder on borders; not all beasts tameable). Clears natural props only on corridor XY (Wei stays net-conscious — no full forest reseed).
 - Seed once behind the usual starter flags; SQL remains authoritative after.
 
 ### Seven-Year Festival (`SacredValley_SevenYearFestival`)
@@ -214,9 +216,25 @@ Add technique/cycling id to the teacher’s lists; gate with a lesson quest that
 
 ---
 
-## 10. Known follow-ups (not implemented)
+## 10. Path network attach points (visual → travel UI)
+
+Within-zone roads point at travel destinations; inter-zone hops stay `TravelToZone` to spawn `(0,0)`.
+
+| Zone | Key roads | Signs / travelers |
+| --- | --- | --- |
+| Wei | North approach → Festival/Floor; E/W/S spokes past ring | Gate signs; Peddler Nira |
+| Li | South gate approach beyond `y=-14`; N Greatfather; W Venture | Gate signs; Runner Solla |
+| Kazan | North Venture road past adit gate; E Floor; S spur | Adit/Venture signs; Hauler Gorr |
+| Floor | Cardinal triangle Wei/Li/Kazan + soft diagonals | Hub signs; Courier Hesh |
+| Festival | East Wei + south Floor procession | Herald Venn |
+| Borders / schools | Cardinal approaches to gates | Border/school destination signs |
+
+Inspect a `Signpost` for destination text (catalog + client `PATH_SIGN_LABELS`).
+
+## 11. Known follow-ups (not implemented)
 
 - On-map portal props (travel UI graph only today).
 - Empire / wilds beyond Valley ceiling.
 - Richer per-zone flora/containers.
 - Spiritual Origin half-year ceremony (separate from Festival zone).
+- Cross-zone NPC travel (travelers currently patrol within one zone).

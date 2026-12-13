@@ -229,6 +229,44 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Li}", "true");
     }
 
+    // Sacred Valley path network (roads, signs, roadside flora) — additive; new seed version.
+    // Clears natural props only on corridor XY so Wei forest stays net-conscious (no full Wei reseed).
+    var pathNetworkFlag = await configRepository.GetValueAsync(SacredValleyPathNetworkCatalog.SeedFlag);
+    var seededPathNetworkTiles = 0;
+    if (!string.Equals(pathNetworkFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        var pathByZone = SacredValleyPathNetworkCatalog.BuildAllTilesByZone();
+        var clearCells = SacredValleyPathNetworkCatalog.CorridorClearCells()
+            .GroupBy(c => c.ZoneId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Select(c => (c.X, c.Y)).ToHashSet(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (zoneId, tiles) in pathByZone)
+        {
+            if (clearCells.TryGetValue(zoneId, out var corridorXy))
+            {
+                var existing = await worldTileRepository.GetByZoneAsync(zoneId);
+                foreach (var tile in existing)
+                {
+                    if (!corridorXy.Contains((tile.TileX, tile.TileY)))
+                    {
+                        continue;
+                    }
+
+                    if (!WorldTileTypes.IsNaturalProp(tile.TileType))
+                    {
+                        continue;
+                    }
+
+                    await worldTileRepository.DeleteAsync(tile.ZoneId, tile.TileX, tile.TileY, tile.Z);
+                }
+            }
+
+            seededPathNetworkTiles += await worldTileRepository.SeedMissingTilesAsync(zoneId, tiles);
+        }
+
+        await configRepository.SetValueAsync(SacredValleyPathNetworkCatalog.SeedFlag, "true");
+    }
+
     var allWorldTiles = await worldTileRepository.GetAllAsync();
     tickEngine.LoadWorldTiles(allWorldTiles);
     var allTerrainVertices = await worldTileRepository.GetAllTerrainVerticesAsync();
@@ -369,7 +407,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     tickEngine.LoadWorldContainers(allWorldContainers);
 
     app.Logger.LogInformation(
-        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded faction zones: {SeededFactionZones}, seeded resource nodes: {SeededResourceNodes}, seeded extra flora: {SeededExtraFlora}, seeded sacred flora: {SeededSacredFlora}, seeded hitch posts: {SeededHitchPosts}, seeded auras: {SeededAuras}, seeded faction auras: {SeededFactionAuras}, seeded containers: {SeededContainers}, seeded craft stations: {SeededCraftStations}, seeded craft mats: {SeededCraftMats}, seeded livestock: {SeededDomesticAnimals}, seeded hospitality chests: {SeededHospitalityChests}).",
+        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded faction zones: {SeededFactionZones}, seeded resource nodes: {SeededResourceNodes}, seeded extra flora: {SeededExtraFlora}, seeded sacred flora: {SeededSacredFlora}, seeded hitch posts: {SeededHitchPosts}, seeded path network tiles: {SeededPathNetworkTiles}, seeded auras: {SeededAuras}, seeded faction auras: {SeededFactionAuras}, seeded containers: {SeededContainers}, seeded craft stations: {SeededCraftStations}, seeded craft mats: {SeededCraftMats}, seeded livestock: {SeededDomesticAnimals}, seeded hospitality chests: {SeededHospitalityChests}).",
         allWorldTiles.Count,
         allTerrainVertices.Count,
         allAuraSources.Count,
@@ -381,6 +419,7 @@ await using (var scope = app.Services.CreateAsyncScope())
         seededExtraFlora,
         seededSacredFlora,
         seededHitchPosts,
+        seededPathNetworkTiles,
         seededAuras,
         seededFactionAuraZones,
         seededContainers,
