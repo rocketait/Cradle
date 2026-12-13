@@ -232,6 +232,11 @@ export class WorldCanvasRenderer {
     private onUseEquippedAction: UseEquippedActionCallback | null = null;
     private hotbarEntries: HotbarEntry[] = [];
     private worldTiles: WorldTileSnapshot[] = [];
+    /** Authoritative tile index — upsert in place; prune only when a full stream generation completes. */
+    private readonly worldTileByKey = new Map<string, WorldTileSnapshot>();
+    private tileSyncGeneration = 0;
+    private readonly tileSyncSeenKeys = new Set<string>();
+    private tileSyncActive = false;
     private damageEvents: DamageEventSnapshot[] = [];
     private readonly terrainOverrides = new Map<string, number>();
     private lastRenderedStage = "";
@@ -465,6 +470,10 @@ export class WorldCanvasRenderer {
         this.rulerZones = [];
         this.worldFields = [];
         this.worldTiles = [];
+        this.worldTileByKey.clear();
+        this.tileSyncSeenKeys.clear();
+        this.tileSyncActive = false;
+        this.tileSyncGeneration = 0;
         this.damageEvents = [];
         this.worldContainers = [];
 
@@ -619,6 +628,10 @@ export class WorldCanvasRenderer {
         this.auraCells = null;
         this.activeEffects = [];
         this.worldTiles = [];
+        this.worldTileByKey.clear();
+        this.tileSyncSeenKeys.clear();
+        this.tileSyncActive = false;
+        this.tileSyncGeneration = 0;
         this.damageEvents = [];
         this.worldContainers = [];
         this.terrainOverrides.clear();
@@ -650,8 +663,11 @@ export class WorldCanvasRenderer {
         this.localCharacterId = snapshot.selfCharacterId;
         this.currentZoneId = snapshot.zoneId || this.currentZoneId;
 
-        // Tile-drip packets (offset > 0) carry only a capped WorldTiles slice — keep hot HUD/entity state.
-        const tileOnlyDrip = !!snapshot.tileStream && snapshot.tileStream.offset > 0;
+        // Pure tile drips omit entities/HUD. Hot packets that also continue a drip still apply entities/NPCs.
+        const tileOnlyDrip =
+            !!snapshot.tileStream &&
+            snapshot.tileStream.offset > 0 &&
+            (!Array.isArray(snapshot.entities) || snapshot.entities.length === 0);
         if (!tileOnlyDrip) {
             this.selfCore = snapshot.selfCore;
             this.auraCells = snapshot.auraCells;
@@ -1144,28 +1160,77 @@ export class WorldCanvasRenderer {
     }
 
     /**
-     * Apply world tiles immediately — streamed slices merge as they arrive (no wait for Total).
-     * tileStream.replace + offset 0 clears; later slices append; bare worldTiles array replaces.
+     * Keep-until-replace tile apply: never clear before the full generation arrives.
+     * Slices upsert immediately; prune only when offset+count >= total (or bare full array).
      */
     private applyWorldTilePayload(snapshot: WorldStateSnapshot): void {
         const stream = snapshot.tileStream;
         const tiles = snapshot.worldTiles;
         if (!stream) {
-            // null/omitted = unchanged; array = full replace (small neighborhoods / legacy).
+            // null/omitted = unchanged; complete array = authoritative replace (small / legacy).
             if (Array.isArray(tiles)) {
-                this.worldTiles = tiles;
+                this.replaceWorldTiles(tiles);
             }
             return;
         }
 
-        if (stream.replace && stream.offset === 0) {
-            this.worldTiles = Array.isArray(tiles) ? tiles.slice() : [];
+        const isNewGeneration = stream.replace && stream.offset === 0;
+        if (isNewGeneration) {
+            this.tileSyncGeneration = stream.generation;
+            this.tileSyncSeenKeys.clear();
+            this.tileSyncActive = true;
+        } else if (this.tileSyncActive && stream.generation !== this.tileSyncGeneration) {
+            // Stale drip from an aborted generation — ignore.
             return;
         }
 
         if (Array.isArray(tiles) && tiles.length > 0) {
-            this.worldTiles = this.worldTiles.concat(tiles);
+            this.upsertWorldTiles(tiles, this.tileSyncActive);
         }
+
+        const received = stream.offset + (Array.isArray(tiles) ? tiles.length : 0);
+        if (this.tileSyncActive && stream.total >= 0 && received >= stream.total) {
+            this.commitWorldTileGeneration();
+        }
+    }
+
+    private static worldTileKey(tile: WorldTileSnapshot): string {
+        return `${tile.tileX}|${tile.tileY}|${tile.z}`;
+    }
+
+    private upsertWorldTiles(tiles: WorldTileSnapshot[], trackSeen: boolean): void {
+        for (const tile of tiles) {
+            const key = WorldCanvasRenderer.worldTileKey(tile);
+            this.worldTileByKey.set(key, tile);
+            if (trackSeen) {
+                this.tileSyncSeenKeys.add(key);
+            }
+        }
+        this.worldTiles = Array.from(this.worldTileByKey.values());
+    }
+
+    private replaceWorldTiles(tiles: WorldTileSnapshot[]): void {
+        this.worldTileByKey.clear();
+        this.tileSyncSeenKeys.clear();
+        this.tileSyncActive = false;
+        for (const tile of tiles) {
+            this.worldTileByKey.set(WorldCanvasRenderer.worldTileKey(tile), tile);
+        }
+        this.worldTiles = Array.from(this.worldTileByKey.values());
+    }
+
+    private commitWorldTileGeneration(): void {
+        if (!this.tileSyncActive) {
+            return;
+        }
+        for (const key of this.worldTileByKey.keys()) {
+            if (!this.tileSyncSeenKeys.has(key)) {
+                this.worldTileByKey.delete(key);
+            }
+        }
+        this.worldTiles = Array.from(this.worldTileByKey.values());
+        this.tileSyncSeenKeys.clear();
+        this.tileSyncActive = false;
     }
 
     private getTerrainHeight(worldX: number, worldY: number): number {

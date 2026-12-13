@@ -437,12 +437,14 @@ public sealed record WorldStateSnapshot(
     int NetSendStride = 1,
     /// <summary>
     /// When set, <see cref="WorldTiles"/> is one slice of a streamed neighborhood refresh.
-    /// Offset 0 + Replace clears client tiles; later slices merge immediately (no wait for Total).
+    /// Offset 0 + Replace marks a full-neighborhood generation; clients must keep prior tiles until
+    /// the generation is complete, then prune — never clear-before-apply mid-stream.
     /// </summary>
     WorldTileStreamInfo? TileStream = null);
 
 /// <summary>
 /// Metadata for a capped world-tile slice so Wei-sized neighborhoods never arrive as one giant WS frame.
+/// <see cref="Replace"/> means "this generation is authoritative when complete", not "wipe now".
 /// </summary>
 public sealed record WorldTileStreamInfo(
     long Generation,

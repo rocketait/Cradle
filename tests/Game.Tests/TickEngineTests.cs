@@ -288,6 +288,40 @@ public sealed class TickEngineTests
     }
 
     [Fact]
+    public void BuildWorldSnapshots_StaticGeometryIsChangeDriven_NotPeriodicWipe()
+    {
+        // Empty map — no flora growth bumping geometry version. Proves catch-up is ~60s, not ~2s.
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: new WorldMap());
+        engine.EnterWorld("conn-net", new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Net",
+            ZoneId = "StartingValley_Center",
+            X = 0.5f,
+            Y = 0.5f
+        });
+
+        engine.StepOnce();
+        var opening = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
+        Assert.NotNull(opening.TileStream);
+        Assert.Equal(0, opening.TileStream!.Total);
+
+        // Advance well past the old ~2s refresh but under the ~60s catch-up window.
+        for (var i = 0; i < 80; i++)
+        {
+            engine.StepOnce();
+            foreach (var (_, snap) in engine.BuildWorldSnapshotsForAllPlayers())
+            {
+                Assert.True(
+                    snap.TileStream is null && snap.WorldTiles is null,
+                    $"unexpected tile payload at step {i} tick={snap.ServerTick} " +
+                    $"gen={snap.TileStream?.Generation} total={snap.TileStream?.Total}");
+            }
+        }
+    }
+
+    [Fact]
     public void BuildWorldSnapshotsForAllPlayers_RespectsIdleNetSendCadence()
     {
         // Empty map so the first send does not enqueue a multi-slice tile stream.

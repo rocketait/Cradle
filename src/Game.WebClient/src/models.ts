@@ -905,7 +905,7 @@ export interface WorldStateSnapshot {
     worldTimeOfDayHours?: number;
     /** Sim ticks since prior broadcast for this client; used for packet-loss math. */
     netSendStride?: number;
-    /** Capped tile slice metadata — apply immediately; do not wait for Total. */
+    /** Capped tile slice metadata — upsert immediately; prune only when generation completes. */
     tileStream?: WorldTileStreamInfo | null;
 }
 
@@ -913,6 +913,7 @@ export interface WorldTileStreamInfo {
     generation: number;
     offset: number;
     total: number;
+    /** Authoritative full sync when complete — client must not wipe mid-stream. */
     replace: boolean;
 }
 

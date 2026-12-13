@@ -2061,9 +2061,11 @@ async function startSignalR(): Promise<boolean> {
     hubConnection.on<WorldStateSnapshot>("ReceiveWorldState", (snapshot) => {
         recordWorldSnapshotArrival(snapshot.serverTick, snapshot.netSendStride ?? 1);
         worldCanvas.applyWorldSnapshot(snapshot);
-        // Tile-stream drips (offset > 0) omit hot HUD fields — default worldTimeOfDayHours=0 was
-        // flickering day↔night on every slice after chunked streaming (#21).
-        const tileOnlyDrip = !!snapshot.tileStream && snapshot.tileStream.offset > 0;
+        // Pure tile drips omit HUD. Hot packets that also continue a drip still refresh clock/core.
+        const tileOnlyDrip =
+            !!snapshot.tileStream &&
+            snapshot.tileStream.offset > 0 &&
+            (!Array.isArray(snapshot.entities) || snapshot.entities.length === 0);
         if (!tileOnlyDrip) {
             const selfEntity = snapshot.entities.find((e) => e.characterId === snapshot.selfCharacterId);
             characterWindow.applyCoreSnapshot(snapshot.selfCore, selfEntity?.stage);

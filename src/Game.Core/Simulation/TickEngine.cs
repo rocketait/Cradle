@@ -5400,19 +5400,26 @@ public sealed partial class TickEngine
             }
         }
 
-        // Static geometry: omit when unchanged; when refreshing, stream capped tile slices (never one 90KB blob).
-        var refreshEvery = Math.Max(20, TickRatePerSecond * 2);
-        var includeStaticGeometry =
-            forceStaticGeometry
-            || !string.Equals(viewer.LastStaticGeometryZoneId, ch.ZoneId, StringComparison.Ordinal)
-            || viewer.LastStaticGeometryChunk != viewer.CurrentChunk
-            || viewer.LastStaticGeometryVersion != _worldGeometryVersion
-            || tick - viewer.LastStaticGeometryTick >= refreshEvery;
+        // Static geometry: change-driven (zone/chunk/geometry version) first; slow background catch-up only.
+        // Never wipe mid-stream — finish the in-flight generation unless neighborhood/geometry actually changed.
+        var catchUpEvery = Math.Max(TickRatePerSecond * 60, 600); // ~60s full sync, not a 2s wipe loop
+        var neighborhoodChanged =
+            !string.Equals(viewer.LastStaticGeometryZoneId, ch.ZoneId, StringComparison.Ordinal)
+            || viewer.LastStaticGeometryChunk != viewer.CurrentChunk;
+        var geometryChanged = viewer.LastStaticGeometryVersion != _worldGeometryVersion;
+        var catchUpDue = tick - viewer.LastStaticGeometryTick >= catchUpEvery;
+        var wantStaticGeometry =
+            forceStaticGeometry || neighborhoodChanged || geometryChanged || catchUpDue;
 
         IReadOnlyList<WorldTileSnapshot>? visibleTiles = null;
         IReadOnlyList<TerrainVertexSnapshot>? visibleTerrain = null;
         WorldTileStreamInfo? tileStream = null;
-        if (includeStaticGeometry)
+        if (viewer.PendingTileChunks.Count > 0 && !neighborhoodChanged && !forceStaticGeometry)
+        {
+            // Finish the current generation before restreaming (flora/build bumps must not abort mid-slice).
+            (visibleTiles, tileStream) = DequeueTileChunkLocked(viewer);
+        }
+        else if (wantStaticGeometry)
         {
             var allTiles = _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
             // Empty array (not null) means "clear overrides"; null on the wire means "unchanged".
@@ -5422,11 +5429,6 @@ public sealed partial class TickEngine
             viewer.LastStaticGeometryVersion = _worldGeometryVersion;
             viewer.LastStaticGeometryTick = tick;
             (visibleTiles, tileStream) = BeginTileStreamLocked(viewer, allTiles);
-        }
-        else if (viewer.PendingTileChunks.Count > 0)
-        {
-            // Hot-state send while a prior stream is still draining — continue the drip on this packet too.
-            (visibleTiles, tileStream) = DequeueTileChunkLocked(viewer);
         }
 
         List<DamageEventSnapshot>? visibleDamageEvents = null;
