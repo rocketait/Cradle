@@ -137,6 +137,10 @@ public sealed class NpcActor
     public float FleeHealthRatio { get; set; } = 0.35f;
     public float GuardRadius { get; set; } = 8f;
     public float PatrolRadius { get; set; } = 6f;
+    /// <summary>
+    /// Large creatures may aggro/attack across floors; small beasts (fox, hare, rat) need same-floor Z.
+    /// </summary>
+    public bool IsLarge { get; set; }
     public float KillXp { get; set; }
     public IReadOnlyList<NpcLootEntry> Loot { get; set; } = Array.Empty<NpcLootEntry>();
     public IReadOnlyList<string> TeachRecipeIds { get; set; } = Array.Empty<string>();

@@ -32,6 +32,22 @@ public static class GuardRules
     public const float VerminAttackCooldown = 1.4f;
     public const float VerminAttackDamage = 6f;
 
+    /// <summary>
+    /// Same-floor vertical window for small/medium creatures (Wei tower stories are 1.0 apart).
+    /// Stops foxes/rats biting someone on the story above.
+    /// </summary>
+    public const float SameFloorVerticalReach = 0.95f;
+
+    /// <summary>Large creatures may threaten / loom across several stories.</summary>
+    public const float LargeCreatureVerticalReach = 12f;
+
+    /// <summary>Vertical reach for aggro acquisition and melee attacks.</summary>
+    public static float GetVerticalReach(NpcActor npc) =>
+        npc.IsLarge ? LargeCreatureVerticalReach : SameFloorVerticalReach;
+
+    public static bool IsWithinVerticalReach(NpcActor npc, float targetZ) =>
+        MathF.Abs(npc.Z - targetZ) <= GetVerticalReach(npc);
+
     public static bool IsInsideHome(GuardHomeZone home, string zoneId, float x, float y, float z) =>
         string.Equals(home.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase) &&
         x >= home.MinX && x <= home.MaxX &&

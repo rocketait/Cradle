@@ -457,13 +457,18 @@ public sealed partial class TickEngine
         npc.CurrentDuty = isGuard ? NpcDutyKinds.Patrol : npc.CurrentDuty;
         npc.TargetX = target.Character.X;
         npc.TargetY = target.Character.Y;
-        npc.TargetZ = target.Character.Z;
+        // Small beasts chase in XY on their floor; large may pursue vertically.
+        npc.TargetZ = npc.IsLarge || GuardRules.IsWithinVerticalReach(npc, target.Character.Z)
+            ? target.Character.Z
+            : npc.Z;
         NpcDutyRules.StepTowardTarget(npc, dt, chaseSpeed, stopDistance: standoff);
 
         var dx = target.Character.X - npc.X;
         var dy = target.Character.Y - npc.Y;
         var dist = MathF.Sqrt(dx * dx + dy * dy);
-        if (dist <= attackRange && npc.AttackCooldownRemaining <= 0f)
+        if (dist <= attackRange &&
+            GuardRules.IsWithinVerticalReach(npc, target.Character.Z) &&
+            npc.AttackCooldownRemaining <= 0f)
         {
             ApplyDamageToPlayerLocked(
                 target,
@@ -485,7 +490,7 @@ public sealed partial class TickEngine
         {
             if (player.RespawnSecondsRemaining > 0f ||
                 !string.Equals(player.Character.ZoneId, npc.ZoneId, StringComparison.OrdinalIgnoreCase) ||
-                MathF.Abs(player.Character.Z - npc.Z) > 0.9f)
+                !GuardRules.IsWithinVerticalReach(npc, player.Character.Z))
             {
                 continue;
             }
@@ -576,7 +581,8 @@ public sealed partial class TickEngine
 
             var dx = ally.X - caller.X;
             var dy = ally.Y - caller.Y;
-            if (dx * dx + dy * dy <= caller.AggroRadius * caller.AggroRadius * 4f)
+            if (dx * dx + dy * dy <= caller.AggroRadius * caller.AggroRadius * 4f &&
+                GuardRules.IsWithinVerticalReach(ally, caller.Z))
             {
                 ally.AggroCharacterId = targetCharacterId;
             }
@@ -1677,6 +1683,42 @@ public sealed partial class TickEngine
         lock (_simLock)
         {
             return GetVandalismScoreLocked(characterId);
+        }
+    }
+
+    /// <summary>Test hook: place an NPC and optionally force combat aggro / large body flag.</summary>
+    public bool TryConfigureNpcForTests(
+        Guid npcId,
+        float x,
+        float y,
+        float z,
+        Guid? aggroCharacterId = null,
+        bool? isLarge = null)
+    {
+        lock (_simLock)
+        {
+            if (!_npcs.TryGetValue(npcId, out var npc))
+            {
+                return false;
+            }
+
+            npc.X = x;
+            npc.Y = y;
+            npc.Z = z;
+            npc.TargetX = x;
+            npc.TargetY = y;
+            npc.TargetZ = z;
+            if (aggroCharacterId.HasValue)
+            {
+                npc.AggroCharacterId = aggroCharacterId.Value;
+            }
+
+            if (isLarge.HasValue)
+            {
+                npc.IsLarge = isLarge.Value;
+            }
+
+            return true;
         }
     }
 

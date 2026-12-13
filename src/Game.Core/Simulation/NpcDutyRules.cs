@@ -99,7 +99,9 @@ public static class NpcDutyRules
             }
             else
             {
-                npc.Z = npc.TargetZ;
+                // Combat standoff: small creatures stay on their floor (no tower Z-teleport).
+                // Large creatures may loom / match target Z.
+                ApplyCombatVerticalStep(npc);
             }
 
             return false;
@@ -121,9 +123,29 @@ public static class NpcDutyRules
         var ny = dy / dist;
         npc.X += nx * step;
         npc.Y += ny * step;
-        npc.Z = npc.TargetZ;
+        if (stopDistance <= ArrivalEpsilon)
+        {
+            npc.Z = npc.TargetZ;
+        }
+        else
+        {
+            ApplyCombatVerticalStep(npc);
+        }
+
         npc.FacingX = nx;
         npc.FacingY = ny;
         return true;
+    }
+
+    /// <summary>
+    /// Combat chase vertical policy: large creatures may match <see cref="NpcActor.TargetZ"/>;
+    /// everyone else keeps current Z so foxes cannot pop from tower bottom to top.
+    /// </summary>
+    private static void ApplyCombatVerticalStep(NpcActor npc)
+    {
+        if (npc.IsLarge)
+        {
+            npc.Z = npc.TargetZ;
+        }
     }
 }
