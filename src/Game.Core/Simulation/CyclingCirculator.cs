@@ -33,9 +33,11 @@ public sealed class CyclingCirculator
             [CyclingTechniques.RefiningFilter] = new(BaseBpm: 32f, TargetPressureMin: 0.42f, TargetPressureMax: 0.66f),
             [CyclingTechniques.Wellspring] = new(BaseBpm: 38f, TargetPressureMin: 0.34f, TargetPressureMax: 0.58f),
             ["Focus"] = new(BaseBpm: 44f, TargetPressureMin: 0.65f, TargetPressureMax: 0.90f),
-            [CyclingTechniques.AspectImprint] = new(BaseBpm: 50f, TargetPressureMin: 0.48f, TargetPressureMax: 0.72f),
+            // Aspect Imprint: slow soak — wide outer orbit, moderate pressure, measured breaths.
+            [CyclingTechniques.AspectImprint] = new(BaseBpm: 28f, TargetPressureMin: 0.30f, TargetPressureMax: 0.52f),
             [CyclingTechniques.Balanced] = new(BaseBpm: 56f, TargetPressureMin: 0.40f, TargetPressureMax: 0.66f),
-            [CyclingTechniques.RavenousDraw] = new(BaseBpm: 72f, TargetPressureMin: 0.64f, TargetPressureMax: 0.90f)
+            // Ravenous Draw: frantic gulp — rapid breaths, high pressure, Expand↔Contract pumping.
+            [CyclingTechniques.RavenousDraw] = new(BaseBpm: 84f, TargetPressureMin: 0.72f, TargetPressureMax: 0.96f)
         };
 
     private readonly float _personalBpmOffset;
@@ -80,6 +82,8 @@ public sealed class CyclingCirculator
     public int FlowDirection => _flowDirection;
     public float AngularVelocity => _angularVelocity;
     public int CompletedLoops => _completedLoops;
+    /// <summary>Recent Expand↔Contract amplitude (0..~0.8). High = Ravenous pump; low + outer = Aspect soak.</summary>
+    public float RecentRadialSwing => MathF.Max(0f, _recentMaxRadius - _recentMinRadius);
 
     public static (float BaseBpm, float MinPressure, float MaxPressure) GetPatternTargets(string pattern)
     {
@@ -102,7 +106,7 @@ public sealed class CyclingCirculator
         _selectionOverrideActive = true;
         var profile = GetPatternProfile(key);
         _detectedPattern = key;
-        _currentBreathBpm = Math.Clamp(profile.BaseBpm + _personalBpmOffset, 14f, 80f);
+        _currentBreathBpm = Math.Clamp(profile.BaseBpm + _personalBpmOffset, 14f, 90f);
     }
 
     /// <summary>
@@ -242,7 +246,7 @@ public sealed class CyclingCirculator
         //    and adapt Breath tempo crisply to that pattern's rhythm!
         _detectedPattern = (IsManualActive && !_selectionOverrideActive) ? ClassifyPattern() : _preferredPattern;
         var profile = GetPatternProfile(_detectedPattern);
-        var targetBpm = Math.Clamp(profile.BaseBpm + _personalBpmOffset, 14f, 80f);
+        var targetBpm = Math.Clamp(profile.BaseBpm + _personalBpmOffset, 14f, 90f);
         _currentBreathBpm += (targetBpm - _currentBreathBpm) * MathF.Min(1f, dt * 10f);
 
         // Advance Breath metronome at the active pattern's tempo.
@@ -344,14 +348,16 @@ public sealed class CyclingCirculator
             return "Focus";
         }
 
-        // 2. Active Expand <-> Contract pumping wave -> Ravenous Draw (rapid 72 BPM external pull)!
+        // 2. Active Expand <-> Contract pumping wave -> Ravenous Draw (frantic ~84 BPM external pull)!
         if (radialSwing >= 0.30f && _recentMaxRadius >= 0.68f && _recentMinRadius <= 0.46f)
         {
             return CyclingTechniques.RavenousDraw;
         }
 
-        // 3. Sustained wide outer perimeter orbit -> Aspect Imprint!
-        if (_streamRadius >= 0.74f)
+        // 3. Sustained wide outer perimeter orbit (stable, not pumping) -> Aspect Imprint soak!
+        //    Requires low radial swing so a Ravenous pump that briefly touches the outer ring
+        //    does not get misclassified as Aspect Imprint.
+        if (_streamRadius >= 0.74f && radialSwing < 0.22f)
         {
             return CyclingTechniques.AspectImprint;
         }

@@ -4014,6 +4014,9 @@ export class WorldCanvasRenderer {
         const sx = this.worldToScreenX(npc.x, width);
         const sy = this.worldToScreenY(npc.y, height, npc.z);
         const radius = npc.isHostile ? 11 : 13;
+        const faceX = npc.facingX ?? 0;
+        const faceY = npc.facingY ?? 1;
+        const faceLen = Math.hypot(faceX, faceY) || 1;
 
         ctx.save();
         ctx.fillStyle = npc.colorHex || "#fbbf24";
@@ -4022,6 +4025,15 @@ export class WorldCanvasRenderer {
         ctx.beginPath();
         ctx.arc(sx, sy - 4, radius, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
+
+        // Facing tick so combat standoff reads clearly (NPCs hold distance while looking at the player).
+        ctx.strokeStyle = npc.isHostile ? "rgba(254, 202, 202, 0.9)" : "rgba(226, 232, 240, 0.75)";
+        ctx.lineWidth = 2;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 4);
+        ctx.lineTo(sx + (faceX / faceLen) * (radius + 6), sy - 4 + (faceY / faceLen) * (radius + 6));
         ctx.stroke();
 
         ctx.fillStyle = "#0f172a";
@@ -4132,14 +4144,51 @@ export class WorldCanvasRenderer {
         ctx.arc(sx, sy, radius * 2.1, 0, Math.PI * 2);
         ctx.fill();
 
-        const tipX = sx + entity.facingX * (radius + 7);
-        const tipY = sy + entity.facingY * (radius + 7);
-        ctx.strokeStyle = "#e6edf3";
-        ctx.lineWidth = 2.5;
+        // Weapon stick — swings when a melee Swing/Thrust/Smash effect is owned by this entity.
+        const baseAngle = Math.atan2(entity.facingY, entity.facingX);
+        const swingFx = this.activeEffects.find(
+            (fx) =>
+                fx.ownerCharacterId === entity.id &&
+                (fx.style === "Swing" || fx.style === "Thrust" || fx.style === "Smash" || fx.style === "Slash") &&
+                fx.range <= 3.5
+        );
+        let stickAngle = baseAngle;
+        let stickLen = radius + 7;
+        if (swingFx) {
+            const t = Math.min(1, Math.max(0, swingFx.progress));
+            if (swingFx.style === "Thrust") {
+                // Jab: extend forward then retract.
+                const jab = t < 0.45 ? t / 0.45 : Math.max(0, 1 - (t - 0.45) / 0.55);
+                stickLen = radius + 7 + jab * 16;
+                stickAngle = baseAngle;
+            } else if (swingFx.style === "Smash") {
+                // Overhead smash: raise then slam.
+                const raise = t < 0.35 ? -0.9 * (t / 0.35) : -0.9 + 1.3 * Math.min(1, (t - 0.35) / 0.4);
+                stickAngle = baseAngle + raise;
+                stickLen = radius + 10;
+            } else {
+                // Arc swing across facing cone.
+                const sweep = -0.95 + 1.9 * Math.min(1, t / 0.55);
+                stickAngle = baseAngle + sweep;
+                stickLen = radius + 12;
+            }
+        }
+
+        const tipX = sx + Math.cos(stickAngle) * stickLen;
+        const tipY = sy + Math.sin(stickAngle) * stickLen;
+        ctx.strokeStyle = swingFx ? "#f8fafc" : "#e6edf3";
+        ctx.lineWidth = swingFx ? 3.4 : 2.5;
+        ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(sx, sy);
         ctx.lineTo(tipX, tipY);
         ctx.stroke();
+        if (swingFx) {
+            ctx.fillStyle = "rgba(248, 250, 252, 0.95)";
+            ctx.beginPath();
+            ctx.arc(tipX, tipY, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+        }
 
         ctx.fillStyle = entity.isBurned ? "#ef4444" : entity.isLocal ? "#38bdf8" : "#22c55e";
         ctx.strokeStyle = "#e6edf3";
@@ -4399,23 +4448,57 @@ export class WorldCanvasRenderer {
                     ctx.arc(px, py, 3.5 * fade + 1, 0, Math.PI * 2);
                     ctx.fill();
                 }
-            } else if (fx.style === "Slash") {
-                // Fast-moving razor crescent arc
-                const dist = 20 + rangePx * t;
-                const arcRadius = 30 + t * 20;
+            } else if (fx.style === "Slash" || fx.style === "Swing") {
+                // Fast-moving razor crescent / melee weapon arc
+                const dist = fx.style === "Swing" ? 14 + rangePx * Math.min(1, t * 1.35) : 20 + rangePx * t;
+                const arcRadius = fx.style === "Swing" ? 22 + t * 16 : 30 + t * 20;
+                const sweep = fx.style === "Swing" ? 1.05 : 0.75;
 
                 ctx.strokeStyle = `rgba(${rgb}, ${(0.45 * fade).toFixed(2)})`;
-                ctx.lineWidth = 10 * fade + 2;
+                ctx.lineWidth = (fx.style === "Swing" ? 8 : 10) * fade + 2;
                 ctx.lineCap = "round";
                 ctx.beginPath();
-                ctx.arc(dist - arcRadius * 0.5, 0, arcRadius, -0.75, 0.75);
+                ctx.arc(dist - arcRadius * 0.5, 0, arcRadius, -sweep, sweep);
                 ctx.stroke();
 
                 ctx.strokeStyle = `rgba(255, 255, 255, ${(0.95 * fade).toFixed(2)})`;
-                ctx.lineWidth = 3.5;
+                ctx.lineWidth = fx.style === "Swing" ? 2.8 : 3.5;
                 ctx.beginPath();
-                ctx.arc(dist - arcRadius * 0.45, 0, arcRadius, -0.7, 0.7);
+                ctx.arc(dist - arcRadius * 0.45, 0, arcRadius, -sweep * 0.92, sweep * 0.92);
                 ctx.stroke();
+            } else if (fx.style === "Thrust") {
+                // Melee jab — sharp forward spear of motion
+                const length = 12 + rangePx * Math.min(1, t * 2.4);
+                ctx.strokeStyle = `rgba(${rgb}, ${(0.5 * fade).toFixed(2)})`;
+                ctx.lineWidth = 7 * fade + 2;
+                ctx.lineCap = "round";
+                ctx.beginPath();
+                ctx.moveTo(10, 0);
+                ctx.lineTo(length, 0);
+                ctx.stroke();
+                ctx.strokeStyle = `rgba(255, 255, 255, ${(0.9 * fade).toFixed(2)})`;
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                ctx.moveTo(12, 0);
+                ctx.lineTo(length, 0);
+                ctx.stroke();
+                ctx.fillStyle = `rgba(255, 255, 255, ${(0.85 * fade).toFixed(2)})`;
+                ctx.beginPath();
+                ctx.arc(length, 0, 3.5 * fade + 1.5, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (fx.style === "Smash") {
+                // Blunt overhead impact — expanding shock disc near the strike point
+                const dist = 10 + rangePx * Math.min(1, 0.55 + t * 0.7);
+                const shockR = 8 + t * 22;
+                ctx.strokeStyle = `rgba(${rgb}, ${(0.55 * fade).toFixed(2)})`;
+                ctx.lineWidth = 5 * fade + 2;
+                ctx.beginPath();
+                ctx.arc(dist, 0, shockR, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.fillStyle = `rgba(${rgb}, ${(0.22 * fade).toFixed(2)})`;
+                ctx.beginPath();
+                ctx.arc(dist, 0, shockR * 0.7, 0, Math.PI * 2);
+                ctx.fill();
             } else if (fx.style === "Blast") {
                 // High-pressure surging projectile orb + expanding shockwave ring
                 const dist = 18 + rangePx * t;

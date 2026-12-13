@@ -386,4 +386,37 @@ public sealed class NpcDutiesQuestsShopsTests
             string.Equals(i.ItemDefinitionId, "forged-iron-sword", StringComparison.OrdinalIgnoreCase));
         return sword?.ItemId ?? Guid.Empty;
     }
+
+    [Fact]
+    public void NpcDutyRules_CombatStandoff_StopsShortOfTarget()
+    {
+        var npc = new NpcActor
+        {
+            Id = Guid.NewGuid(),
+            TemplateId = "test-rat",
+            Name = "Test Rat",
+            Role = NpcRoles.Vermin,
+            ZoneId = "StartingValley_Center",
+            X = 0f,
+            Y = 0f,
+            Z = 0f,
+            TargetX = 2f,
+            TargetY = 0f,
+            TargetZ = 0f,
+            Health = 20f,
+            MaxHealth = 20f,
+            IsHostile = true
+        };
+
+        // Chase toward the player but hold the vermin standoff ring.
+        for (var i = 0; i < 40; i++)
+        {
+            NpcDutyRules.StepTowardTarget(npc, dt: 0.05f, speed: 1.8f, stopDistance: GuardRules.VerminStandoffDistance);
+        }
+
+        var dist = MathF.Abs(npc.X - npc.TargetX);
+        Assert.InRange(dist, GuardRules.VerminStandoffDistance - 0.05f, GuardRules.VerminStandoffDistance + 0.12f);
+        Assert.True(npc.FacingX > 0.5f, "Expected NPC to face the player while holding standoff.");
+        Assert.True(MathF.Abs(npc.X - npc.TargetX) > 0.5f, "NPC must not stand on top of the player.");
+    }
 }

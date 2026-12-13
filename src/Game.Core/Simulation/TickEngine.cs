@@ -42,6 +42,7 @@ public sealed partial class TickEngine
     private const float StrikerDeficitStrainCost = 42f;       // Negative Madra inflicts far more strain than anything else
     private const float StrikerCooldownSeconds = 0.65f;
     private const float StrikerEffectDurationSeconds = 0.45f;
+    private const float MeleeSwingEffectDurationSeconds = 0.32f;
 
     // Multi-core splitting & rapid-switch constants
     public const int MaxCoresPerCharacter = CoreSplitRules.MaxCoresPerCharacter;
@@ -2552,6 +2553,35 @@ public sealed partial class TickEngine
         var flowMult = isManualFlow ? Math.Clamp(player.Circulator.FlowQuality, 0.35f, 1.50f) : 1.0f;
         var rhythmStrainMult = isManualFlow ? (1.15f - 0.35f * player.Circulator.BreathSyncScore) : 1.0f;
         var loopBonusDt = isManualFlow && loopCompleted && player.Circulator.FlowQuality >= 0.65f ? dt * 1.8f : 0f;
+        // Ravenous = Expand↔Contract gulp; Aspect Imprint = stable outer soak. Same pipeline, distinct feel multipliers.
+        var ravenousPumpMult = 1f;
+        var aspectSoakMult = 1f;
+        if (isManualFlow)
+        {
+            var swing = player.Circulator.RecentRadialSwing;
+            var radius = player.Circulator.StreamRadius;
+            if (string.Equals(tech.Id, CyclingTechniques.RavenousDraw, StringComparison.OrdinalIgnoreCase))
+            {
+                ravenousPumpMult = Math.Clamp(0.55f + swing * 1.7f, 0.55f, 1.50f);
+                // Sitting still on one ring while Ravenous is selected feels harsh — push the player to pump.
+                if (swing < 0.18f)
+                {
+                    rhythmStrainMult *= 1.18f;
+                }
+            }
+            else if (string.Equals(tech.Id, CyclingTechniques.AspectImprint, StringComparison.OrdinalIgnoreCase))
+            {
+                var stability = Math.Clamp(1.45f - swing * 2.4f, 0.40f, 1.45f);
+                var outer = Math.Clamp((radius - 0.48f) / 0.42f, 0.30f, 1.30f);
+                aspectSoakMult = stability * outer;
+                // Pumping while imprinting wastes the soak — add turbulence strain.
+                if (swing >= 0.28f)
+                {
+                    rhythmStrainMult *= 1.22f;
+                }
+            }
+        }
+
         var effectiveDt = (dt + loopBonusDt) * flowMult;
 
         // Determine effective incoming aspect (Refining Filter isolates a chosen aspect from mixed ambient aura).
@@ -2706,7 +2736,8 @@ public sealed partial class TickEngine
             {
                 var requestedAura = (isOpposite
                     ? OpposedAuraDrawPerSecond * dt
-                    : BaseCycleAuraDrawPerSecond * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier * BaseCyclingIntakeScale * _tuning.CyclingIntakeMultiplier * effectiveDt);
+                    : BaseCycleAuraDrawPerSecond * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier *
+                      ravenousPumpMult * BaseCyclingIntakeScale * _tuning.CyclingIntakeMultiplier * effectiveDt);
 
                 var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, requestedAura, GetAuraRelativeZ(ch));
                 consumedAura = drawn.ConsumedAmount;
@@ -2772,7 +2803,7 @@ public sealed partial class TickEngine
                         if (isCompatibleShift)
                         {
                             var primaryRatioMult = CoreAspectMix.GetTargetRatioSpeedMultiplier(coreMix, targetMix, effectiveAspect);
-                            var blendDelta = ((shiftBase * tech.AffinityShiftMultiplier * primaryRatioMult * primaryShare *
+                            var blendDelta = ((shiftBase * tech.AffinityShiftMultiplier * aspectSoakMult * primaryRatioMult * primaryShare *
                                 (0.5f + MathF.Min(2.5f, drawn.Density)) * drawFrac) /
                                 (densityResistance * 100f)) * effectiveDt;
                             CoreAspectMix.BlendIn(coreMix, effectiveAspect, blendDelta);
@@ -2783,7 +2814,7 @@ public sealed partial class TickEngine
                             !CoreAspectMix.HasOppositeTo(coreMix, effectiveSecondary))
                         {
                             var secondaryRatioMult = CoreAspectMix.GetTargetRatioSpeedMultiplier(coreMix, targetMix, effectiveSecondary);
-                            var secDelta = ((shiftBase * tech.AffinityShiftMultiplier * secondaryRatioMult * effectiveSecondaryRatio *
+                            var secDelta = ((shiftBase * tech.AffinityShiftMultiplier * aspectSoakMult * secondaryRatioMult * effectiveSecondaryRatio *
                                 (0.5f + MathF.Min(2.5f, drawn.Density)) * drawFrac) /
                                 (densityResistance * 100f)) * effectiveDt;
                             CoreAspectMix.BlendIn(coreMix, effectiveSecondary, secDelta);
@@ -4398,6 +4429,36 @@ public sealed partial class TickEngine
         }
 
         EmitDamageEventLocked(zoneId, vx, vy, surfaceZ + 0.25f, damage, attackAspect, "Terrain", cratered ? "CRATER!" : effTag);
+    }
+
+    /// <summary>
+    /// Spawns a short-lived melee swing VFX (Slash/Thrust/Smash style) so clients can animate weapon attacks.
+    /// </summary>
+    private void EmitMeleeSwingEffectLocked(
+        SimulatedPlayer player,
+        string aspect,
+        string physicalType,
+        float dirX,
+        float dirY,
+        float range)
+    {
+        var ch = player.Character;
+        var style = PhysicalDamageTypes.MeleeSwingStyle(physicalType);
+        var swingAspect = AuraAspects.IsValid(aspect) ? AuraAspects.Normalize(aspect) : AuraAspects.Sword;
+        _activeEffects.Add(new ActiveStrikerEffect(
+            EffectId: Guid.NewGuid(),
+            OwnerCharacterId: ch.Id,
+            ZoneId: ch.ZoneId,
+            Chunk: player.CurrentChunk,
+            Aspect: swingAspect,
+            Style: style,
+            OriginX: ch.X,
+            OriginY: ch.Y,
+            OriginZ: ch.Z,
+            DirX: dirX,
+            DirY: dirY,
+            Range: MathF.Round(MathF.Max(0.75f, range), 2),
+            DurationSeconds: MeleeSwingEffectDurationSeconds));
     }
 
     private void EmitDamageEventLocked(

@@ -1477,6 +1477,13 @@ public sealed partial class TickEngine
                         impactY,
                         now,
                         physicalType);
+                    EmitMeleeSwingEffectLocked(
+                        player,
+                        aspect,
+                        physicalType,
+                        dirX,
+                        dirY,
+                        MathF.Max(0.85f, clippedRange));
 
                     // Weapon skill XP (+ parent Fighting via catalog parent share).
                     var weaponBinding = SkillStatCatalog.GetWeaponBinding(physicalType);
@@ -1518,6 +1525,13 @@ public sealed partial class TickEngine
                         now,
                         damageCaster: false,
                         physicalDamageType: physicalType);
+                    EmitMeleeSwingEffectLocked(
+                        player,
+                        aspect,
+                        physicalType,
+                        dirX,
+                        dirY,
+                        MathF.Max(1.1f, radius));
                     var cleaveBinding = SkillStatCatalog.GetWeaponBinding(physicalType);
                     GrantSkillXpLocked(player, cleaveBinding?.SkillActionKind ?? SkillActionKinds.MeleeHit);
                     message = $"{def.Name}: {action.Label} sweeps the area!";
@@ -1541,6 +1555,13 @@ public sealed partial class TickEngine
 
                     var backstabType = PhysicalDamageTypes.FromItemActionId(action.Id)
                                        ?? PhysicalDamageTypes.Thrust;
+                    EmitMeleeSwingEffectLocked(
+                        player,
+                        aspect,
+                        backstabType,
+                        dirX,
+                        dirY,
+                        MathF.Max(0.9f, action.Range));
                     var backstabBinding = SkillStatCatalog.GetWeaponBinding(backstabType);
                     GrantSkillXpLocked(player, backstabBinding?.SkillActionKind ?? SkillActionKinds.MeleeHit);
                     message = backstabMsg;
