@@ -44,7 +44,19 @@ const RAILING_HEIGHT_PX = 14;
 const CHUNK_SIZE_UNITS = 16;
 const INTERPOLATION_SPEED = 18;
 const SNAP_DISTANCE_SQ = 64;
+/** Soft reconcile blend toward server while predicting (per snapshot). */
+const PREDICTION_CORRECT_BLEND = 0.28;
+/** Hard snap if predicted pose drifts farther than this (units²). */
+const PREDICTION_SNAP_DISTANCE_SQ = 9; // 3 units
 const INPUT_SEND_MIN_INTERVAL_MS = 45;
+/** Matches server Foundation / Copper BaseMoveSpeed for local prediction. */
+const PREDICT_MOVE_SPEED_BY_STAGE: Record<string, number> = {
+    Foundation: 4.125,
+    Copper: 4.6875,
+    Iron: 4.6875,
+    Jade: 4.6875,
+    Gold: 4.6875
+};
 
 const VISIBLE_STAGES = ["Foundation", "Copper", "Iron", "Jade"] as const;
 
@@ -194,7 +206,8 @@ export type SculptTerrainCallback = (vertexX: number, vertexY: number, mode: str
 export type RepairStructureCallback = (tileX: number, tileY: number, z: number) => Promise<{ success: boolean; message: string }>;
 
 /**
- * Authoritative multiplayer HTML5 2D Canvas renderer with client-side interpolation,
+ * Authoritative multiplayer HTML5 2D Canvas renderer with client-side prediction
+ * for the local player (instant move + camera), interpolation for others,
  * 3x3 spatial chunks, Copper Sight Vital Aura overlays, Sacred Arts Core bars,
  * keyboard controls, and mobile touch controls.
  */
@@ -287,6 +300,8 @@ export class WorldCanvasRenderer {
     private lastSentFacingX = 0;
     private lastSentFacingY = 1;
     private lastSentHasFacing = false;
+    /** True while local input is driving predicted pose this frame. */
+    private localPredicting = false;
     private lastInputSentAt = 0;
     /** Keyboard tank-controls facing (radians). Synced from local player when not turning. */
     private keyboardFacingAngle = Math.PI / 2;
@@ -628,6 +643,7 @@ export class WorldCanvasRenderer {
         this.pressedKeys.clear();
         this.activeTouchAction = "None";
         this.resetTouchStick();
+        this.localPredicting = false;
         this.entities.clear();
         this.selfCore = null;
         this.activeActionTimer = null;
@@ -728,27 +744,9 @@ export class WorldCanvasRenderer {
             const incomingZ = incoming.z ?? 0;
 
             if (existing) {
-                const dx = incoming.x - existing.renderX;
-                const dy = incoming.y - existing.renderY;
-                if (dx * dx + dy * dy > SNAP_DISTANCE_SQ) {
-                    existing.renderX = incoming.x;
-                    existing.renderY = incoming.y;
-                    existing.renderZ = incomingZ;
-                }
-
                 existing.name = incoming.name;
                 existing.stage = incoming.stage;
                 existing.zoneId = incoming.zoneId;
-                existing.targetX = incoming.x;
-                existing.targetY = incoming.y;
-                existing.targetZ = incomingZ;
-                existing.facingX = incoming.facingX;
-                existing.facingY = incoming.facingY;
-                if (isLocal) {
-                    this.syncLocalKeyboardFacing(existing);
-                }
-                existing.chunkX = incoming.chunkX;
-                existing.chunkY = incoming.chunkY;
                 existing.activeAction = incoming.activeAction;
                 existing.isBurned = incoming.isBurned;
                 existing.activeEnforcerTarget = incoming.activeEnforcerTarget ?? null;
@@ -756,6 +754,28 @@ export class WorldCanvasRenderer {
                 existing.health = incoming.health ?? existing.health;
                 existing.maxHealth = incoming.maxHealth ?? existing.maxHealth;
                 existing.isLocal = isLocal;
+
+                if (isLocal) {
+                    this.reconcileLocalPlayer(existing, incoming.x, incoming.y, incomingZ, incoming.chunkX, incoming.chunkY);
+                    existing.facingX = incoming.facingX;
+                    existing.facingY = incoming.facingY;
+                    this.syncLocalKeyboardFacing(existing);
+                } else {
+                    const dx = incoming.x - existing.renderX;
+                    const dy = incoming.y - existing.renderY;
+                    if (dx * dx + dy * dy > SNAP_DISTANCE_SQ) {
+                        existing.renderX = incoming.x;
+                        existing.renderY = incoming.y;
+                        existing.renderZ = incomingZ;
+                    }
+                    existing.targetX = incoming.x;
+                    existing.targetY = incoming.y;
+                    existing.targetZ = incomingZ;
+                    existing.facingX = incoming.facingX;
+                    existing.facingY = incoming.facingY;
+                    existing.chunkX = incoming.chunkX;
+                    existing.chunkY = incoming.chunkY;
+                }
             } else {
                 this.entities.set(incoming.characterId, {
                     id: incoming.characterId,
@@ -2455,11 +2475,17 @@ export class WorldCanvasRenderer {
         this.hud.joystickKnob.style.transform = "translate(0px, 0px)";
     }
 
-    private emitCombinedInput(force: boolean): void {
-        if (!this.isMounted) {
-            return;
-        }
-
+    /**
+     * Shared keyboard/joystick axes for network sends and local prediction.
+     * Facing is only set for tank-keyboard mode (touch aims by move direction server-side).
+     */
+    private computeLocalInputAxes(): {
+        moveX: number;
+        moveY: number;
+        facingX?: number;
+        facingY?: number;
+        keyboardActive: boolean;
+    } {
         const turnLeft = this.pressedKeys.has("a") || this.pressedKeys.has("arrowleft");
         const turnRight = this.pressedKeys.has("d") || this.pressedKeys.has("arrowright");
         const forward =
@@ -2473,7 +2499,6 @@ export class WorldCanvasRenderer {
         let facingY: number | undefined;
 
         if (keyboardActive) {
-            // Tank controls: A/D rotate facing, W/S walk along facing (no strafe).
             this.ensureKeyboardFacing();
             const fx = Math.cos(this.keyboardFacingAngle);
             const fy = Math.sin(this.keyboardFacingAngle);
@@ -2482,13 +2507,6 @@ export class WorldCanvasRenderer {
             if (forward !== 0) {
                 moveX = fx * forward;
                 moveY = fy * forward;
-            }
-
-            // Local predictive facing so aim feels instant while A/D turning.
-            const local = this.getLocalPlayer();
-            if (local) {
-                local.facingX = fx;
-                local.facingY = fy;
             }
         } else {
             moveX = this.touchMoveX;
@@ -2499,6 +2517,23 @@ export class WorldCanvasRenderer {
             const len = Math.hypot(moveX, moveY);
             moveX /= len;
             moveY /= len;
+        }
+
+        return { moveX, moveY, facingX, facingY, keyboardActive };
+    }
+
+    private emitCombinedInput(force: boolean): void {
+        if (!this.isMounted) {
+            return;
+        }
+
+        const { moveX, moveY, facingX, facingY, keyboardActive } = this.computeLocalInputAxes();
+        if (keyboardActive && facingX !== undefined && facingY !== undefined) {
+            const local = this.getLocalPlayer();
+            if (local) {
+                local.facingX = facingX;
+                local.facingY = facingY;
+            }
         }
 
         const qx = Math.round(moveX * 20) / 20;
@@ -2531,6 +2566,96 @@ export class WorldCanvasRenderer {
         this.lastSentHasFacing = hasFacing;
         this.lastInputSentAt = now;
         this.onInputChanged(qx, qy, hasFacing ? qfx : undefined, hasFacing ? qfy : undefined);
+    }
+
+    private resolveLocalPredictSpeed(local: WorldEntityView): number {
+        const base = PREDICT_MOVE_SPEED_BY_STAGE[local.stage] ?? PREDICT_MOVE_SPEED_BY_STAGE.Foundation;
+        const action = (local.activeAction || "None").toLowerCase();
+        // Server applies 0.45x while Cycle/Focus (and similar) occupy ActiveAction.
+        const actionMult = action !== "none" && action.length > 0 ? 0.45 : 1;
+        return base * actionMult;
+    }
+
+    /** Advance local pose immediately from input; camera follows on the same frame. */
+    private predictLocalMovement(dt: number): void {
+        this.localPredicting = false;
+        if (!this.isMounted || this.inputPaused || dt <= 0) {
+            return;
+        }
+
+        const local = this.getLocalPlayer();
+        if (!local) {
+            return;
+        }
+
+        const { moveX, moveY, facingX, facingY, keyboardActive } = this.computeLocalInputAxes();
+        if (keyboardActive && facingX !== undefined && facingY !== undefined) {
+            local.facingX = facingX;
+            local.facingY = facingY;
+        }
+
+        if (moveX === 0 && moveY === 0) {
+            return;
+        }
+
+        this.localPredicting = true;
+        const speed = this.resolveLocalPredictSpeed(local);
+        local.renderX += moveX * speed * dt;
+        local.renderY += moveY * speed * dt;
+        local.targetX = local.renderX;
+        local.targetY = local.renderY;
+        local.chunkX = Math.floor(local.renderX / CHUNK_SIZE_UNITS);
+        local.chunkY = Math.floor(local.renderY / CHUNK_SIZE_UNITS);
+    }
+
+    /**
+     * Server is still authority: soft-correct while predicting, lerp when idle, snap on large error.
+     */
+    private reconcileLocalPlayer(
+        local: WorldEntityView,
+        serverX: number,
+        serverY: number,
+        serverZ: number,
+        chunkX: number,
+        chunkY: number
+    ): void {
+        const dx = serverX - local.renderX;
+        const dy = serverY - local.renderY;
+        const errSq = dx * dx + dy * dy;
+
+        local.chunkX = chunkX;
+        local.chunkY = chunkY;
+
+        if (errSq > PREDICTION_SNAP_DISTANCE_SQ) {
+            local.renderX = serverX;
+            local.renderY = serverY;
+            local.renderZ = serverZ;
+            local.targetX = serverX;
+            local.targetY = serverY;
+            local.targetZ = serverZ;
+            return;
+        }
+
+        if (this.localPredicting || this.lastSentMoveX !== 0 || this.lastSentMoveY !== 0) {
+            // Bleed toward authority without yanking the camera mid-stride.
+            local.renderX += dx * PREDICTION_CORRECT_BLEND;
+            local.renderY += dy * PREDICTION_CORRECT_BLEND;
+            local.renderZ += (serverZ - local.renderZ) * PREDICTION_CORRECT_BLEND;
+            local.targetX = local.renderX;
+            local.targetY = local.renderY;
+            local.targetZ = local.renderZ;
+            return;
+        }
+
+        // Standing still — normal interpolate toward the last authoritative pose.
+        local.targetX = serverX;
+        local.targetY = serverY;
+        local.targetZ = serverZ;
+        if (errSq > SNAP_DISTANCE_SQ) {
+            local.renderX = serverX;
+            local.renderY = serverY;
+            local.renderZ = serverZ;
+        }
     }
 
     private ensureKeyboardFacing(): void {
@@ -2612,6 +2737,7 @@ export class WorldCanvasRenderer {
         this.animTime += dt;
 
         this.stepKeyboardTurning(dt);
+        this.predictLocalMovement(dt);
         this.interpolateEntities(dt);
         this.drawFrame();
         this.renderActionTimer();
@@ -2624,6 +2750,10 @@ export class WorldCanvasRenderer {
         const lerpAlpha = 1 - Math.exp(-INTERPOLATION_SPEED * dt);
 
         for (const entity of this.entities.values()) {
+            // Local predicted pose is already advanced this frame — don't lerp it back to a stale target.
+            if (entity.isLocal && this.localPredicting) {
+                continue;
+            }
             entity.renderX += (entity.targetX - entity.renderX) * lerpAlpha;
             entity.renderY += (entity.targetY - entity.renderY) * lerpAlpha;
             entity.renderZ += (entity.targetZ - entity.renderZ) * lerpAlpha;
@@ -2631,7 +2761,9 @@ export class WorldCanvasRenderer {
 
         const localPlayer = this.getLocalPlayer();
         if (localPlayer) {
-            const camAlpha = 1 - Math.exp(-12 * dt);
+            // Stick camera tightly while predicting so motion feels 1:1 with the stick/keys.
+            const camRate = this.localPredicting ? 28 : 12;
+            const camAlpha = 1 - Math.exp(-camRate * dt);
             this.cameraX += (localPlayer.renderX - this.cameraX) * camAlpha;
             this.cameraY += (localPlayer.renderY - this.cameraY) * camAlpha;
             this.cameraZ += (localPlayer.renderZ - this.cameraZ) * camAlpha;
