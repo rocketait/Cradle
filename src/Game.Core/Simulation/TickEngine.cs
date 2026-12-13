@@ -2650,6 +2650,39 @@ public sealed partial class TickEngine
         }
     }
 
+    /// <summary>
+    /// Manual-cycle technique id: prefer the player's selected technique when spinning its
+    /// preferred direction so Refining Filter cannot steal Ravenous (outer CCW orbit).
+    /// </summary>
+    private static string ResolveManualCyclingTechniqueId(SimulatedPlayer player)
+    {
+        var detected = player.Circulator.DetectedPattern;
+        if (string.Equals(detected, "Focus", StringComparison.OrdinalIgnoreCase))
+        {
+            return detected;
+        }
+
+        var preferred = player.Circulator.PreferredPattern;
+        if (!IsStickyPreferredTechnique(preferred))
+        {
+            return detected;
+        }
+
+        var preferredDir = CyclingCirculator.GetPreferredFlowDirection(preferred);
+        if (Math.Sign(player.Circulator.FlowDirection) == preferredDir &&
+            CyclingTechniques.IsValid(preferred))
+        {
+            return CyclingTechniques.Normalize(preferred);
+        }
+
+        return detected;
+    }
+
+    private static bool IsStickyPreferredTechnique(string? preferred) =>
+        !string.IsNullOrWhiteSpace(preferred) &&
+        !string.Equals(preferred, CyclingTechniques.Balanced, StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(preferred, "Focus", StringComparison.OrdinalIgnoreCase);
+
     private void StepSacredArtsCore(SimulatedPlayer player, float dt, DateTime now)
     {
         var ch = player.Character;
@@ -2757,10 +2790,11 @@ public sealed partial class TickEngine
                 ? CoreAction.Cycle
                 : player.ActiveAction;
 
-        // When manually circulating, the detected physical path drives the active cycling technique & FlowQuality multiplier,
-        // and updates the core's remembered last-used cycling technique for quick external cycling!
+        // Manual cycling technique identity: sticky selected technique while spun its preferred way
+        // (Ravenous CCW must not become Refining Filter just because the orbit is outer).
+        // Free discovery (DetectedPattern) only for Balanced free-play or against-preferred spin.
         var activeTechniqueId = isManualCycle
-            ? player.Circulator.DetectedPattern
+            ? ResolveManualCyclingTechniqueId(player)
             : core.ActiveCyclingTechnique;
         if (isManualCycle && CyclingTechniques.IsValid(activeTechniqueId))
         {
@@ -2768,7 +2802,14 @@ public sealed partial class TickEngine
             if (!string.Equals(core.ActiveCyclingTechnique, normalizedManual, StringComparison.OrdinalIgnoreCase))
             {
                 core.ActiveCyclingTechnique = normalizedManual;
-                player.Circulator.SyncPreferredPattern(normalizedManual);
+                // Do not SyncPreferredPattern from free-discovery here when sticky preferred already set —
+                // Sync only when discovery actually changed the selected technique identity.
+                if (!IsStickyPreferredTechnique(player.Circulator.PreferredPattern) ||
+                    string.Equals(normalizedManual, player.Circulator.PreferredPattern, StringComparison.OrdinalIgnoreCase))
+                {
+                    player.Circulator.SyncPreferredPattern(normalizedManual);
+                }
+
                 player.IsDirtyForPersistence = true;
             }
         }

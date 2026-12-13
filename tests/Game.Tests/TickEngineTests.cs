@@ -1974,4 +1974,44 @@ public sealed class TickEngineTests
         Assert.True(snap.CyclingFlow.BreathBpm > 64f, $"Expected Ravenous tempo while CCW, got {snap.CyclingFlow.BreathBpm}");
         Assert.True(snap.CyclingFlow.FlowQuality > 0.15f, $"Expected preferred-dir scoring, got {snap.CyclingFlow.FlowQuality}");
     }
+
+    [Fact]
+    public void RavenousDraw_Selected_CcwOuterOrbit_IsNotRefiningFilter()
+    {
+        // Regression: "thinks it's Reiner's filter instead of ravenous"
+        // Ravenous pumps on the outer ring while CCW — free discovery used to map that to RefiningFilter.
+        var engine = new TickEngine(tickRatePerSecond: 30);
+        engine.SpawnAdminAuraField("StartingValley_Center", 830f, 830f, AuraAspects.Fire, 3f, 400f, 1.2f);
+        var artist = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "NotFilter",
+            CoreAspect = AuraAspects.Fire,
+            MadraCurrent = 25f,
+            MadraMax = 100f,
+            ResonanceSeed = 2,
+            ZoneId = "StartingValley_Center",
+            X = 830f,
+            Y = 830f
+        };
+        engine.EnterWorld("conn-not-filter", artist);
+        Assert.True(engine.TrySetCyclingTechnique("conn-not-filter", CyclingTechniques.RavenousDraw, null, out _));
+
+        // Expand to outer ring (Filter territory under the old CCW rule) and hold pressure CCW — no pump required.
+        engine.SetCyclingControl("conn-not-filter", new CyclingControlInput(true, -1, 1));
+        for (var i = 0; i < 55; i++) engine.StepOnce();
+        engine.SetCyclingControl("conn-not-filter", new CyclingControlInput(true, -1, 0));
+        for (var i = 0; i < 30; i++) engine.StepOnce();
+
+        var snap = engine.BuildWorldSnapshotForConnection("conn-not-filter")!.SelfCore!;
+        Assert.True(snap.CyclingFlow!.StreamRadius >= 0.58f,
+            $"Expected outer orbit (Filter false-positive zone), got r={snap.CyclingFlow.StreamRadius}");
+        Assert.Equal(-1, snap.CyclingFlow.FlowDirection);
+        Assert.Equal(CyclingTechniques.RavenousDraw, snap.CyclingFlow.DetectedPattern);
+        Assert.Equal(CyclingTechniques.RavenousDraw, snap.ActiveCyclingTechnique);
+        Assert.NotEqual(CyclingTechniques.RefiningFilter, snap.CyclingFlow.DetectedPattern);
+        Assert.NotEqual(CyclingTechniques.RefiningFilter, snap.ActiveCyclingTechnique);
+        Assert.True(snap.CyclingFlow.BreathBpm > 64f, $"Expected Ravenous BPM, got {snap.CyclingFlow.BreathBpm}");
+    }
 }
