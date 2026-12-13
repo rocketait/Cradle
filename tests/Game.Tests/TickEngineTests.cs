@@ -304,6 +304,66 @@ public sealed class TickEngineTests
     }
 
     [Fact]
+    public void PassiveFloraHealthGrowth_DoesNotBumpGeometryVersionOrRestream()
+    {
+        // Wei has lots of living flora — previously health ticks bumped version every ~0.5s and
+        // restreamed ~1100 tiles forever (netlog-analysis Ping spikes).
+        var map = new WorldMap();
+        map.LoadTiles(SacredValleyZoneCatalog.BuildWeiVillage());
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        engine.EnterWorld("conn-wei", new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "WeiIdle",
+            ZoneId = SacredValleyZoneCatalog.Ids.Wei,
+            X = 0.5f,
+            Y = 0.5f
+        });
+        engine.SetNetQuality("conn-wei", "High");
+
+        engine.StepOnce();
+        var opening = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
+        Assert.NotNull(opening.TileStream);
+        var versionAfterEnter = engine.WorldGeometryVersion;
+
+        // Drain first neighborhood stream.
+        var collected = opening.WorldTiles!.Count;
+        for (var i = 0; i < 80 && collected < opening.TileStream!.Total; i++)
+        {
+            engine.StepOnce();
+            foreach (var (_, snap) in engine.BuildWorldSnapshotsForAllPlayers())
+            {
+                if (snap.TileStream?.Generation == opening.TileStream.Generation && snap.WorldTiles is not null)
+                {
+                    collected += snap.WorldTiles.Count;
+                }
+            }
+        }
+
+        Assert.Equal(opening.TileStream!.Total, collected);
+        var versionAfterDrain = engine.WorldGeometryVersion;
+
+        // ~5s of flora growth ticks — must not bump broadcast version or restream.
+        var restreams = 0;
+        for (var i = 0; i < 100; i++)
+        {
+            engine.StepOnce();
+            foreach (var (_, snap) in engine.BuildWorldSnapshotsForAllPlayers())
+            {
+                if (snap.TileStream is not null || snap.WorldTiles is not null)
+                {
+                    restreams++;
+                }
+            }
+        }
+
+        Assert.Equal(versionAfterEnter, versionAfterDrain);
+        Assert.Equal(versionAfterDrain, engine.WorldGeometryVersion);
+        Assert.Equal(0, restreams);
+    }
+
+    [Fact]
     public void BuildWorldSnapshots_StaticGeometryIsChangeDriven_NotPeriodicWipe()
     {
         // Empty map — no flora growth bumping geometry version. Proves catch-up is ~60s, not ~2s.

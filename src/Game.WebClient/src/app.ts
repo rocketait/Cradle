@@ -40,6 +40,7 @@ import { RuneWindow } from "./runeWindow.js";
 import { WorldCanvasRenderer } from "./worldCanvas.js";
 import {
     estimateJsonBytes,
+    flushNetLogForQualityChange,
     installNetLogConsoleApi,
     isNetLogEnabled,
     logPingProbe,
@@ -126,9 +127,17 @@ hudNetQualitySelect.addEventListener("change", () => {
         hudNetQualitySelect.value = preferredNetQuality;
         return;
     }
+    if (next === preferredNetQuality) {
+        return;
+    }
+    const previous = preferredNetQuality;
     preferredNetQuality = next;
     localStorage.setItem(NET_QUALITY_STORAGE_KEY, next);
-    void pushNetQualityToServer(next);
+    // Flush prior preset's samples before they rotate out of the ring buffer.
+    void (async () => {
+        await flushNetLogForQualityChange(previous);
+        await pushNetQualityToServer(next);
+    })();
 });
 
 installNetLogConsoleApi();
@@ -144,10 +153,11 @@ function syncNetLogToggleUi(): void {
         : "Enable net diagnostics (console). Turning OFF uploads the dump to the server for review.";
 }
 
-setNetLogUploadHandler(async (dump) => {
+setNetLogUploadHandler(async (dump, meta) => {
     if (!hubConnection || hubConnection.state !== "Connected") {
         return { success: false, message: "Not connected to realm." };
     }
+    const qualityTag = meta?.netQuality ?? preferredNetQuality;
     const result = await hubConnection.invoke<{
         success: boolean;
         message: string;
@@ -155,7 +165,7 @@ setNetLogUploadHandler(async (dump) => {
         relativePath?: string | null;
         fullPath?: string | null;
         fetchUrl?: string | null;
-    }>("UploadNetLog", dump, preferredNetQuality);
+    }>("UploadNetLog", dump, qualityTag);
     return result;
 });
 

@@ -93,9 +93,13 @@ export type NetLogDumpPayload = {
     enabled: boolean;
     world: NetLogWorldSample[];
     ping: NetLogPingSample[];
+    reason?: string;
 };
 
-export type NetLogUploadHandler = (dump: NetLogDumpPayload) => Promise<{
+export type NetLogUploadHandler = (
+    dump: NetLogDumpPayload,
+    meta?: { netQuality?: string; reason?: string }
+) => Promise<{
     success: boolean;
     message: string;
     fileName?: string | null;
@@ -106,9 +110,24 @@ export type NetLogUploadHandler = (dump: NetLogDumpPayload) => Promise<{
 let uploadHandler: NetLogUploadHandler | null = null;
 let uploadInFlight: Promise<void> | null = null;
 
-/** Wire from app.ts so Log OFF uploads the ring buffer to the server. */
+/** Wire from app.ts so Log OFF / quality-change uploads the ring buffer to the server. */
 export function setNetLogUploadHandler(handler: NetLogUploadHandler | null): void {
     uploadHandler = handler;
+}
+
+export function hasNetLogSamples(): boolean {
+    return worldSamples.length > 0 || pingSamples.length > 0;
+}
+
+export function clearNetLogSamples(): void {
+    worldSamples.length = 0;
+    pingSamples.length = 0;
+    lastWorldAtMs = null;
+    lastPingRtt = null;
+    sendInputCount = 0;
+    sendInputWindowStart = 0;
+    worldRecvCount = 0;
+    worldRecvWindowStart = 0;
 }
 
 export async function setNetLogEnabled(value: boolean): Promise<boolean> {
@@ -117,13 +136,13 @@ export async function setNetLogEnabled(value: boolean): Promise<boolean> {
     }
 
     const turningOff = enabled && !value;
-    const dump = turningOff ? buildDumpPayload() : null;
+    const dump = turningOff ? { ...buildDumpPayload("log-off"), enabled: false } : null;
 
     enabled = value;
     persistEnabled(value);
     if (enabled) {
         console.info(
-            `${prefix()} net log ON — samples → console; turning OFF uploads dump to server. window.cradleNetLog.dump()`
+            `${prefix()} net log ON — samples → console; quality change + Log OFF upload dumps. window.cradleNetLog.dump()`
         );
         emit();
         return enabled;
@@ -135,7 +154,7 @@ export async function setNetLogEnabled(value: boolean): Promise<boolean> {
     if (dump && uploadHandler) {
         uploadInFlight = (async () => {
             try {
-                const result = await uploadHandler!(dump);
+                const result = await uploadHandler!(dump, { reason: "log-off" });
                 if (result && result.success) {
                     console.info(
                         `${prefix()} uploaded ${result.fileName ?? "net log"}` +
@@ -163,11 +182,12 @@ export async function toggleNetLog(): Promise<boolean> {
     return setNetLogEnabled(!enabled);
 }
 
-function buildDumpPayload(): NetLogDumpPayload {
+function buildDumpPayload(reason?: string): NetLogDumpPayload {
     return {
-        enabled: false,
+        enabled,
         world: worldSamples.slice(),
-        ping: pingSamples.slice()
+        ping: pingSamples.slice(),
+        reason
     };
 }
 
@@ -304,20 +324,59 @@ export function dumpNetLog(): NetLogDumpPayload {
     return payload;
 }
 
-/** Force-upload current ring buffer without toggling Log off. */
-export async function uploadNetLogNow(): Promise<void> {
+export type NetLogUploadOptions = {
+    reason?: string;
+    netQuality?: string;
+    clearAfterSuccess?: boolean;
+};
+
+/**
+ * Force-upload current ring buffer without toggling Log off.
+ * Used on net-quality changes so High/Mid samples aren't rotated away before Log OFF.
+ */
+export async function uploadNetLogNow(options: NetLogUploadOptions = {}): Promise<boolean> {
     if (!uploadHandler) {
         console.warn(`${prefix()} no upload handler wired`);
-        return;
+        return false;
     }
-    const dump = buildDumpPayload();
-    dump.enabled = enabled;
+    if (!hasNetLogSamples()) {
+        console.info(`${prefix()} uploadNow skipped — no samples`);
+        return false;
+    }
+
+    const reason = options.reason ?? "manual";
+    const dump = buildDumpPayload(reason);
     try {
-        const result = await uploadHandler(dump);
-        console.info(`${prefix()} uploadNow`, result);
+        const result = await uploadHandler(dump, {
+            netQuality: options.netQuality,
+            reason
+        });
+        const ok = !!(result && result.success);
+        console.info(`${prefix()} uploadNow (${reason})`, result);
+        if (ok && options.clearAfterSuccess) {
+            clearNetLogSamples();
+            console.info(`${prefix()} ring buffer cleared after ${reason} upload`);
+        }
+        return ok;
     } catch (err) {
         console.warn(`${prefix()} uploadNow error: ${(err as Error).message}`);
+        return false;
     }
+}
+
+/**
+ * Snapshot + upload + clear when switching High/Mid/Low so each preset keeps its own dump.
+ * No-ops if logging is off and the ring is empty.
+ */
+export async function flushNetLogForQualityChange(previousQuality: string): Promise<void> {
+    if (!isNetLogEnabled() && !hasNetLogSamples()) {
+        return;
+    }
+    await uploadNetLogNow({
+        reason: "quality-change",
+        netQuality: previousQuality,
+        clearAfterSuccess: true
+    });
 }
 
 export function installNetLogConsoleApi(target: Record<string, unknown> = window as unknown as Record<string, unknown>): void {
@@ -327,10 +386,11 @@ export function installNetLogConsoleApi(target: Record<string, unknown> = window
         toggle: () => void toggleNetLog(),
         isEnabled: () => isNetLogEnabled(),
         dump: () => dumpNetLog(),
-        uploadNow: () => void uploadNetLogNow(),
+        uploadNow: () => void uploadNetLogNow({ reason: "manual" }),
+        clear: () => clearNetLogSamples(),
         help: () =>
             console.info(
-                "cradleNetLog: enable() | disable() | toggle() | dump() | uploadNow() | localStorage cradle_net_log=1"
+                "cradleNetLog: enable() | disable() | toggle() | dump() | uploadNow() | clear() | localStorage cradle_net_log=1"
             )
     };
 }
