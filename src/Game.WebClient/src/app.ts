@@ -709,9 +709,16 @@ const worldCanvas = new WorldCanvasRenderer(
 const worldLeaveButton = byId<HTMLButtonElement>("world-leave-btn");
 const hudTravelSelect = byId<HTMLSelectElement>("hud-travel-select");
 const btnTravelZone = byId<HTMLButtonElement>("btn-travel-zone");
+/** Avoid rebuilding the travel select every world tick — mobile Safari thrash/flash. */
+let travelOptionsZoneId: string | null = null;
 
-function refreshTravelOptions(currentZoneId: string | null | undefined): void {
+function refreshTravelOptions(currentZoneId: string | null | undefined, force = false): void {
     const zoneId = currentZoneId || "";
+    if (!force && zoneId === travelOptionsZoneId && hudTravelSelect.options.length > 0) {
+        return;
+    }
+
+    const previousValue = hudTravelSelect.value;
     const current = cachedZones.find((z) => z.zoneId === zoneId);
     const connected = new Set(current?.connectedZoneIds ?? []);
     hudTravelSelect.replaceChildren();
@@ -731,6 +738,11 @@ function refreshTravelOptions(currentZoneId: string | null | undefined): void {
         opt.value = zone.zoneId;
         opt.textContent = `${zone.displayName} (${zone.kind})`;
         hudTravelSelect.appendChild(opt);
+    }
+
+    travelOptionsZoneId = zoneId;
+    if (previousValue && [...hudTravelSelect.options].some((o) => o.value === previousValue)) {
+        hudTravelSelect.value = previousValue;
     }
 }
 
@@ -2053,7 +2065,8 @@ async function startSignalR(): Promise<boolean> {
             "valley-night",
             ((snapshot.worldTimeOfDayHours ?? 9) % 24) >= 20 || ((snapshot.worldTimeOfDayHours ?? 9) % 24) < 5
         );
-        if (snapshot.zoneId) {
+        // Zone only changes on enter/travel — never rebuild the select on every tick.
+        if (snapshot.zoneId && snapshot.zoneId !== travelOptionsZoneId) {
             refreshTravelOptions(snapshot.zoneId);
         }
     });

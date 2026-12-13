@@ -115,10 +115,15 @@ export function resolveGroundedPropZ(tileType: string, storedZ: number, terrainZ
         return terrainZ;
     }
 
+    // Legacy flat seeds (Z≈0 / 0.25) glue to hills AND basins (Z=0 over a valley is not a roof).
+    const looksLikeLegacyFlatSeed = z >= -0.01 && z <= 0.26;
+    if (looksLikeLegacyFlatSeed) {
+        return terrainZ;
+    }
+
     if (z < terrainZ - 0.15) {
-        const looksLikeLegacyFlatSeed = z >= -0.01 && z <= 0.26;
         const deepCellar = z <= terrainZ - 1.0 && z < -0.2;
-        if (looksLikeLegacyFlatSeed || !deepCellar) {
+        if (!deepCellar) {
             return terrainZ;
         }
     }

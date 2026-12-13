@@ -135,17 +135,17 @@ public class SacredValleyFactionsTests
 
         var day = engine.GetNpcSnapshots().First(n => n.NpcId == SacredValleyNpcCatalog.WeiTeacherId);
         Assert.Equal(NpcDutyKinds.Teach, day.CurrentDuty);
-        Assert.True(MathF.Abs(day.X - 5f) < 1.2f && MathF.Abs(day.Y - (-4f)) < 1.2f);
+        Assert.True(MathF.Abs(day.X - 3f) < 1.2f && MathF.Abs(day.Y - 2f) < 1.2f);
 
         engine.SetWorldTimeOfDayHours(22f);
-        for (var i = 0; i < 400; i++)
+        for (var i = 0; i < 500; i++)
         {
             engine.StepOnce();
         }
 
         var night = engine.GetNpcSnapshots().First(n => n.NpcId == SacredValleyNpcCatalog.WeiTeacherId);
         Assert.Equal(NpcDutyKinds.Sleep, night.CurrentDuty);
-        Assert.True(MathF.Abs(night.X - (-5f)) < 0.35f && MathF.Abs(night.Y - 2f) < 0.35f);
+        Assert.True(MathF.Abs(night.X - (-9f)) < 0.35f && MathF.Abs(night.Y - 0f) < 0.35f);
     }
 
     [Fact]
@@ -156,6 +156,16 @@ public class SacredValleyFactionsTests
         Assert.NotEmpty(weiTiles);
         Assert.All(weiTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, t.ZoneId));
         Assert.All(liTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Li, t.ZoneId));
+        // Wei village: spiral center tower + ring + connected corner towers + forest.
+        Assert.True(weiTiles.Count > liTiles.Count + 100);
+        Assert.Contains(weiTiles, t => t.TileX == 0 && t.TileY == 0 && t.Z >= 6.5f);
+        // First spiral stair is mid-south (just inside the door), not a corner.
+        Assert.Contains(weiTiles, t =>
+            t.TileX == 0 && t.TileY == -1 && t.TileType == WorldTileTypes.StairsSouth && t.Z < 0.5f);
+        Assert.DoesNotContain(weiTiles, t =>
+            t.TileX == 1 && t.TileY == 1 && t.TileType == WorldTileTypes.StairsNorth && t.Z < 0.5f);
+        Assert.Contains(weiTiles, t => WorldTileTypes.IsNaturalProp(t.TileType));
+        Assert.Equal(weiTiles.Count, SacredValleyZoneCatalog.BuildWeiVillage().Count);
 
         var weiAura = SacredValleyZoneCatalog.BuildZoneAuraSources(SacredValleyZoneCatalog.Ids.Wei);
         Assert.Contains(weiAura, a => a.Aspect == AuraAspects.Light || a.Aspect == AuraAspects.Dreams);
@@ -166,12 +176,74 @@ public class SacredValleyFactionsTests
     }
 
     [Fact]
+    public void WeiVillage_CornerTowersAndCenterSpiral_AreWalkable()
+    {
+        var map = new WorldMap();
+        map.LoadTiles(SacredValleyZoneCatalog.BuildWeiVillage());
+        const string zone = SacredValleyZoneCatalog.Ids.Wei;
+
+        // SW: ring (-7,-9) → east door (-8,-9) → StairsWest (-9,-9) → loft.
+        Assert.True(ClimbAlong(map, zone, -6.5f, -8.5f, dx: -0.08f, dy: 0f, minZGain: 0.7f), "SW corner tower");
+        Assert.True(ClimbAlong(map, zone, 6.5f, -8.5f, dx: 0.08f, dy: 0f, minZGain: 0.7f), "SE corner tower");
+        Assert.True(ClimbAlong(map, zone, -8.5f, 6.5f, dx: 0f, dy: 0.08f, minZGain: 0.7f), "NW corner tower");
+        Assert.True(ClimbAlong(map, zone, 6.5f, 9.5f, dx: 0.08f, dy: 0f, minZGain: 0.7f), "NE corner tower");
+
+        // Center: south door (0,-2) → mid-side StairsSouth (0,-1) → landing (0,0).
+        Assert.True(map.CanStandAt(zone, 0.5f, -1.5f, 0f, out var doorZ));
+        Assert.True(ClimbAlong(map, zone, 0.5f, -1.2f, dx: 0f, dy: 0.05f, minZGain: 0.7f, startZ: doorZ), "center spiral");
+    }
+
+    private static bool ClimbAlong(
+        WorldMap map,
+        string zone,
+        float startX,
+        float startY,
+        float dx,
+        float dy,
+        float minZGain,
+        float? startZ = null)
+    {
+        var z = startZ ?? 0f;
+        if (!map.CanStandAt(zone, startX, startY, z, out z))
+        {
+            return false;
+        }
+
+        var x = startX;
+        var y = startY;
+        var baseZ = z;
+        for (var i = 0; i < 60; i++)
+        {
+            var (nx, ny, nz) = map.ResolveMovement(zone, x, y, z, x + dx, y + dy);
+            if (MathF.Abs(nx - x) < 0.001f && MathF.Abs(ny - y) < 0.001f && MathF.Abs(nz - z) < 0.001f)
+            {
+                return nz - baseZ >= minZGain;
+            }
+
+            x = nx;
+            y = ny;
+            z = nz;
+            if (z - baseZ >= minZGain)
+            {
+                return true;
+            }
+        }
+
+        return z - baseZ >= minZGain;
+    }
+
+    [Fact]
     public void SacredValleyNpcCatalog_HasTeachersWithHomesAndSleep()
     {
         var npcs = SacredValleyNpcCatalog.BuildAll();
-        Assert.True(npcs.Count >= 14);
+        Assert.True(npcs.Count >= 17);
         Assert.Contains(npcs, n => n.Role == NpcRoles.CrafterTeacher && n.TeachRecipeIds is { Count: > 0 });
         Assert.Contains(npcs, n => n.Role == NpcRoles.SacredArtsTeacher && n.TeachTechniqueIds is { Count: > 0 });
+        Assert.Contains(npcs, n => n.Id == SacredValleyNpcCatalog.WeiGateWatchId && n.Role == NpcRoles.Guard);
+        Assert.Equal(6, npcs.Count(n => n.ZoneId == SacredValleyZoneCatalog.Ids.Wei));
+        var wildlife = SacredBeastCatalog.BuildWeiWildlife();
+        Assert.True(wildlife.Count >= 6);
+        Assert.All(wildlife, n => Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, n.ZoneId));
         Assert.All(npcs, n =>
         {
             Assert.Contains(n.Schedule, e => e.DutyKind == NpcDutyKinds.Sleep);
@@ -198,8 +270,8 @@ public class SacredValleyFactionsTests
             ZoneId = SacredValleyZoneCatalog.Ids.Wei,
             ClanId = AffiliationCatalog.Ids.Clanless,
             // Teachers spawn at Home until they walk to the Teach post — stand at home for the lesson.
-            X = -5f,
-            Y = 2f,
+            X = -9f,
+            Y = 0f,
             ResonanceSeed = 3,
             ActiveCoreId = coreId,
             Cores =

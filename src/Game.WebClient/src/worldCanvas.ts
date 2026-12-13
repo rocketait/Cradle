@@ -655,11 +655,17 @@ export class WorldCanvasRenderer {
         this.forgedConstructs = snapshot.forgedConstructs ?? [];
         this.rulerZones = snapshot.rulerZones ?? [];
         this.worldFields = snapshot.worldFields ?? [];
-        this.worldTiles = snapshot.worldTiles ?? [];
+        // null/omitted worldTiles = unchanged (server omits static geometry most ticks to cut Wei bandwidth).
+        if (Array.isArray(snapshot.worldTiles)) {
+            this.worldTiles = snapshot.worldTiles;
+        }
         this.damageEvents = snapshot.damageEvents ?? [];
         this.worldContainers = snapshot.worldContainers ?? [];
         this.npcs = snapshot.npcs ?? [];
-        this.syncTerrainOverrides(snapshot.terrainVertices);
+        // null/omitted terrainVertices = unchanged; [] clears sculpt overrides for this neighborhood.
+        if (Array.isArray(snapshot.terrainVertices)) {
+            this.syncTerrainOverrides(snapshot.terrainVertices);
+        }
 
         const seenIds = new Set<string>();
 

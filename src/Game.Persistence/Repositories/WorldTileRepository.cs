@@ -114,6 +114,24 @@ public sealed class WorldTileRepository : IWorldTileRepository
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<int> DeleteByZoneAsync(string zoneId, CancellationToken cancellationToken = default)
+    {
+        var normalized = string.IsNullOrWhiteSpace(zoneId) ? "StartingValley_Center" : zoneId.Trim();
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var existing = await db.WorldTiles
+            .Where(t => t.ZoneId == normalized)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (existing.Count == 0)
+        {
+            return 0;
+        }
+
+        db.WorldTiles.RemoveRange(existing);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return existing.Count;
+    }
+
     public async Task<bool> SeedZoneIfEmptyAsync(
         string zoneId,
         IReadOnlyList<WorldTile> starterTiles,

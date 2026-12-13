@@ -64,6 +64,11 @@ public sealed partial class TickEngine
     private readonly List<WorldTile> _dirtyUpsertedTiles = new();
     private readonly List<(string ZoneId, int TileX, int TileY, float Z)> _dirtyDeletedTiles = new();
     private readonly List<TerrainVertex> _dirtyTerrainVertices = new();
+    /// <summary>
+    /// Bumped whenever world tiles/terrain change so per-tick broadcasts can omit static geometry
+    /// until a player's cached version is stale (Wei-sized neighborhoods are ~90KB JSON otherwise).
+    /// </summary>
+    private long _worldGeometryVersion;
     private readonly SpatialGrid _spatialGrid = new();
     private readonly VitalAuraField _auraField;
     private readonly StageRuleSetRegistry _stageRules;
@@ -118,6 +123,7 @@ public sealed partial class TickEngine
         {
             _worldMap.LoadTiles(tiles);
             SyncAuraFloraSourcesLocked();
+            _worldGeometryVersion++;
         }
     }
 
@@ -152,7 +158,9 @@ public sealed partial class TickEngine
                     WorldTileTypes.ResolveGroundedPropZ(normalized, z, groundZ));
             }
 
-            return _worldMap.SetTile(zoneId, tileX, tileY, placeZ, tileType);
+            var placed = _worldMap.SetTile(zoneId, tileX, tileY, placeZ, tileType);
+            _worldGeometryVersion++;
+            return placed;
         }
     }
 
@@ -164,6 +172,7 @@ public sealed partial class TickEngine
         lock (_simLock)
         {
             _worldMap.LoadTerrainVertices(vertices);
+            _worldGeometryVersion++;
         }
     }
 
@@ -216,6 +225,7 @@ public sealed partial class TickEngine
         lock (_simLock)
         {
             var result = _worldMap.SculptTerrain(zoneId, centerX, centerY, mode, targetZ);
+            _worldGeometryVersion++;
 
             foreach (var player in _players.Values)
             {
@@ -2448,7 +2458,8 @@ public sealed partial class TickEngine
                 return null;
             }
 
-            return BuildSnapshotLocked(viewer, tick);
+            // Hub/action replies always include static geometry so build/break/sculpt feel immediate.
+            return BuildSnapshotLocked(viewer, tick, forceStaticGeometry: true);
         }
     }
 
@@ -2465,7 +2476,8 @@ public sealed partial class TickEngine
             var results = new List<(string, WorldStateSnapshot)>(_players.Count);
             foreach (var player in _players.Values)
             {
-                results.Add((player.Session.ConnectionId, BuildSnapshotLocked(player, tick)));
+                // Per-tick broadcast omits unchanged WorldTiles/TerrainVertices (see BuildSnapshotLocked).
+                results.Add((player.Session.ConnectionId, BuildSnapshotLocked(player, tick, forceStaticGeometry: false)));
             }
 
             return results;
@@ -4036,6 +4048,7 @@ public sealed partial class TickEngine
             updated is not null)
         {
             _dirtyUpsertedTiles.Add(updated);
+            _worldGeometryVersion++;
             healed = true;
             tile = updated;
         }
@@ -4046,6 +4059,7 @@ public sealed partial class TickEngine
             promoted is not null)
         {
             _dirtyUpsertedTiles.Add(promoted);
+            _worldGeometryVersion++;
             healed = true;
         }
 
@@ -4772,6 +4786,7 @@ public sealed partial class TickEngine
         if (destroyed)
         {
             _dirtyDeletedTiles.Add((tile.ZoneId, tile.TileX, tile.TileY, tile.Z));
+            _worldGeometryVersion++;
             if (affected is not null)
             {
                 SpawnDestructionLootLocked(affected, attackAspect, striker);
@@ -4780,6 +4795,7 @@ public sealed partial class TickEngine
         else if (affected is not null)
         {
             _dirtyUpsertedTiles.Add(affected);
+            _worldGeometryVersion++;
         }
 
         var tag = destroyed ? "BROKEN!" : effTag;
@@ -4819,6 +4835,7 @@ public sealed partial class TickEngine
         if (cratered && crateredVertex is not null)
         {
             _dirtyTerrainVertices.Add(crateredVertex);
+            _worldGeometryVersion++;
             // Smoothly settle any player standing right on the newly cratered patch!
             foreach (var p in _players.Values)
             {
@@ -5076,7 +5093,7 @@ public sealed partial class TickEngine
         player.IsDirtyForPersistence = true;
     }
 
-    private WorldStateSnapshot BuildSnapshotLocked(SimulatedPlayer viewer, long tick)
+    private WorldStateSnapshot BuildSnapshotLocked(SimulatedPlayer viewer, long tick, bool forceStaticGeometry)
     {
         var ruleSet = _stageRules.Resolve(viewer.Character.Stage);
         var nearbyConnections = _spatialGrid.GetNearbyConnections(
@@ -5328,8 +5345,29 @@ public sealed partial class TickEngine
             }
         }
 
-        var visibleTiles = _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
-        var visibleTerrain = _worldMap.GetTerrainVerticesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
+        // Static geometry (tiles + sculpted terrain) dominates Wei-sized payloads (~90KB JSON / tick).
+        // Omit when unchanged; client keeps the previous arrays. Always send on force / zone·chunk change /
+        // geometry version bump / ~1s refresh so reconnects and combat edits stay correct.
+        var refreshEvery = Math.Max(10, TickRatePerSecond);
+        var includeStaticGeometry =
+            forceStaticGeometry
+            || !string.Equals(viewer.LastStaticGeometryZoneId, ch.ZoneId, StringComparison.Ordinal)
+            || viewer.LastStaticGeometryChunk != viewer.CurrentChunk
+            || viewer.LastStaticGeometryVersion != _worldGeometryVersion
+            || tick - viewer.LastStaticGeometryTick >= refreshEvery;
+
+        IReadOnlyList<WorldTileSnapshot>? visibleTiles = null;
+        IReadOnlyList<TerrainVertexSnapshot>? visibleTerrain = null;
+        if (includeStaticGeometry)
+        {
+            visibleTiles = _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
+            // Empty array (not null) means "clear overrides"; null on the wire means "unchanged".
+            visibleTerrain = _worldMap.GetTerrainVerticesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
+            viewer.LastStaticGeometryZoneId = ch.ZoneId;
+            viewer.LastStaticGeometryChunk = viewer.CurrentChunk;
+            viewer.LastStaticGeometryVersion = _worldGeometryVersion;
+            viewer.LastStaticGeometryTick = tick;
+        }
 
         List<DamageEventSnapshot>? visibleDamageEvents = null;
         foreach (var ev in _damageEvents)
@@ -5359,7 +5397,7 @@ public sealed partial class TickEngine
             RulerZones: visibleRulerZones,
             WorldFields: visibleWorldFields,
             WorldTiles: visibleTiles,
-            TerrainVertices: visibleTerrain.Count > 0 ? visibleTerrain : null,
+            TerrainVertices: visibleTerrain,
             DamageEvents: visibleDamageEvents,
             WorldContainers: visibleWorldContainers.Count > 0 ? visibleWorldContainers : null,
             Npcs: visibleNpcs.Count > 0 ? visibleNpcs : null,
@@ -5435,6 +5473,11 @@ public sealed partial class TickEngine
         /// <summary>Accumulates while recovering from elevated channel heat toward Channel Toughness XP.</summary>
         public float ChannelToughnessXpAccumulator { get; set; }
         public bool IsDirtyForPersistence { get; set; }
+        /// <summary>Last zone that received a full WorldTiles/TerrainVertices payload.</summary>
+        public string? LastStaticGeometryZoneId { get; set; }
+        public ChunkCoord LastStaticGeometryChunk { get; set; } = new(int.MinValue, int.MinValue);
+        public long LastStaticGeometryVersion { get; set; } = -1;
+        public long LastStaticGeometryTick { get; set; } = -10_000;
     }
 
     private sealed class ActiveStrikerEffect

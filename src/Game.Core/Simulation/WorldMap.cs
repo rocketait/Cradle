@@ -927,8 +927,13 @@ public sealed class WorldMap
                         ? WorldTileTypes.RailingHeight
                         : WorldTileTypes.WallHeight;
 
-                    // Block when player's elevation overlaps this wall/railing's vertical span [tile.Z, tile.Z + height).
-                    if (standingZ >= tile.Z - 0.18f && standingZ < tile.Z + blockerHeight - 0.12f)
+                    // Natural props use grounded world Z (legacy Z=0 basin/hill flora); walls use stored Z.
+                    var blockerZ = WorldTileTypes.IsNaturalProp(tile.TileType)
+                        ? GetPropWorldZ(tile)
+                        : tile.Z;
+
+                    // Block when player's elevation overlaps this wall/railing's vertical span [blockerZ, blockerZ + height).
+                    if (standingZ >= blockerZ - 0.18f && standingZ < blockerZ + blockerHeight - 0.12f)
                     {
                         return true;
                     }

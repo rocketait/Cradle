@@ -16,6 +16,11 @@ public interface IWorldTileRepository
     Task DeleteAsync(string zoneId, int tileX, int tileY, float z, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Removes every tile in a zone (used for one-shot redesign reseeds such as Wei village v2).
+    /// </summary>
+    Task<int> DeleteByZoneAsync(string zoneId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Seeds starter world structures only when no tiles exist yet in SQL for that zone.
     /// </summary>
     Task<bool> SeedZoneIfEmptyAsync(

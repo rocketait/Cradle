@@ -10,7 +10,8 @@ namespace Game.Server.Services;
 
 /// <summary>
 /// Hosted service that drives <see cref="TickEngine"/> at its configured fixed tick rate,
-/// broadcasts stage-filtered 3x3 chunk <see cref="WorldStateSnapshot"/> packets per tick,
+/// broadcasts stage-filtered 3x3 chunk <see cref="WorldStateSnapshot"/> packets per tick
+/// (static WorldTiles/TerrainVertices are omitted when unchanged — see TickEngine),
 /// checkpoints moved character coordinates into the write-behind cache, and broadcasts
 /// a <see cref="ServerStatusSnapshot"/> heartbeat once every second.
 /// </summary>
