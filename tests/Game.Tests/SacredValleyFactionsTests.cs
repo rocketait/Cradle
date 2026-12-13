@@ -156,9 +156,11 @@ public class SacredValleyFactionsTests
         Assert.NotEmpty(weiTiles);
         Assert.All(weiTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, t.ZoneId));
         Assert.All(liTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Li, t.ZoneId));
-        // Wei village: tall center tower + ring + grounded forest (far denser than generic clan camp).
+        // Wei village: spiral center tower + ring + connected corner towers + forest.
         Assert.True(weiTiles.Count > liTiles.Count + 100);
-        Assert.Contains(weiTiles, t => t.TileX == 0 && t.TileY == 0 && t.Z >= 3.5f);
+        Assert.Contains(weiTiles, t => t.TileX == 0 && t.TileY == 0 && t.Z >= 6.5f);
+        Assert.Contains(weiTiles, t => t.TileType is WorldTileTypes.StairsNorth or WorldTileTypes.StairsEast
+            or WorldTileTypes.StairsSouth or WorldTileTypes.StairsWest);
         Assert.Contains(weiTiles, t => WorldTileTypes.IsNaturalProp(t.TileType));
         Assert.Equal(weiTiles.Count, SacredValleyZoneCatalog.BuildWeiVillage().Count);
 

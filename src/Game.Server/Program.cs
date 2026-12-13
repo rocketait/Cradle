@@ -183,16 +183,15 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync("StarterHitchPostsSeeded", "true");
     }
 
-    // One-shot Wei village v2: replace sparse/floating camp with grounded tower + ring + forest.
-    var weiVillageFlag = await configRepository.GetValueAsync("WeiVillageV2Seeded");
-    var seededWeiVillage = 0;
+    // One-shot Wei village redesign reseeds (latest flag wins for live Mars DBs).
+    var weiVillageFlag = await configRepository.GetValueAsync("WeiVillageV3Seeded");
     if (!string.Equals(weiVillageFlag, "true", StringComparison.OrdinalIgnoreCase))
     {
         await worldTileRepository.DeleteByZoneAsync(SacredValleyZoneCatalog.Ids.Wei);
-        var weiTiles = SacredValleyZoneCatalog.BuildWeiVillage();
-        seededWeiVillage = await worldTileRepository.SeedMissingTilesAsync(
+        await worldTileRepository.SeedMissingTilesAsync(
             SacredValleyZoneCatalog.Ids.Wei,
-            weiTiles);
+            SacredValleyZoneCatalog.BuildWeiVillage());
+        await configRepository.SetValueAsync("WeiVillageV3Seeded", "true");
         await configRepository.SetValueAsync("WeiVillageV2Seeded", "true");
         await configRepository.SetValueAsync("WeiHeartLandmarksSeeded", "true");
         await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Wei}", "true");
