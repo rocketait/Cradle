@@ -181,12 +181,14 @@ public class SacredValleyFactionsTests
         Assert.True(kazanTiles.Count > liTiles.Count);
         Assert.True(weiTiles.Count > kazanTiles.Count + 50);
         Assert.Contains(kazanTiles, t =>
-            t.TileX == -2 && t.TileY == 4 && t.TileType == WorldTileTypes.StoneFloor);
+            t.TileX == -2 && t.TileY == 4 && t.TileType == WorldTileTypes.StoneFloor && t.Z == 0f);
         Assert.Contains(kazanTiles, t =>
-            t.TileX == -8 && t.TileY == 0 && t.TileType == WorldTileTypes.StoneFloor); // main adit
+            t.TileX == -4 && t.TileY == 0 && t.TileType == WorldTileTypes.StairsEast && t.Z == -1f); // adit stairs
         Assert.Contains(kazanTiles, t =>
-            t.TileX == -11 && t.TileY == 0 && t.TileType == WorldTileTypes.StoneFloor); // Heartstone
-        Assert.Contains(kazanTiles, t => t.Z >= 0.9f && t.TileType == WorldTileTypes.StoneWall); // cliff mass
+            t.TileX == -8 && t.TileY == 0 && t.TileType == WorldTileTypes.StoneFloor && t.Z == -1f); // undercroft gallery
+        Assert.Contains(kazanTiles, t =>
+            t.TileX == -11 && t.TileY == 0 && t.TileType == WorldTileTypes.StoneFloor && t.Z == -1f); // Heartstone
+        Assert.Contains(kazanTiles, t => t.Z >= 0.9f && t.TileType == WorldTileTypes.StoneWall); // undercroft roof / cliff
         Assert.Contains(kazanTiles, t => WorldTileTypes.IsNaturalProp(t.TileType));
         Assert.NotEmpty(SacredValleyZoneCatalog.BuildKazanVillagePads());
 
@@ -206,21 +208,53 @@ public class SacredValleyFactionsTests
         map.LoadTerrainVertices(SacredValleyZoneCatalog.BuildKazanVillagePads());
         const string zone = SacredValleyZoneCatalog.Ids.Kazan;
 
-        // Mira dugout door (-2,5) and interior (-2,4) share pad Z 0.
+        // Mira dugout door (-2,5) and interior (-2,4) share surface pad Z 0.
         Assert.True(map.CanStandAt(zone, -1.5f, 5.5f, 0f, out var doorZ));
         Assert.True(map.CanStandAt(zone, -1.5f, 4.5f, doorZ, out var insideZ));
         Assert.True(MathF.Abs(insideZ - doorZ) <= WorldMap.MaxStepHeight);
 
-        // Plaza → adit mouth → gallery → Heartstone chamber.
-        Assert.True(map.CanStandAt(zone, -3.5f, 0.5f, 0f, out var mouthZ));
-        Assert.True(map.CanStandAt(zone, -8.5f, 0.5f, mouthZ, out var galleryZ));
-        Assert.True(map.CanStandAt(zone, -10.5f, 0.5f, galleryZ, out var heartZ));
-        Assert.True(MathF.Abs(heartZ - mouthZ) <= WorldMap.MaxStepHeight);
+        // Plaza → StairsEast adit → undercroft gallery → Heartstone (walk west down the ramp).
+        // Step in ~0.2 X increments so each stair height delta stays within MaxStepHeight.
+        var z = 0f;
+        foreach (var x in new[] { -2.5f, -3.05f, -3.25f, -3.45f, -3.65f, -3.85f, -3.95f, -4.5f, -8.5f, -10.5f })
+        {
+            Assert.True(map.CanStandAt(zone, x, 0.5f, z, out z), $"adit path blocked at x={x} fromZ={z}");
+        }
 
-        // Flat dugout pads; raised mountain mass outside the cut.
+        Assert.True(z <= -0.9f);
+
+        // Contiguous surface terrace under dugouts; mountain plateau over undercroft (not flat pads at Z0).
         Assert.Equal(0f, map.GetTerrainVertexZ(zone, -2, 5));
-        Assert.Equal(0f, map.GetTerrainVertexZ(zone, -1, 4));
-        Assert.True(map.GetTerrainVertexZ(zone, -13, 6) >= 1f);
+        Assert.Equal(0f, map.GetTerrainVertexZ(zone, 5, 6));
+        Assert.Equal(0f, map.GetTerrainVertexZ(zone, 0, 0));
+        Assert.True(map.GetTerrainVertexZ(zone, -10, 0) >= 1.4f);
+        Assert.True(map.GetTerrainSlopeMagnitude(zone, 0.5f, 0.5f) <= 0.05f);
+        Assert.True(map.GetTerrainSlopeMagnitude(zone, 5.5f, 6.5f) <= 0.05f);
+    }
+
+    [Fact]
+    public void KazanVillage_SurfaceBuildingsShareFlatPad_UndercroftIsBelowMountain()
+    {
+        var tiles = SacredValleyZoneCatalog.BuildKazanVillage();
+        var pads = SacredValleyZoneCatalog.BuildKazanVillagePads();
+        var map = new WorldMap();
+        map.LoadTiles(tiles);
+        map.LoadTerrainVertices(pads);
+        const string zone = SacredValleyZoneCatalog.Ids.Kazan;
+
+        // Surface architecture sits on Z=0; deep halls sit at Z=-1 under raised rock.
+        Assert.All(
+            tiles.Where(t => t.TileX >= -3 && t.TileX <= 6 && t.TileY >= -5 && t.TileY <= 9 &&
+                             WorldTileTypes.IsFloor(t.TileType)),
+            t => Assert.Equal(0f, t.Z));
+        Assert.Contains(tiles, t => t.TileX == -10 && t.TileY == -4 && t.TileType == WorldTileTypes.StoneFloor && t.Z == -1f);
+        Assert.True(map.GetTerrainHeight(zone, -10.5f, 0.5f) >= 1.4f);
+        Assert.True(map.GetTerrainHeight(zone, -10.5f, 0.5f) - (-1f) >= 1f);
+
+        // Ressa / Tam / Pell homes are on the flat terrace (not west mountain slope).
+        Assert.True(map.CanStandAt(zone, 5.5f, 6.5f, 0f, out _));
+        Assert.True(map.CanStandAt(zone, 2.5f, 5.5f, 0f, out _));
+        Assert.True(map.CanStandAt(zone, 5.5f, 3.5f, 0f, out _));
     }
 
     [Fact]

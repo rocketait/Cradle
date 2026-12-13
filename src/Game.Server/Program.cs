@@ -200,8 +200,10 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Wei}", "true");
     }
 
-    // One-shot Kazan mountain mine + dugouts + flattened pads (does not touch Wei/Li tiles).
-    var kazanVillageFlag = await configRepository.GetValueAsync("KazanVillageV2Seeded");
+    // One-shot Kazan flat terrace + undercroft mine (does not touch Wei/Li tiles).
+    // V3: contiguous Z=0 pads under surface buildings; deep gallery/forge/Heartstone at Z=-1
+    // with StairsEast at the adit (stops large chambers sitting on slope cuts).
+    var kazanVillageFlag = await configRepository.GetValueAsync("KazanVillageV3Seeded");
     if (!string.Equals(kazanVillageFlag, "true", StringComparison.OrdinalIgnoreCase))
     {
         await worldTileRepository.DeleteByZoneAsync(SacredValleyZoneCatalog.Ids.Kazan);
@@ -210,6 +212,18 @@ await using (var scope = app.Services.CreateAsyncScope())
             SacredValleyZoneCatalog.BuildKazanVillage());
         await worldTileRepository.UpsertTerrainVerticesAsync(
             SacredValleyZoneCatalog.BuildKazanVillagePads());
+
+        // Zone delete wipes path-network roads/signs; re-attach Kazan corridors even when
+        // SacredValleyPathNetworkV1Seeded is already true on live DBs.
+        if (SacredValleyPathNetworkCatalog.BuildAllTilesByZone()
+            .TryGetValue(SacredValleyZoneCatalog.Ids.Kazan, out var kazanPathTiles))
+        {
+            await worldTileRepository.SeedMissingTilesAsync(
+                SacredValleyZoneCatalog.Ids.Kazan,
+                kazanPathTiles);
+        }
+
+        await configRepository.SetValueAsync("KazanVillageV3Seeded", "true");
         await configRepository.SetValueAsync("KazanVillageV2Seeded", "true");
         await configRepository.SetValueAsync("KazanVillageV1Seeded", "true");
         await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Kazan}", "true");

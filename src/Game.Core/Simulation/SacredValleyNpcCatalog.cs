@@ -186,19 +186,21 @@ public static class SacredValleyNpcCatalog
             "#bbf7d0",
             "Fen says practice the posts before the kettle. Markuth says practice the bowl before the posts."),
 
-        // --- Kazan Clan (W — dugouts + mine gallery into Mount Venture) ---
+        // --- Kazan Clan (W — flat terrace dugouts + undercroft gallery into Mount Venture) ---
         Teacher(
             KazanCrafterId, "kazan-crafter-orepit", "Orepit Jor", NpcRoles.CrafterTeacher,
             SacredValleyZoneCatalog.Ids.Kazan, homeX: -8f, homeY: -2f, teachX: -9.5f, teachY: -4f,
             "#b45309", "⛏️",
-            "We sleep in the stone we work. Forge patterns stay in the mountain unless I share them.",
+            "We sleep under the stone we work. Stairs at the adit drop you into the forge spur — patterns stay in the mountain unless I share them.",
             recipes: ["combine-hafted-spear", "combine-hafted-cleaver"],
-            techniques: null, cycling: null, clanId: null, schoolId: null),
+            techniques: null, cycling: null, clanId: null, schoolId: null,
+            homeZ: SacredValleyZoneCatalog.ResolveKazanMineZ(),
+            teachZ: SacredValleyZoneCatalog.ResolveKazanMineZ()),
         Teacher(
             KazanTeacherId, "kazan-teacher-heartstone", "Heartstone Elder Brann", NpcRoles.SacredArtsTeacher,
             SacredValleyZoneCatalog.Ids.Kazan, homeX: -8f, homeY: 2f, teachX: -10.5f, teachY: 0f,
             "#92400e", "🪨",
-            "Mountain's Heart is Earth through bone — dugouts and deep galleries. Dip Mira's bowl, walk your type, tithe ore, then the hammer lesson.",
+            "Mountain's Heart is Earth through bone — flat dugouts above, Heartstone undercroft below. Dip Mira's bowl, walk your type, tithe ore, then the hammer lesson.",
             recipes: null,
             techniques:
             [
@@ -207,13 +209,17 @@ public static class SacredValleyNpcCatalog
             ],
             cycling: [CyclingTechniques.PurificationWheel, CyclingTechniques.Wellspring, CyclingTechniques.StillWater],
             clanId: AffiliationCatalog.Ids.Kazan, schoolId: null,
-            quests: ["kazan-join-ore-tithe", "kazan-lesson-stone-hammer"]),
+            quests: ["kazan-join-ore-tithe", "kazan-lesson-stone-hammer"],
+            homeZ: SacredValleyZoneCatalog.ResolveKazanMineZ(),
+            teachZ: SacredValleyZoneCatalog.ResolveKazanMineZ()),
         Villager(
             KazanVillagerId, "kazan-villager-mira", "Mira Kazan",
             SacredValleyZoneCatalog.Ids.Kazan, homeX: -2f, homeY: 4f, workX: 0f, workY: 1f,
             "#fdba74",
-            "Family dugout holds the chest and the bowl. Eat, dip madra, then follow your type before Brann's tithe in the Heartstone chamber.",
-            quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.KazanMadraBowlId)),
+            "Family dugout holds the chest and the bowl. Eat, dip madra, then follow your type before Brann's tithe down the adit stairs.",
+            quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.KazanMadraBowlId),
+            homeZ: SacredValleyZoneCatalog.ResolveKazanPadZ(-2, 4),
+            workZ: SacredValleyZoneCatalog.ResolveKazanPadZ(0, 1)),
         new NpcDefinition(
             Id: KazanGateWatchId,
             TemplateId: "kazan-guard-durn",
@@ -222,7 +228,7 @@ public static class SacredValleyNpcCatalog
             ZoneId: SacredValleyZoneCatalog.Ids.Kazan,
             HomeX: 0f,
             HomeY: 8f,
-            HomeZ: 0f,
+            HomeZ: SacredValleyZoneCatalog.ResolveKazanPadZ(0, 8),
             MaxHealth: 115f,
             IsHostile: false,
             CanTalk: true,
@@ -231,29 +237,35 @@ public static class SacredValleyNpcCatalog
             OfferedQuestIds: [],
             Schedule:
             [
-                new NpcScheduleEntry(6f, 14f, NpcDutyKinds.GuardPost, 0f, 8.5f, 0f),
-                new NpcScheduleEntry(14f, 22f, NpcDutyKinds.Patrol, -4f, 0f, 0f),
-                new NpcScheduleEntry(22f, 6f, NpcDutyKinds.Sleep, 0f, 8f, 0f)
+                new NpcScheduleEntry(6f, 14f, NpcDutyKinds.GuardPost, 0f, 8.5f, SacredValleyZoneCatalog.ResolveKazanPadZ(0, 8)),
+                new NpcScheduleEntry(14f, 22f, NpcDutyKinds.Patrol, -3.5f, 0f, SacredValleyZoneCatalog.ResolveKazanPadZ(-3, 0)),
+                new NpcScheduleEntry(22f, 6f, NpcDutyKinds.Sleep, 0f, 8f, SacredValleyZoneCatalog.ResolveKazanPadZ(0, 8))
             ],
-            Greeting: "Plaza in the cut, adit west into Venture, road north. Homes are dug into the mountain — mind the mouth lintel.",
+            Greeting: "Flat terrace dugouts, adit stairs west into Venture undercroft, road north. Mind the mouth lintel — the deep halls sit under the rock.",
             IconGlyph: "🛡️",
             ColorHex: "#b45309"),
         Villager(
             KazanAuntId, "kazan-villager-ressa", "Aunt Stonekettle Ressa",
-            SacredValleyZoneCatalog.Ids.Kazan, homeX: -7f, homeY: 5f, workX: -2f, workY: 0f,
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: 5f, homeY: 6f, workX: -2f, workY: 0f,
             "#f59e0b",
-            "Stew for miners in a rock kitchen. Mira keeps the bowl; I keep the pot warm against the stone."),
+            "Stew for miners in a rock kitchen on the flat pad. Mira keeps the bowl; I keep the pot warm against the stone.",
+            homeZ: SacredValleyZoneCatalog.ResolveKazanPadZ(5, 6),
+            workZ: SacredValleyZoneCatalog.ResolveKazanPadZ(-2, 0)),
         Villager(
             KazanCousinId, "kazan-villager-tam", "Cousin Tam the Ore-Sorter",
-            SacredValleyZoneCatalog.Ids.Kazan, homeX: 2f, homeY: 6f, workX: 5f, workY: 0f,
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: 2f, homeY: 5f, workX: 5f, workY: 0f,
             "#d97706",
             "Sort grit from heartstone at the yard. Bring me a stone chip if you want something to do with your hands.",
-            quests: ["kazan-sort-ore"]),
+            quests: ["kazan-sort-ore"],
+            homeZ: SacredValleyZoneCatalog.ResolveKazanPadZ(2, 5),
+            workZ: SacredValleyZoneCatalog.ResolveKazanPadZ(5, 0)),
         Villager(
             KazanApprenticeId, "kazan-villager-pell", "Apprentice Pell",
             SacredValleyZoneCatalog.Ids.Kazan, homeX: 5f, homeY: 3f, workX: -1f, workY: -4f,
             "#fbbf24",
-            "Bunk in the east bank dugout. Practice the south niches, then Orepit's forge spur — bowl first, always."),
+            "Bunk in the east bank dugout. Practice the south niches, then Orepit's forge undercroft — bowl first, always.",
+            homeZ: SacredValleyZoneCatalog.ResolveKazanPadZ(5, 3),
+            workZ: SacredValleyZoneCatalog.ResolveKazanPadZ(-1, -4)),
 
         // --- Heaven's Glory (Mt Samara) ---
         Teacher(
@@ -669,10 +681,12 @@ public static class SacredValleyNpcCatalog
         float workY,
         string color,
         string greeting,
-        IReadOnlyList<string>? quests = null)
+        IReadOnlyList<string>? quests = null,
+        float? homeZ = null,
+        float? workZ = null)
     {
-        var homeZ = GroundZ(zoneId, homeX, homeY);
-        var workZ = GroundZ(zoneId, workX, workY);
+        var resolvedHomeZ = homeZ ?? GroundZ(zoneId, homeX, homeY);
+        var resolvedWorkZ = workZ ?? GroundZ(zoneId, workX, workY);
         return new(
             Id: id,
             TemplateId: templateId,
@@ -681,7 +695,7 @@ public static class SacredValleyNpcCatalog
             ZoneId: zoneId,
             HomeX: homeX,
             HomeY: homeY,
-            HomeZ: homeZ,
+            HomeZ: resolvedHomeZ,
             MaxHealth: 70f,
             IsHostile: false,
             CanTalk: true,
@@ -690,8 +704,8 @@ public static class SacredValleyNpcCatalog
             OfferedQuestIds: quests ?? Array.Empty<string>(),
             Schedule:
             [
-                new NpcScheduleEntry(7f, 20f, NpcDutyKinds.Idle, workX, workY, workZ),
-                new NpcScheduleEntry(20f, 7f, NpcDutyKinds.Sleep, homeX, homeY, homeZ)
+                new NpcScheduleEntry(7f, 20f, NpcDutyKinds.Idle, workX, workY, resolvedWorkZ),
+                new NpcScheduleEntry(20f, 7f, NpcDutyKinds.Sleep, homeX, homeY, resolvedHomeZ)
             ],
             Greeting: greeting,
             IconGlyph: "👤",
@@ -717,10 +731,12 @@ public static class SacredValleyNpcCatalog
         string? clanId,
         string? schoolId,
         IReadOnlyList<string>? quests = null,
-        int feeScales = 0)
+        int feeScales = 0,
+        float? homeZ = null,
+        float? teachZ = null)
     {
-        var homeZ = GroundZ(zoneId, homeX, homeY);
-        var teachZ = GroundZ(zoneId, teachX, teachY);
+        var resolvedHomeZ = homeZ ?? GroundZ(zoneId, homeX, homeY);
+        var resolvedTeachZ = teachZ ?? GroundZ(zoneId, teachX, teachY);
         return new(
             Id: id,
             TemplateId: templateId,
@@ -729,7 +745,7 @@ public static class SacredValleyNpcCatalog
             ZoneId: zoneId,
             HomeX: homeX,
             HomeY: homeY,
-            HomeZ: homeZ,
+            HomeZ: resolvedHomeZ,
             MaxHealth: 90f,
             IsHostile: false,
             CanTalk: true,
@@ -738,8 +754,8 @@ public static class SacredValleyNpcCatalog
             OfferedQuestIds: quests ?? Array.Empty<string>(),
             Schedule:
             [
-                new NpcScheduleEntry(7f, 19f, NpcDutyKinds.Teach, teachX, teachY, teachZ),
-                new NpcScheduleEntry(19f, 7f, NpcDutyKinds.Sleep, homeX, homeY, homeZ)
+                new NpcScheduleEntry(7f, 19f, NpcDutyKinds.Teach, teachX, teachY, resolvedTeachZ),
+                new NpcScheduleEntry(19f, 7f, NpcDutyKinds.Sleep, homeX, homeY, resolvedHomeZ)
             ],
             Greeting: greeting,
             IconGlyph: glyph,
