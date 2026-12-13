@@ -2061,13 +2061,19 @@ async function startSignalR(): Promise<boolean> {
     hubConnection.on<WorldStateSnapshot>("ReceiveWorldState", (snapshot) => {
         recordWorldSnapshotArrival(snapshot.serverTick, snapshot.netSendStride ?? 1);
         worldCanvas.applyWorldSnapshot(snapshot);
-        const selfEntity = snapshot.entities.find((e) => e.characterId === snapshot.selfCharacterId);
-        characterWindow.applyCoreSnapshot(snapshot.selfCore, selfEntity?.stage);
-        hudWorldClock.textContent = formatWorldClock(snapshot.worldTimeOfDayHours);
-        document.body.classList.toggle(
-            "valley-night",
-            ((snapshot.worldTimeOfDayHours ?? 9) % 24) >= 20 || ((snapshot.worldTimeOfDayHours ?? 9) % 24) < 5
-        );
+        // Tile-stream drips (offset > 0) omit hot HUD fields — default worldTimeOfDayHours=0 was
+        // flickering day↔night on every slice after chunked streaming (#21).
+        const tileOnlyDrip = !!snapshot.tileStream && snapshot.tileStream.offset > 0;
+        if (!tileOnlyDrip) {
+            const selfEntity = snapshot.entities.find((e) => e.characterId === snapshot.selfCharacterId);
+            characterWindow.applyCoreSnapshot(snapshot.selfCore, selfEntity?.stage);
+            const hours = snapshot.worldTimeOfDayHours ?? 9;
+            hudWorldClock.textContent = formatWorldClock(hours);
+            document.body.classList.toggle(
+                "valley-night",
+                (hours % 24) >= 20 || (hours % 24) < 5
+            );
+        }
         // Zone only changes on enter/travel — never rebuild the select on every tick.
         if (snapshot.zoneId && snapshot.zoneId !== travelOptionsZoneId) {
             refreshTravelOptions(snapshot.zoneId);

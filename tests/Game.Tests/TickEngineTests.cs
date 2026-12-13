@@ -251,6 +251,7 @@ public sealed class TickEngineTests
             X = 0.5f,
             Y = 0.5f
         });
+        engine.SetWorldTimeOfDayHours(14.25f);
 
         engine.StepOnce();
         var first = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
@@ -275,6 +276,8 @@ public sealed class TickEngineTests
             Assert.True(snap.TileStream.Offset > 0);
             Assert.False(snap.TileStream.Replace); // follow-ups merge
             Assert.Null(snap.SelfCore); // pure drip — client keeps HUD
+            // Must carry live TOD (not default 0) or day/night flickers on every slice.
+            Assert.Equal(14.25f, snap.WorldTimeOfDayHours, 2);
             Assert.NotNull(snap.WorldTiles);
             Assert.True(snap.WorldTiles!.Count <= TickEngine.MaxWorldTilesPerMessage);
             collected += snap.WorldTiles.Count;

@@ -5501,6 +5501,8 @@ public sealed partial class TickEngine
             Entities: Array.Empty<WorldEntitySnapshot>(),
             SelfCore: null,
             WorldTiles: tiles,
+            // Keep authentic TOD on drips so older clients (or any HUD path) cannot snap to default 0 (= night).
+            WorldTimeOfDayHours: MathF.Round(_worldTimeOfDayHours, 2),
             NetSendStride: 1,
             TileStream: stream);
     }
