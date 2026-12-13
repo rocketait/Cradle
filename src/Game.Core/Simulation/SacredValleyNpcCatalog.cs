@@ -25,6 +25,11 @@ public static class SacredValleyNpcCatalog
     public static readonly Guid KazanCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000021");
     public static readonly Guid KazanTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000022");
     public static readonly Guid KazanVillagerId = Guid.Parse("a2000001-0000-4000-8000-000000000023");
+    public static readonly Guid KazanGateWatchId = Guid.Parse("a2000001-0000-4000-8000-000000000024");
+    public static readonly Guid KazanAuntId = Guid.Parse("a2000001-0000-4000-8000-000000000025");
+    public static readonly Guid KazanCousinId = Guid.Parse("a2000001-0000-4000-8000-000000000026");
+    public static readonly Guid KazanApprenticeId = Guid.Parse("a2000001-0000-4000-8000-000000000027");
+    public static readonly Guid KazanPrimerChestId = Guid.Parse("a3000001-0000-4000-8000-000000000013");
 
     public static readonly Guid GloryCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000031");
     public static readonly Guid GloryTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000032");
@@ -132,30 +137,74 @@ public static class SacredValleyNpcCatalog
             "Eat from the family chest, then dip the bowl of madra — your type comes before Venom coils.",
             quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.LiMadraBowlId)),
 
-        // --- Kazan Clan (W mines) ---
+        // --- Kazan Clan (W mines — compact village around mine plaza) ---
         Teacher(
             KazanCrafterId, "kazan-crafter-orepit", "Orepit Jor", NpcRoles.CrafterTeacher,
-            SacredValleyZoneCatalog.Ids.Kazan, homeX: -4f, homeY: 3f, teachX: 6f, teachY: -3f,
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: -7f, homeY: -1f, teachX: 7f, teachY: -1.5f,
             "#b45309", "⛏️",
             "Venture stone remembers hammers. Forge patterns stay in the mountain unless I share them.",
             recipes: ["combine-hafted-spear", "combine-hafted-cleaver"],
             techniques: null, cycling: null, clanId: null, schoolId: null),
         Teacher(
             KazanTeacherId, "kazan-teacher-heartstone", "Heartstone Elder Brann", NpcRoles.SacredArtsTeacher,
-            SacredValleyZoneCatalog.Ids.Kazan, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: -7f, homeY: 2f, teachX: 5.5f, teachY: -6f,
             "#92400e", "🪨",
-            "Mountain's Heart is Earth through bone. Tithe ore before induction — quakes come later.",
+            "Mountain's Heart is Earth through bone. Dip Mira's bowl, walk your type line, tithe ore — then ask for a hammer lesson.",
             recipes: null,
-            techniques: ["kazan-stone-hammer", "kazan-titans-shell", "kazan-obsidian-bulwark"],
-            cycling: [CyclingTechniques.PurificationWheel, CyclingTechniques.Wellspring],
+            techniques:
+            [
+                "kazan-stone-hammer", "kazan-titans-shell", "kazan-obsidian-bulwark", "kazan-tectonic-quake",
+                "pure-empty-palm", "pure-soul-cloak", "pure-hollow-aegis"
+            ],
+            cycling: [CyclingTechniques.PurificationWheel, CyclingTechniques.Wellspring, CyclingTechniques.StillWater],
             clanId: AffiliationCatalog.Ids.Kazan, schoolId: null,
-            quests: ["kazan-join-ore-tithe"]),
+            quests: ["kazan-join-ore-tithe", "kazan-lesson-stone-hammer"]),
         Villager(
             KazanVillagerId, "kazan-villager-mira", "Mira Kazan",
-            SacredValleyZoneCatalog.Ids.Kazan, homeX: -3f, homeY: 4f, workX: 0f, workY: 2f,
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: -2f, homeY: 4f, workX: 0f, workY: 1f,
             "#fdba74",
             "Family chest holds trail bread and flasks. Dip the bowl of madra, then follow your type before Brann's tithe.",
             quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.KazanMadraBowlId)),
+        new NpcDefinition(
+            Id: KazanGateWatchId,
+            TemplateId: "kazan-guard-durn",
+            Name: "Gate Watch Durn",
+            Role: NpcRoles.Guard,
+            ZoneId: SacredValleyZoneCatalog.Ids.Kazan,
+            HomeX: 0f,
+            HomeY: 8f,
+            HomeZ: GroundZ(SacredValleyZoneCatalog.Ids.Kazan, 0f, 8f),
+            MaxHealth: 115f,
+            IsHostile: false,
+            CanTalk: true,
+            OffersShop: false,
+            ShopId: null,
+            OfferedQuestIds: [],
+            Schedule:
+            [
+                new NpcScheduleEntry(6f, 14f, NpcDutyKinds.GuardPost, 0f, 8.5f, GroundZ(SacredValleyZoneCatalog.Ids.Kazan, 0f, 8.5f)),
+                new NpcScheduleEntry(14f, 22f, NpcDutyKinds.Patrol, -5f, 0f, GroundZ(SacredValleyZoneCatalog.Ids.Kazan, -5f, 0f)),
+                new NpcScheduleEntry(22f, 6f, NpcDutyKinds.Sleep, 0f, 8f, GroundZ(SacredValleyZoneCatalog.Ids.Kazan, 0f, 8f))
+            ],
+            Greeting: "Plaza south, Venture road north. Don't leave cottage doors half-buried in slope — pads are cut for a reason.",
+            IconGlyph: "🛡️",
+            ColorHex: "#b45309"),
+        Villager(
+            KazanAuntId, "kazan-villager-ressa", "Aunt Stonekettle Ressa",
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: -6f, homeY: 5f, workX: -2f, workY: 0f,
+            "#f59e0b",
+            "Stew for miners, tea for kids. Mira keeps the bowl; I keep the pot."),
+        Villager(
+            KazanCousinId, "kazan-villager-tam", "Cousin Tam the Ore-Sorter",
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: 2f, homeY: 6f, workX: 6f, workY: 1f,
+            "#d97706",
+            "Sort grit from heartstone. Bring me a stone chip if you want something to do with your hands.",
+            quests: ["kazan-sort-ore"]),
+        Villager(
+            KazanApprenticeId, "kazan-villager-pell", "Apprentice Pell",
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: 6f, homeY: 3f, workX: -5f, workY: -1f,
+            "#fbbf24",
+            "Orepit says practice the posts before the forge. Brann says practice the bowl before the posts."),
 
         // --- Heaven's Glory (Mt Samara) ---
         Teacher(
@@ -460,7 +509,8 @@ public static class SacredValleyNpcCatalog
             return chest;
         }
 
-        // Wei north cottage interior (Kelsa home ~0,9). Li/Kazan middle cottage (~-2,4).
+        // Wei north cottage interior (Kelsa home ~0,9). Li middle cottage (~-2,4).
+        // Kazan Mira cottage interior (~-2,4) — pad-flattened village keeps this cell indoors.
         return
         [
             Chest(
@@ -477,8 +527,47 @@ public static class SacredValleyNpcCatalog
                 KazanHospitalityChestId,
                 SacredValleyZoneCatalog.Ids.Kazan,
                 "Kazan Family Hospitality Chest",
-                x: -2f, y: 4f, z: GroundZ(SacredValleyZoneCatalog.Ids.Kazan, -2f, 4f))
+                x: -2f, y: 4f, z: SacredValleyZoneCatalog.ResolveKazanPadZ(-2, 4))
         ];
+    }
+
+    /// <summary>
+    /// Small stash with Mountain's Heart Primer near Mira's hearth (idempotent by stable container id).
+    /// </summary>
+    public static IReadOnlyList<InventoryContainer> BuildKazanPrimerStash()
+    {
+        var now = DateTime.UtcNow;
+        var def = ContainerTypes.GetDefaults(ContainerTypes.WorldChest);
+        var id = KazanPrimerChestId;
+        var chest = new InventoryContainer
+        {
+            Id = id,
+            OwnerCharacterId = null,
+            ContainerType = ContainerTypes.WorldChest,
+            Name = "Kazan Path Notes Stash",
+            MaxSlots = def.MaxSlots,
+            MaxWeight = def.MaxWeight,
+            MaxItemBulk = def.MaxItemBulk,
+            IsStealable = true,
+            IsPrivate = false,
+            IsEquipped = false,
+            IsFollowing = false,
+            ZoneId = SacredValleyZoneCatalog.Ids.Kazan,
+            X = -1.5f,
+            Y = 4.2f,
+            Z = SacredValleyZoneCatalog.ResolveKazanPadZ(-2, 4),
+            UpdatedAt = now
+        };
+        chest.Items.Add(new InventoryItem
+        {
+            Id = Guid.NewGuid(),
+            ContainerId = id,
+            ItemDefinitionId = "mountain-heart-primer",
+            Quantity = 1,
+            SlotIndex = 0,
+            UpdatedAt = now
+        });
+        return [chest];
     }
 
     private static NpcDefinition Villager(

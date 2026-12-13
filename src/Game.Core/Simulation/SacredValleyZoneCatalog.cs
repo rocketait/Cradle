@@ -411,6 +411,12 @@ public static class SacredValleyZoneCatalog
             return BuildWeiVillage();
         }
 
+        // Kazan gets a compact mine village with flattened pads (not the generic Z=0 camp).
+        if (string.Equals(def.ZoneId, Ids.Kazan, StringComparison.OrdinalIgnoreCase))
+        {
+            return BuildKazanVillage();
+        }
+
         // Clan/school settlements also get cottage homes for night Sleep duties.
         if (def.Kind is SacredValleyZoneKind.Clan or SacredValleyZoneKind.School)
         {
@@ -870,6 +876,264 @@ public static class SacredValleyZoneCatalog
 
     /// <summary>Legacy name — prefer <see cref="BuildWeiVillage"/>.</summary>
     public static IReadOnlyList<WorldTile> BuildWeiHeartLandmarks() => BuildWeiVillage();
+
+    /// <summary>
+    /// Kazan clan heart: compact mine plaza, family cottages, forge, and Heartstone hall.
+    /// Buildings use a single door-anchor Z (Wei watchtower pattern) and expect
+    /// <see cref="BuildKazanVillagePads"/> terrain flats so doors stay walkable on Venture slopes.
+    /// Kept smaller than Wei (no dense forest ring) for net density.
+    /// </summary>
+    public static IReadOnlyList<WorldTile> BuildKazanVillage()
+    {
+        var list = new List<WorldTile>();
+        var now = DateTime.UtcNow;
+        const string zoneId = Ids.Kazan;
+        var occupiedXy = new HashSet<(int X, int Y)>();
+        var occupiedCells = new HashSet<(int X, int Y, int ZKey)>();
+
+        void AddAbs(int x, int y, float worldZ, string type)
+        {
+            var snapped = WorldTileTypes.SnapZ(worldZ);
+            var key = (x, y, WorldTileTypes.ToZKey(snapped));
+            if (!occupiedCells.Add(key))
+            {
+                return;
+            }
+
+            var maxHp = WorldTileTypes.GetDefaultMaxHealth(type);
+            list.Add(new WorldTile
+            {
+                Id = Guid.NewGuid(),
+                ZoneId = zoneId,
+                TileX = x,
+                TileY = y,
+                Z = snapped,
+                TileType = type,
+                Health = maxHp,
+                MaxHealth = maxHp,
+                UpdatedAt = now
+            });
+            occupiedXy.Add((x, y));
+        }
+
+        void AddProp(int x, int y, string type)
+        {
+            if (occupiedXy.Contains((x, y)))
+            {
+                return;
+            }
+
+            var ground = TerrainHeightmap.EvaluateBaseZ(zoneId, x + 0.5f, y + 0.5f);
+            var placeZ = WorldTileTypes.SnapZ(WorldTileTypes.ResolveGroundedPropZ(type, 0f, ground));
+            AddAbs(x, y, placeZ, type);
+        }
+
+        // Door-anchored building: entire footprint shares one Z so interiors stay flush on slopes.
+        void AnchoredCottage(int ox, int oy, int doorDx, int doorDy, bool stone = false)
+        {
+            var doorX = ox + doorDx;
+            var doorY = oy + doorDy;
+            var padZ = ResolveKazanPadZ(doorX, doorY);
+            var wall = stone ? WorldTileTypes.StoneWall : WorldTileTypes.WoodWall;
+            var floor = stone ? WorldTileTypes.StoneFloor : WorldTileTypes.WoodFloor;
+
+            for (var x = ox; x <= ox + 2; x++)
+            {
+                for (var y = oy; y <= oy + 2; y++)
+                {
+                    var edge = x == ox || x == ox + 2 || y == oy || y == oy + 2;
+                    var door = x == doorX && y == doorY;
+                    if (edge && !door)
+                    {
+                        AddAbs(x, y, padZ, wall);
+                    }
+                    else
+                    {
+                        AddAbs(x, y, padZ, floor);
+                    }
+                }
+            }
+        }
+
+        void AnchoredHall(int minX, int maxX, int minY, int maxY, int doorMinX, int doorMaxX, int doorY)
+        {
+            var doorMidX = (doorMinX + doorMaxX) / 2;
+            var padZ = ResolveKazanPadZ(doorMidX, doorY);
+            for (var x = minX; x <= maxX; x++)
+            {
+                for (var y = minY; y <= maxY; y++)
+                {
+                    var edge = x == minX || x == maxX || y == minY || y == maxY;
+                    var door = y == doorY && x >= doorMinX && x <= doorMaxX;
+                    if (edge && !door)
+                    {
+                        AddAbs(x, y, padZ, WorldTileTypes.StoneWall);
+                    }
+                    else
+                    {
+                        AddAbs(x, y, padZ, WorldTileTypes.StoneFloor);
+                    }
+                }
+            }
+        }
+
+        // --- Mine plaza (central clearing; already ~flat at Z 0) ---
+        for (var x = -3; x <= 3; x++)
+        {
+            for (var y = -3; y <= 3; y++)
+            {
+                AddAbs(x, y, 0f, WorldTileTypes.StoneFloor);
+            }
+        }
+
+        // Path spokes to cottages / halls
+        for (var y = 4; y <= 5; y++)
+        {
+            AddAbs(0, y, 0f, WorldTileTypes.StoneFloor);
+            AddAbs(-2, y, ResolveKazanPadZ(-2, y), WorldTileTypes.StoneFloor);
+        }
+
+        for (var x = 4; x <= 5; x++)
+        {
+            AddAbs(x, -1, ResolveKazanPadZ(x, -1), WorldTileTypes.StoneFloor);
+        }
+
+        for (var y = -4; y >= -5; y--)
+        {
+            AddAbs(5, y, ResolveKazanPadZ(5, y), WorldTileTypes.StoneFloor);
+        }
+
+        for (var x = -4; x >= -5; x--)
+        {
+            AddAbs(x, 0, ResolveKazanPadZ(x, 0), WorldTileTypes.StoneFloor);
+        }
+
+        // Mira family cottage — door south onto path; hospitality chest stays at (-2,4).
+        AnchoredCottage(-3, 3, doorDx: 1, doorDy: 2);
+        // Cousin / ore-sorter cottage NE
+        AnchoredCottage(1, 5, doorDx: 1, doorDy: 0);
+        // Aunt Stonekettle cottage NW
+        AnchoredCottage(-7, 4, doorDx: 2, doorDy: 1);
+        // Brann sleep cottage west
+        AnchoredCottage(-8, 1, doorDx: 2, doorDy: 1);
+        // Orepit sleep cottage SW
+        AnchoredCottage(-8, -2, doorDx: 2, doorDy: 1);
+        // Gate watch loft north of Mira
+        AnchoredCottage(-1, 7, doorDx: 1, doorDy: 0, stone: true);
+        // Miner apprentice bunk east of plaza
+        AnchoredCottage(5, 2, doorDx: 0, doorDy: 1);
+
+        // Ore forge / crafter hall (east) — door west onto path
+        AnchoredHall(5, 9, -3, 0, doorMinX: 5, doorMaxX: 5, doorY: -1);
+        // Heartstone teach hall (SE) — door north
+        AnchoredHall(3, 8, -8, -4, doorMinX: 4, doorMaxX: 6, doorY: -4);
+
+        // Training posts west of plaza (anchored pad)
+        var trainZ = ResolveKazanPadZ(-5, -1);
+        AddAbs(-5, -2, trainZ, WorldTileTypes.WoodFloor);
+        AddAbs(-5, -1, trainZ, WorldTileTypes.WoodFloor);
+        AddAbs(-5, 0, trainZ, WorldTileTypes.WoodFloor);
+        AddAbs(-6, -1, trainZ, WorldTileTypes.Railing);
+        AddAbs(-6, 0, trainZ, WorldTileTypes.Railing);
+
+        // North mine gate markers
+        var gateZ = ResolveKazanPadZ(0, 8);
+        AddAbs(-1, 9, gateZ, WorldTileTypes.StoneWall);
+        AddAbs(1, 9, gateZ, WorldTileTypes.StoneWall);
+        AddAbs(0, 9, gateZ, WorldTileTypes.StoneFloor);
+        AddAbs(0, 8, gateZ, WorldTileTypes.StoneFloor);
+
+        // Sparse Venture rock / ore props (avoid Wei-scale forest density).
+        foreach (var (x, y) in new (int, int)[]
+                 {
+                     (-10, 0), (-10, 3), (-9, -3), (-4, 8), (3, 8), (8, 4), (10, -2), (9, -6),
+                     (-3, -6), (2, -9), (-7, 7), (7, 6), (-11, 2), (4, 4), (-2, -8)
+                 })
+        {
+            AddProp(x, y, WorldTileTypes.Rock);
+        }
+
+        foreach (var (x, y) in new (int, int)[]
+                 {
+                     (-9, 5), (8, 1), (-4, -5), (2, 9), (-6, -5)
+                 })
+        {
+            AddProp(x, y, WorldTileTypes.Boulder);
+        }
+
+        foreach (var (x, y) in new (int, int)[]
+                 {
+                     (-5, 6), (6, 5), (-8, 6), (3, -2)
+                 })
+        {
+            AddProp(x, y, WorldTileTypes.EarthMoss);
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Flattened terrain vertex pads under Kazan buildings / paths so door steps stay within MaxStepHeight.
+    /// </summary>
+    public static IReadOnlyList<TerrainVertex> BuildKazanVillagePads()
+    {
+        var now = DateTime.UtcNow;
+        const string zoneId = Ids.Kazan;
+        var byKey = new Dictionary<(int X, int Y), TerrainVertex>();
+
+        void FlattenRect(int minTileX, int maxTileX, int minTileY, int maxTileY, float padZ)
+        {
+            var z = WorldTileTypes.SnapZ(Math.Clamp(padZ, TerrainHeightmap.MinSculptedZ, TerrainHeightmap.MaxSculptedZ));
+            // Tile (x,y) uses vertices (x,y), (x+1,y), (x,y+1), (x+1,y+1).
+            for (var vx = minTileX; vx <= maxTileX + 1; vx++)
+            {
+                for (var vy = minTileY; vy <= maxTileY + 1; vy++)
+                {
+                    byKey[(vx, vy)] = new TerrainVertex
+                    {
+                        Id = Guid.NewGuid(),
+                        ZoneId = zoneId,
+                        VertexX = vx,
+                        VertexY = vy,
+                        Z = z,
+                        UpdatedAt = now
+                    };
+                }
+            }
+        }
+
+        // Plaza stays at natural 0 (clearing); still pin vertices so hills don't creep in.
+        FlattenRect(-3, 3, -3, 3, 0f);
+
+        // Cottages / halls / yards — pad Z matches door-anchor used by BuildKazanVillage.
+        FlattenRect(-3, -1, 3, 5, ResolveKazanPadZ(-2, 5));       // Mira
+        FlattenRect(1, 3, 5, 7, ResolveKazanPadZ(2, 5));          // cousin
+        FlattenRect(-7, -5, 4, 6, ResolveKazanPadZ(-5, 5));       // aunt
+        FlattenRect(-8, -6, 1, 3, ResolveKazanPadZ(-6, 2));       // Brann home
+        FlattenRect(-8, -6, -2, 0, ResolveKazanPadZ(-6, -1));     // Orepit home
+        FlattenRect(-1, 1, 7, 9, ResolveKazanPadZ(0, 7));         // gate watch + gate
+        FlattenRect(5, 7, 2, 4, ResolveKazanPadZ(5, 3));          // apprentice
+        FlattenRect(5, 9, -3, 0, ResolveKazanPadZ(5, -1));        // forge hall
+        FlattenRect(3, 8, -8, -4, ResolveKazanPadZ(5, -4));       // Heartstone hall
+        FlattenRect(-6, -5, -2, 0, ResolveKazanPadZ(-5, -1));     // training posts
+
+        // Short approach paths between plaza and pads (blend at pad Z of destination).
+        FlattenRect(-2, 0, 4, 5, ResolveKazanPadZ(-2, 5));
+        FlattenRect(4, 5, -1, -1, ResolveKazanPadZ(5, -1));
+        FlattenRect(5, 5, -5, -4, ResolveKazanPadZ(5, -4));
+        FlattenRect(-5, -4, 0, 0, ResolveKazanPadZ(-5, 0));
+
+        return byKey.Values.ToArray();
+    }
+
+    /// <summary>
+    /// Door-anchor pad height for Kazan: snap natural heightmap at the door cell so outdoor approach matches floors.
+    /// </summary>
+    public static float ResolveKazanPadZ(int doorTileX, int doorTileY)
+    {
+        var raw = TerrainHeightmap.EvaluateBaseZ(Ids.Kazan, doorTileX + 0.5f, doorTileY + 0.5f);
+        return WorldTileTypes.SnapZ(Math.Clamp(raw, TerrainHeightmap.MinSculptedZ, TerrainHeightmap.MaxSculptedZ));
+    }
 
     /// <summary>
     /// Wei-hosted Seven-Year Festival: circular white Orus-wood arena, clan seating banks,
