@@ -1,3 +1,5 @@
+using Game.Persistence;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -5,6 +7,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Game.Persistence.Migrations;
 
 /// <inheritdoc />
+[DbContext(typeof(GameDbContext))]
+[Migration("20261213090000_AddFactionReputationAndTeachUnlocks")]
 public partial class AddFactionReputationAndTeachUnlocks : Migration
 {
     /// <inheritdoc />
