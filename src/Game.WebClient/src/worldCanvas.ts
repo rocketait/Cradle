@@ -649,25 +649,32 @@ export class WorldCanvasRenderer {
         this.latestServerTick = snapshot.serverTick;
         this.localCharacterId = snapshot.selfCharacterId;
         this.currentZoneId = snapshot.zoneId || this.currentZoneId;
-        this.selfCore = snapshot.selfCore;
-        this.auraCells = snapshot.auraCells;
-        this.activeEffects = snapshot.activeEffects ?? [];
-        this.forgedConstructs = snapshot.forgedConstructs ?? [];
-        this.rulerZones = snapshot.rulerZones ?? [];
-        this.worldFields = snapshot.worldFields ?? [];
-        // null/omitted worldTiles = unchanged (server omits static geometry most ticks to cut Wei bandwidth).
-        if (Array.isArray(snapshot.worldTiles)) {
-            this.worldTiles = snapshot.worldTiles;
+
+        // Tile-drip packets (offset > 0) carry only a capped WorldTiles slice — keep hot HUD/entity state.
+        const tileOnlyDrip = !!snapshot.tileStream && snapshot.tileStream.offset > 0;
+        if (!tileOnlyDrip) {
+            this.selfCore = snapshot.selfCore;
+            this.auraCells = snapshot.auraCells;
+            this.activeEffects = snapshot.activeEffects ?? [];
+            this.forgedConstructs = snapshot.forgedConstructs ?? [];
+            this.rulerZones = snapshot.rulerZones ?? [];
+            this.worldFields = snapshot.worldFields ?? [];
+            this.damageEvents = snapshot.damageEvents ?? [];
+            this.worldContainers = snapshot.worldContainers ?? [];
+            // null/omitted npcs = unchanged (server skips identical NPC fingerprints).
+            if (Array.isArray(snapshot.npcs)) {
+                this.npcs = snapshot.npcs;
+            }
+            // null/omitted terrainVertices = unchanged; [] clears sculpt overrides for this neighborhood.
+            if (Array.isArray(snapshot.terrainVertices)) {
+                this.syncTerrainOverrides(snapshot.terrainVertices);
+            }
         }
-        this.damageEvents = snapshot.damageEvents ?? [];
-        this.worldContainers = snapshot.worldContainers ?? [];
-        // null/omitted npcs = unchanged (server skips identical NPC fingerprints).
-        if (Array.isArray(snapshot.npcs)) {
-            this.npcs = snapshot.npcs;
-        }
-        // null/omitted terrainVertices = unchanged; [] clears sculpt overrides for this neighborhood.
-        if (Array.isArray(snapshot.terrainVertices)) {
-            this.syncTerrainOverrides(snapshot.terrainVertices);
+
+        this.applyWorldTilePayload(snapshot);
+
+        if (tileOnlyDrip) {
+            return;
         }
 
         const seenIds = new Set<string>();
@@ -1133,6 +1140,31 @@ export class WorldCanvasRenderer {
         }
         for (const v of vertices) {
             this.terrainOverrides.set(`${v.vertexX},${v.vertexY}`, v.z);
+        }
+    }
+
+    /**
+     * Apply world tiles immediately — streamed slices merge as they arrive (no wait for Total).
+     * tileStream.replace + offset 0 clears; later slices append; bare worldTiles array replaces.
+     */
+    private applyWorldTilePayload(snapshot: WorldStateSnapshot): void {
+        const stream = snapshot.tileStream;
+        const tiles = snapshot.worldTiles;
+        if (!stream) {
+            // null/omitted = unchanged; array = full replace (small neighborhoods / legacy).
+            if (Array.isArray(tiles)) {
+                this.worldTiles = tiles;
+            }
+            return;
+        }
+
+        if (stream.replace && stream.offset === 0) {
+            this.worldTiles = Array.isArray(tiles) ? tiles.slice() : [];
+            return;
+        }
+
+        if (Array.isArray(tiles) && tiles.length > 0) {
+            this.worldTiles = this.worldTiles.concat(tiles);
         }
     }
 

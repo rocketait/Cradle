@@ -2479,16 +2479,28 @@ public sealed partial class TickEngine
             var tickRate = TickRatePerSecond;
             foreach (var player in _players.Values)
             {
+                var hasPendingTiles = player.PendingTileChunks.Count > 0;
                 var idle = IsNetIdleLocked(player);
                 var stride = ResolveNetSendStride(tickRate, idle);
-                if (player.LastNetSendTick > 0 && tick - player.LastNetSendTick < stride)
+                var dueForHotState = player.LastNetSendTick <= 0 || tick - player.LastNetSendTick >= stride;
+
+                // Pending tile drips every sim tick (small capped slices) so Wei never freezes on one blob.
+                if (!dueForHotState && !hasPendingTiles)
                 {
                     continue;
                 }
 
-                // Omits unchanged WorldTiles/TerrainVertices; cadence ~10 Hz active / ~5 Hz idle.
-                var snap = BuildSnapshotLocked(player, tick, forceStaticGeometry: false, netSendStride: stride);
-                player.LastNetSendTick = tick;
+                WorldStateSnapshot snap;
+                if (dueForHotState)
+                {
+                    snap = BuildSnapshotLocked(player, tick, forceStaticGeometry: false, netSendStride: stride);
+                    player.LastNetSendTick = tick;
+                }
+                else
+                {
+                    snap = BuildTileDripSnapshotLocked(player, tick);
+                }
+
                 results.Add((player.Session.ConnectionId, snap));
             }
 
@@ -2528,6 +2540,11 @@ public sealed partial class TickEngine
 
     /// <summary>Lower world-state send rate while standing still with no combat pressure.</summary>
     public const int IdleWorldStateSendHz = 5;
+
+    /// <summary>
+    /// Hard cap on world tiles per SignalR message (~5–7 KB JSON). Larger neighborhoods stream across sends.
+    /// </summary>
+    public const int MaxWorldTilesPerMessage = 64;
 
     public ServerStatusSnapshot CreateStatusSnapshot(bool databaseConnected) =>
         new(
@@ -5383,10 +5400,7 @@ public sealed partial class TickEngine
             }
         }
 
-        // Static geometry (tiles + sculpted terrain) dominates Wei-sized payloads (~90KB JSON / tick).
-        // Omit when unchanged; client keeps the previous arrays. Always send on force / zone·chunk change /
-        // geometry version bump / ~1s refresh so reconnects and combat edits stay correct.
-        // Full tile dumps are ~90KB in Wei — refresh every ~2s (or on chunk/edit), not every net send.
+        // Static geometry: omit when unchanged; when refreshing, stream capped tile slices (never one 90KB blob).
         var refreshEvery = Math.Max(20, TickRatePerSecond * 2);
         var includeStaticGeometry =
             forceStaticGeometry
@@ -5397,15 +5411,22 @@ public sealed partial class TickEngine
 
         IReadOnlyList<WorldTileSnapshot>? visibleTiles = null;
         IReadOnlyList<TerrainVertexSnapshot>? visibleTerrain = null;
+        WorldTileStreamInfo? tileStream = null;
         if (includeStaticGeometry)
         {
-            visibleTiles = _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
+            var allTiles = _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
             // Empty array (not null) means "clear overrides"; null on the wire means "unchanged".
             visibleTerrain = _worldMap.GetTerrainVerticesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
             viewer.LastStaticGeometryZoneId = ch.ZoneId;
             viewer.LastStaticGeometryChunk = viewer.CurrentChunk;
             viewer.LastStaticGeometryVersion = _worldGeometryVersion;
             viewer.LastStaticGeometryTick = tick;
+            (visibleTiles, tileStream) = BeginTileStreamLocked(viewer, allTiles);
+        }
+        else if (viewer.PendingTileChunks.Count > 0)
+        {
+            // Hot-state send while a prior stream is still draining — continue the drip on this packet too.
+            (visibleTiles, tileStream) = DequeueTileChunkLocked(viewer);
         }
 
         List<DamageEventSnapshot>? visibleDamageEvents = null;
@@ -5460,9 +5481,81 @@ public sealed partial class TickEngine
             WorldContainers: visibleWorldContainers.Count > 0 ? visibleWorldContainers : null,
             Npcs: npcPayload,
             WorldTimeOfDayHours: MathF.Round(_worldTimeOfDayHours, 2),
-            NetSendStride: Math.Max(1, netSendStride));
+            NetSendStride: Math.Max(1, netSendStride),
+            TileStream: tileStream);
 
         return ruleSet.FilterSnapshot(raw);
+    }
+
+    /// <summary>Tile-only follow-up packet while draining a capped neighborhood stream.</summary>
+    private WorldStateSnapshot BuildTileDripSnapshotLocked(SimulatedPlayer viewer, long tick)
+    {
+        var (tiles, stream) = DequeueTileChunkLocked(viewer);
+        var ch = viewer.Character;
+        return new WorldStateSnapshot(
+            ServerTick: tick,
+            ZoneId: ch.ZoneId,
+            SelfCharacterId: ch.Id,
+            ChunkX: viewer.CurrentChunk.X,
+            ChunkY: viewer.CurrentChunk.Y,
+            Entities: Array.Empty<WorldEntitySnapshot>(),
+            SelfCore: null,
+            WorldTiles: tiles,
+            NetSendStride: 1,
+            TileStream: stream);
+    }
+
+    private static (IReadOnlyList<WorldTileSnapshot> Tiles, WorldTileStreamInfo Stream) BeginTileStreamLocked(
+        SimulatedPlayer viewer,
+        IReadOnlyList<WorldTileSnapshot> allTiles)
+    {
+        viewer.PendingTileChunks.Clear();
+        viewer.TileStreamGeneration++;
+        viewer.TileStreamTotal = allTiles.Count;
+        viewer.TileStreamOffset = 0;
+
+        if (allTiles.Count == 0)
+        {
+            return (
+                Array.Empty<WorldTileSnapshot>(),
+                new WorldTileStreamInfo(viewer.TileStreamGeneration, 0, 0, Replace: true));
+        }
+
+        for (var i = 0; i < allTiles.Count; i += MaxWorldTilesPerMessage)
+        {
+            var len = Math.Min(MaxWorldTilesPerMessage, allTiles.Count - i);
+            var slice = new WorldTileSnapshot[len];
+            for (var j = 0; j < len; j++)
+            {
+                slice[j] = allTiles[i + j];
+            }
+
+            viewer.PendingTileChunks.Enqueue(slice);
+        }
+
+        return DequeueTileChunkLocked(viewer);
+    }
+
+    private static (IReadOnlyList<WorldTileSnapshot> Tiles, WorldTileStreamInfo Stream) DequeueTileChunkLocked(
+        SimulatedPlayer viewer)
+    {
+        if (viewer.PendingTileChunks.Count == 0)
+        {
+            return (
+                Array.Empty<WorldTileSnapshot>(),
+                new WorldTileStreamInfo(viewer.TileStreamGeneration, viewer.TileStreamOffset, viewer.TileStreamTotal, Replace: false));
+        }
+
+        var slice = viewer.PendingTileChunks.Dequeue();
+        var offset = viewer.TileStreamOffset;
+        viewer.TileStreamOffset += slice.Length;
+        return (
+            slice,
+            new WorldTileStreamInfo(
+                Generation: viewer.TileStreamGeneration,
+                Offset: offset,
+                Total: viewer.TileStreamTotal,
+                Replace: offset == 0));
     }
 
     private static long FingerprintNpcs(IReadOnlyList<WorldNpcSnapshot> npcs)
@@ -5559,6 +5652,10 @@ public sealed partial class TickEngine
         public long LastStaticGeometryTick { get; set; } = -10_000;
         public long LastNetSendTick { get; set; }
         public long LastNpcFingerprint { get; set; } = long.MinValue;
+        public Queue<WorldTileSnapshot[]> PendingTileChunks { get; } = new();
+        public long TileStreamGeneration { get; set; }
+        public int TileStreamTotal { get; set; }
+        public int TileStreamOffset { get; set; }
     }
 
     private sealed class ActiveStrikerEffect
