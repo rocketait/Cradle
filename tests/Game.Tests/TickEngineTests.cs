@@ -436,7 +436,10 @@ public sealed class TickEngineTests
 
         // Verify Madra was deducted and nearby observer receives the live Striker effect.
         Assert.True(engine.TryGetCharacterState("conn-cast", out var afterCast));
-        Assert.Equal(60f - TickEngine.StrikerMadraCost, afterCast!.MadraCurrent, 1);
+        var expectedStrikerCost = MadraDensityRules.ResolveDisplayMadraCost(
+            TickEngine.StrikerMadraCost,
+            afterCast!.CoreDensity);
+        Assert.Equal(60f - expectedStrikerCost, afterCast.MadraCurrent, 1);
 
         var obsSnap = engine.BuildWorldSnapshotForConnection("conn-obs");
         Assert.NotNull(obsSnap?.ActiveEffects);
@@ -548,14 +551,15 @@ public sealed class TickEngineTests
             AccountId = Guid.NewGuid(),
             Name = "DeficitTester",
             CoreAspect = AuraAspects.Pure,
-            MadraCurrent = 5f,
+            // Foundation density-scaled Striker spend is ~60; start just above that so the cast deficits.
+            MadraCurrent = 40f,
             MadraMax = 100f,
             ZoneId = "StartingValley_Center"
         };
 
         engine.EnterWorld("conn-def", character);
 
-        // Casting Striker (cost 18) from 5 Madra succeeds -> pushes Madra to -13 at severest Channel Strain (+48)
+        // Casting basic Striker from low Madra succeeds into deficit at severest Channel Strain
         // and stretches MadraMax slightly while accumulating UnderchargeFatigue.
         Assert.True(engine.TryCastStriker("conn-def", out _, out _));
 
@@ -566,7 +570,7 @@ public sealed class TickEngineTests
         Assert.True(afterCast.UnderchargeGrowthEfficiency < 100f, "Expected undercharge fatigue to accumulate.");
         Assert.False(afterCast.CanFocus, "Cannot Focus while Madra is negative.");
 
-        // Second cast from -13 would drop below -25 floor -> must be rejected.
+        // Second cast from deep deficit would drop below -25% floor -> must be rejected.
         for (var i = 0; i < 25; i++) engine.StepOnce();
         Assert.False(engine.TryCastStriker("conn-def", out _, out _));
     }
@@ -758,7 +762,8 @@ public sealed class TickEngineTests
             AccountId = Guid.NewGuid(),
             Name = "UnderSwingTester",
             CoreAspect = AuraAspects.Fire,
-            MadraCurrent = 5f,
+            // Density-scaled basic Striker costs ~60 display Madra at Foundation; start low enough to deficit.
+            MadraCurrent = 40f,
             MadraMax = 100f,
             CoreSwingThreshold = 0.60f,
             CycleEfficiencyMultiplier = 3.0f,
@@ -768,7 +773,7 @@ public sealed class TickEngineTests
             Y = 6f
         };
         engine.EnterWorld("conn-uswing", underChar);
-        Assert.True(engine.TryCastStriker("conn-uswing", out _, out _)); // drops to -13, sets UnderchargeFatigue > 0
+        Assert.True(engine.TryCastStriker("conn-uswing", out _, out _)); // deficit cast sets UnderchargeFatigue > 0
         engine.TryGetCharacterState("conn-uswing", out var afterDeficit);
         Assert.True(afterDeficit!.UnderchargeFatigue > 0f);
 
@@ -1101,8 +1106,8 @@ public sealed class TickEngineTests
         Assert.Equal(AuraAspects.Fire, afterAhead.Aspect);
         Assert.True(totalReleased > 0f, "Expected Striker cast to release Fire Vital Aura into the area.");
         Assert.True(
-            totalReleased < TickEngine.StrikerMadraCost,
-            $"Released aura ({totalReleased}) must be strictly less than Madra spent ({TickEngine.StrikerMadraCost}).");
+            totalReleased < MadraDensityRules.ResolveDisplayMadraCost(TickEngine.StrikerMadraCost, 150f),
+            $"Released aura ({totalReleased}) must be strictly less than Madra spent.");
 
         // Released density reflects caster's single continuous CoreDensity rating (no stage lookup needed).
         var expectedDensity = CoreDensityScale.ToDensityRating(150f);

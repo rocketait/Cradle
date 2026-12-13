@@ -81,8 +81,9 @@ public sealed class TechniqueTests
             AccountId = Guid.NewGuid(),
             Name = "PathCrafter",
             CoreAspect = AuraAspects.Wind,
-            MadraCurrent = 100f,
-            MadraMax = 100f,
+            // Density-scaled cast costs drain the display bar faster at Foundation — keep headroom for weave + 2 casts.
+            MadraCurrent = 200f,
+            MadraMax = 200f,
             ResonanceSeed = 77,
             ZoneId = "StartingValley_Center"
         };
@@ -206,9 +207,11 @@ public sealed class TechniqueTests
             Id = Guid.NewGuid(),
             AccountId = Guid.NewGuid(),
             Name = "FireRuler",
+            Stage = "Copper",
             CoreAspect = AuraAspects.Fire,
             MadraCurrent = 100f,
             MadraMax = 100f,
+            CoreDensity = CoreDensityScale.CopperBreakpoint,
             ZoneId = "StartingValley_Center",
             X = 702f,
             Y = 702f
@@ -313,9 +316,11 @@ public sealed class TechniqueTests
             Id = Guid.NewGuid(),
             AccountId = Guid.NewGuid(),
             Name = "SwordInEarth",
+            Stage = "Copper",
             CoreAspect = AuraAspects.Sword,
             MadraCurrent = 100f,
             MadraMax = 100f,
+            CoreDensity = CoreDensityScale.CopperBreakpoint,
             ZoneId = "StartingValley_Center",
             X = 602f,
             Y = 602f, // Earth aura!
