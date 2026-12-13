@@ -1,3 +1,4 @@
+using System.Linq;
 using Game.Core.Models;
 using Game.Core.Rules;
 using Game.Core.Spatial;
@@ -65,10 +66,13 @@ public sealed partial class TickEngine
     private readonly List<(string ZoneId, int TileX, int TileY, float Z)> _dirtyDeletedTiles = new();
     private readonly List<TerrainVertex> _dirtyTerrainVertices = new();
     /// <summary>
-    /// Bumped whenever world tiles/terrain change so per-tick broadcasts can omit static geometry
-    /// until a player's cached version is stale (Wei-sized neighborhoods are ~90KB JSON otherwise).
+    /// Bumped for bulk/structural refreshes (map load, terrain sculpt). Incremental tile edits use
+    /// <see cref="_tilePatches"/> instead so Wei does not full-TileStream on every mutation.
     /// </summary>
     private long _worldGeometryVersion;
+    /// <summary>Monotonic epoch for dirty tile upserts/deletes destined for client patches.</summary>
+    private long _tilePatchEpoch;
+    private readonly Dictionary<TilePatchKey, (long Version, WorldTileSnapshot Snapshot)> _tilePatches = new();
     private readonly SpatialGrid _spatialGrid = new();
     private readonly VitalAuraField _auraField;
     private readonly StageRuleSetRegistry _stageRules;
@@ -159,7 +163,15 @@ public sealed partial class TickEngine
             }
 
             var placed = _worldMap.SetTile(zoneId, tileX, tileY, placeZ, tileType);
-            _worldGeometryVersion++;
+            if (string.Equals(WorldTileTypes.Normalize(tileType), WorldTileTypes.Empty, StringComparison.Ordinal))
+            {
+                QueueTileDeleteLocked(zoneId, tileX, tileY, placeZ);
+            }
+            else if (placed is not null)
+            {
+                QueueTileUpsertLocked(placed);
+            }
+
             return placed;
         }
     }
@@ -4155,9 +4167,9 @@ public sealed partial class TickEngine
                 out var updated) &&
             updated is not null)
         {
-            // Persist health, but do NOT bump _worldGeometryVersion — passive flora heals were
-            // restarting full Wei TileStreams every few seconds and spiking client Ping (netlog-analysis).
+            // SQL dirty + tiny client patch — never bump _worldGeometryVersion (full Wei restream).
             _dirtyUpsertedTiles.Add(updated);
+            QueueTileUpsertLocked(updated);
             healed = true;
             tile = updated;
         }
@@ -4167,9 +4179,8 @@ public sealed partial class TickEngine
             _worldMap.TryPromoteFlora(tile.ZoneId, tile.TileX, tile.TileY, tile.Z, out var promoted) &&
             promoted is not null)
         {
-            // Persist promote for SQL; skip geometry bump — full TileStream for sapling→tree was part of
-            // the idle Wei restream storm. Catch-up / chunk move / combat still refreshes clients.
             _dirtyUpsertedTiles.Add(promoted);
+            QueueTileUpsertLocked(promoted);
             healed = true;
         }
 
@@ -4896,7 +4907,7 @@ public sealed partial class TickEngine
         if (destroyed)
         {
             _dirtyDeletedTiles.Add((tile.ZoneId, tile.TileX, tile.TileY, tile.Z));
-            _worldGeometryVersion++;
+            QueueTileDeleteLocked(tile.ZoneId, tile.TileX, tile.TileY, tile.Z);
             if (affected is not null)
             {
                 SpawnDestructionLootLocked(affected, attackAspect, striker);
@@ -4905,7 +4916,7 @@ public sealed partial class TickEngine
         else if (affected is not null)
         {
             _dirtyUpsertedTiles.Add(affected);
-            _worldGeometryVersion++;
+            QueueTileUpsertLocked(affected);
         }
 
         var tag = destroyed ? "BROKEN!" : effTag;
@@ -5459,30 +5470,28 @@ public sealed partial class TickEngine
             }
         }
 
-        // Static geometry: change-driven (zone/chunk/force) first; throttle passive flora bumps; slow catch-up.
-        // Never wipe mid-stream — finish the in-flight generation unless neighborhood actually changed.
-        var catchUpEvery = Math.Max(TickRatePerSecond * 60, 600); // ~60s full sync, not a 2s wipe loop
-        var passiveGeometryInterval = Math.Max(TickRatePerSecond * MinPassiveGeometryRestreamSeconds, 60);
+        // Full TileStream only for zone/chunk moves, forced hub replies, or slow catch-up.
+        // Incremental tile edits (flora/combat/build) go out as dirty patches — never ~1100-tile restreams.
+        var catchUpEvery = Math.Max(TickRatePerSecond * 60, 600); // ~60s full sync
         var neighborhoodChanged =
             !string.Equals(viewer.LastStaticGeometryZoneId, ch.ZoneId, StringComparison.Ordinal)
             || viewer.LastStaticGeometryChunk != viewer.CurrentChunk;
-        var geometryChanged = viewer.LastStaticGeometryVersion != _worldGeometryVersion;
-        // Flora/health bumps must not restream every 0.5s — that was a major Ping RTT spike source in Wei.
-        var passiveGeometryDue = geometryChanged
-            && tick - viewer.LastStaticGeometryTick >= passiveGeometryInterval;
         var catchUpDue = tick - viewer.LastStaticGeometryTick >= catchUpEvery;
-        var wantStaticGeometry =
-            forceStaticGeometry || neighborhoodChanged || passiveGeometryDue || catchUpDue;
+        // Terrain/map-load version bumps still force a full refresh (patches are tiles-only).
+        var structuralGeometryDue = viewer.LastStaticGeometryVersion != _worldGeometryVersion
+            && tick - viewer.LastStaticGeometryTick >= Math.Max(TickRatePerSecond * MinPassiveGeometryRestreamSeconds, 60);
+        var wantFullTileStream =
+            forceStaticGeometry || neighborhoodChanged || catchUpDue || structuralGeometryDue;
 
         IReadOnlyList<WorldTileSnapshot>? visibleTiles = null;
         IReadOnlyList<TerrainVertexSnapshot>? visibleTerrain = null;
         WorldTileStreamInfo? tileStream = null;
         if (viewer.PendingTileChunks.Count > 0 && !neighborhoodChanged && !forceStaticGeometry)
         {
-            // Finish the current generation before restreaming (flora/build bumps must not abort mid-slice).
+            // Finish the current generation before starting another full stream.
             (visibleTiles, tileStream) = DequeueTileChunkLocked(viewer);
         }
-        else if (wantStaticGeometry)
+        else if (wantFullTileStream)
         {
             var allTiles = _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
             // Empty array (not null) means "clear overrides"; null on the wire means "unchanged".
@@ -5491,7 +5500,12 @@ public sealed partial class TickEngine
             viewer.LastStaticGeometryChunk = viewer.CurrentChunk;
             viewer.LastStaticGeometryVersion = _worldGeometryVersion;
             viewer.LastStaticGeometryTick = tick;
+            viewer.LastTilePatchEpoch = _tilePatchEpoch;
             (visibleTiles, tileStream) = BeginTileStreamLocked(viewer, allTiles, viewer.NetQuality);
+        }
+        else
+        {
+            visibleTiles = TakeTilePatchesForViewerLocked(viewer, ruleSet.PerceptionChunkRadius);
         }
 
         List<DamageEventSnapshot>? visibleDamageEvents = null;
@@ -5570,6 +5584,97 @@ public sealed partial class TickEngine
             WorldTimeOfDayHours: MathF.Round(_worldTimeOfDayHours, 2),
             NetSendStride: 1,
             TileStream: stream);
+    }
+
+    private readonly record struct TilePatchKey(string ZoneId, int TileX, int TileY, int ZMilli)
+    {
+        public static TilePatchKey From(string zoneId, int tileX, int tileY, float z) =>
+            new(zoneId, tileX, tileY, (int)MathF.Round(z * 1000f));
+
+        public static TilePatchKey From(WorldTile tile) =>
+            From(tile.ZoneId, tile.TileX, tile.TileY, tile.Z);
+    }
+
+    private static WorldTileSnapshot ToTileSnapshot(WorldTile tile) =>
+        new(
+            tile.TileX,
+            tile.TileY,
+            tile.Z,
+            tile.TileType,
+            MathF.Round(tile.Health, 1),
+            MathF.Round(tile.MaxHealth, 1));
+
+    private void QueueTileUpsertLocked(WorldTile tile)
+    {
+        _tilePatchEpoch++;
+        _tilePatches[TilePatchKey.From(tile)] = (_tilePatchEpoch, ToTileSnapshot(tile));
+        PruneTilePatchesLocked();
+    }
+
+    private void QueueTileDeleteLocked(string zoneId, int tileX, int tileY, float z)
+    {
+        _tilePatchEpoch++;
+        _tilePatches[TilePatchKey.From(zoneId, tileX, tileY, z)] = (
+            _tilePatchEpoch,
+            new WorldTileSnapshot(tileX, tileY, z, WorldTileTypes.Empty, 0f, 0f));
+        PruneTilePatchesLocked();
+    }
+
+    private void PruneTilePatchesLocked()
+    {
+        // Keep a bounded patch window so late joiners fall back to catch-up streams instead of megabytes.
+        const int maxEntries = 512;
+        if (_tilePatches.Count <= maxEntries)
+        {
+            return;
+        }
+
+        var minKeep = _tilePatchEpoch - maxEntries;
+        var stale = _tilePatches.Where(p => p.Value.Version < minKeep).Select(p => p.Key).ToList();
+        foreach (var key in stale)
+        {
+            _tilePatches.Remove(key);
+        }
+    }
+
+    private List<WorldTileSnapshot>? TakeTilePatchesForViewerLocked(SimulatedPlayer viewer, int perceptionRadius)
+    {
+        if (viewer.LastTilePatchEpoch >= _tilePatchEpoch || _tilePatches.Count == 0)
+        {
+            return null;
+        }
+
+        List<WorldTileSnapshot>? list = null;
+        long maxSeen = viewer.LastTilePatchEpoch;
+        var zoneId = viewer.Character.ZoneId;
+        foreach (var (key, entry) in _tilePatches)
+        {
+            if (entry.Version <= viewer.LastTilePatchEpoch)
+            {
+                continue;
+            }
+
+            if (!string.Equals(key.ZoneId, zoneId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var chunk = ChunkCoord.FromPosition(key.TileX + 0.5f, key.TileY + 0.5f);
+            if (!chunk.IsWithinNeighborhood(viewer.CurrentChunk, perceptionRadius))
+            {
+                continue;
+            }
+
+            list ??= new List<WorldTileSnapshot>();
+            list.Add(entry.Snapshot);
+            if (entry.Version > maxSeen)
+            {
+                maxSeen = entry.Version;
+            }
+        }
+
+        viewer.LastTilePatchEpoch = maxSeen;
+        return list;
     }
 
     private static (IReadOnlyList<WorldTileSnapshot> Tiles, WorldTileStreamInfo Stream) BeginTileStreamLocked(
@@ -5721,6 +5826,7 @@ public sealed partial class TickEngine
         public long LastStaticGeometryTick { get; set; } = -10_000;
         public long LastNetSendTick { get; set; }
         public long LastTileDripTick { get; set; }
+        public long LastTilePatchEpoch { get; set; }
         public ClientNetQuality NetQuality { get; set; } = ClientNetQuality.Mid;
         public long LastNpcFingerprint { get; set; } = long.MinValue;
         public Queue<WorldTileSnapshot[]> PendingTileChunks { get; } = new();

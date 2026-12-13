@@ -1170,9 +1170,10 @@ export class WorldCanvasRenderer {
         const stream = snapshot.tileStream;
         const tiles = snapshot.worldTiles;
         if (!stream) {
-            // null/omitted = unchanged; complete array = authoritative replace (small / legacy).
-            if (Array.isArray(tiles)) {
-                this.replaceWorldTiles(tiles);
+            // null/omitted = unchanged; array without stream = dirty patch (upsert / Empty deletes).
+            // Full neighborhood replace only happens via tileStream generations.
+            if (Array.isArray(tiles) && tiles.length > 0) {
+                this.applyWorldTilePatches(tiles);
             }
             return;
         }
@@ -1199,6 +1200,42 @@ export class WorldCanvasRenderer {
 
     private static worldTileKey(tile: WorldTileSnapshot): string {
         return `${tile.tileX}|${tile.tileY}|${tile.z}`;
+    }
+
+    /** Dirty server patches: upsert live tiles; Empty removes the cell without wiping the neighborhood. */
+    private applyWorldTilePatches(tiles: WorldTileSnapshot[]): void {
+        for (const tile of tiles) {
+            const key = WorldCanvasRenderer.worldTileKey(tile);
+            if (tile.tileType === "Empty") {
+                this.removeWorldTileByKey(key);
+                continue;
+            }
+            const existingIndex = this.worldTileIndexByKey.get(key);
+            if (existingIndex !== undefined) {
+                this.worldTiles[existingIndex] = tile;
+            } else {
+                this.worldTileIndexByKey.set(key, this.worldTiles.length);
+                this.worldTiles.push(tile);
+            }
+            this.worldTileByKey.set(key, tile);
+        }
+    }
+
+    private removeWorldTileByKey(key: string): void {
+        const index = this.worldTileIndexByKey.get(key);
+        if (index === undefined) {
+            return;
+        }
+        const last = this.worldTiles.length - 1;
+        if (index !== last) {
+            const swapped = this.worldTiles[last];
+            this.worldTiles[index] = swapped;
+            this.worldTileIndexByKey.set(WorldCanvasRenderer.worldTileKey(swapped), index);
+        }
+        this.worldTiles.pop();
+        this.worldTileIndexByKey.delete(key);
+        this.worldTileByKey.delete(key);
+        this.tileSyncSeenKeys.delete(key);
     }
 
     private upsertWorldTiles(tiles: WorldTileSnapshot[], trackSeen: boolean): void {
