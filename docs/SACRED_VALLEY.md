@@ -88,6 +88,7 @@ Home spawn: `ResolveHomeZoneId(clanId, schoolId)` → school peak if set, else c
 - `BuildZoneTiles` / `BuildZoneAuraSources` for every zone except the legacy center (already seeded).
 - **Wei** uses `BuildWeiVillage` (flag `WeiVillageV5Seeded`).
 - **Kazan** uses mountain-cut `BuildKazanVillage` (plaza + west adit, dugout/cave homes, forge & Heartstone chambers) + `BuildKazanVillagePads` (flat gallery floors, raised cliff mass; flag `KazanVillageV2Seeded`) — does not reseed Wei/Li.
+- **Li** uses `BuildLiVillage` + `BuildLiVillagePads` (`LiVillageV1Seeded`) — walled town, south gate, door-anchored cottages/halls; does not reseed Wei/Kazan.
 - Other clan/school zones also get cottage floors via `SacredValleyNpcCatalog.BuildSettlementHomes`.
 - Seed once behind the usual starter flags; SQL remains authoritative after.
 
@@ -114,6 +115,7 @@ Home spawn: `ResolveHomeZoneId(clanId, schoolId)` → school peak if set, else c
 - Family villagers offer **Bowl of Madra** (`QuestKinds.Reveal`): `wei-madra-bowl` / `li-madra-bowl` / `kazan-madra-bowl`. Turn-in dips hands; `MadraBowlReveal` reads `ResonanceSeed` (same seed as `PersonalPathSignature`) → Striker / Enforcer / Forger / Ruler / Unsouled.
 - After reveal, **type lines** soft-gate on that result (`path-striker-line`, `path-enforcer-line`, `path-forger-line`, `path-ruler-line`, `path-unsouled-line`) and unlock Pure starter techniques + clan join (`wei-join-fox-favor` / `li-join-serpent-gift` / `kazan-join-ore-tithe` after any type line).
 - Kazan follow-ups: `kazan-lesson-stone-hammer` (Mountain's Heart Primer → Heartstone Elder Brann after Ore Tithe) and flavor `kazan-sort-ore` (Cousin Tam). Brann also lists Pure starters for gated `LearnFromNpc` after unlocks.
+- **Li path extras:** `li-lesson-serpents-fang` (after Serpent Gift; deliver `serpent-tree-primer` from `LiSerpentPrimerSeeded` stash) and flavor `li-gather-fiber` (Cousin Rens). Markuth teaches Pure starters + Venom signatures.
 
 Client: no school dropdown on create; Wei recommended.
 
@@ -172,7 +174,7 @@ Cottage tiles: `BuildSettlementHomes` / `BuildFestivalHomes`.
 
 Anti-wiki: teachers give **outlines**; `PersonalPathSignature` still owns the true weave. Cycling picker filters to known (+ Focus); admins see full lists.
 
-Quest examples (ids): `wei-madra-bowl`, `path-striker-line`, `path-unsouled-line`, `wei-join-fox-favor`, `wei-lesson-foxfire`, `li-madra-bowl`, `li-join-serpent-gift`, `kazan-madra-bowl`, `kazan-join-ore-tithe`, `kazan-lesson-stone-hammer`, `kazan-sort-ore`, `glory-join-glass-offering`, …
+Quest examples (ids): `wei-madra-bowl`, `path-striker-line`, `path-unsouled-line`, `wei-join-fox-favor`, `wei-lesson-foxfire`, `li-madra-bowl`, `li-join-serpent-gift`, `li-lesson-serpents-fang`, `li-gather-fiber`, `kazan-madra-bowl`, `kazan-join-ore-tithe`, `kazan-lesson-stone-hammer`, `kazan-sort-ore`, `glory-join-glass-offering`, …
 
 ---
 
