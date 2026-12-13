@@ -2167,13 +2167,16 @@ async function startSignalR(): Promise<boolean> {
         recordWorldSnapshotArrival(snapshot.serverTick, snapshot.netSendStride ?? 1);
         worldCanvas.applyWorldSnapshot(snapshot);
         // Pure tile drips omit HUD. Hot packets that also continue a drip still refresh clock/core.
+        // Drips always ship empty entities; hot opens always include at least the local entity.
         const tileOnlyDrip =
             !!snapshot.tileStream &&
-            snapshot.tileStream.offset > 0 &&
             (!Array.isArray(snapshot.entities) || snapshot.entities.length === 0);
         if (!tileOnlyDrip) {
             const selfEntity = snapshot.entities.find((e) => e.characterId === snapshot.selfCharacterId);
-            characterWindow.applyCoreSnapshot(snapshot.selfCore, selfEntity?.stage);
+            // null/omitted selfCore = unchanged — do not wipe the character HUD.
+            if (snapshot.selfCore) {
+                characterWindow.applyCoreSnapshot(snapshot.selfCore, selfEntity?.stage);
+            }
             const hours = snapshot.worldTimeOfDayHours ?? 9;
             hudWorldClock.textContent = formatWorldClock(hours);
             document.body.classList.toggle(

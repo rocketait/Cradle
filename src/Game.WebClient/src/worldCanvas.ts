@@ -238,6 +238,9 @@ export class WorldCanvasRenderer {
     private tileSyncGeneration = 0;
     private readonly tileSyncSeenKeys = new Set<string>();
     private tileSyncActive = false;
+    /** Last snapshot chunk used for outside-neighborhood tile pruning (NaN until first hot packet). */
+    private lastAppliedChunkX = Number.NaN;
+    private lastAppliedChunkY = Number.NaN;
     private damageEvents: DamageEventSnapshot[] = [];
     private readonly terrainOverrides = new Map<string, number>();
     private lastRenderedStage = "";
@@ -476,6 +479,8 @@ export class WorldCanvasRenderer {
         this.tileSyncSeenKeys.clear();
         this.tileSyncActive = false;
         this.tileSyncGeneration = 0;
+        this.lastAppliedChunkX = Number.NaN;
+        this.lastAppliedChunkY = Number.NaN;
         this.damageEvents = [];
         this.worldContainers = [];
 
@@ -635,6 +640,8 @@ export class WorldCanvasRenderer {
         this.tileSyncSeenKeys.clear();
         this.tileSyncActive = false;
         this.tileSyncGeneration = 0;
+        this.lastAppliedChunkX = Number.NaN;
+        this.lastAppliedChunkY = Number.NaN;
         this.damageEvents = [];
         this.worldContainers = [];
         this.terrainOverrides.clear();
@@ -667,12 +674,15 @@ export class WorldCanvasRenderer {
         this.currentZoneId = snapshot.zoneId || this.currentZoneId;
 
         // Pure tile drips omit entities/HUD. Hot packets that also continue a drip still apply entities/NPCs.
+        // Drips always ship empty entities; hot opens always include at least the local entity.
         const tileOnlyDrip =
             !!snapshot.tileStream &&
-            snapshot.tileStream.offset > 0 &&
             (!Array.isArray(snapshot.entities) || snapshot.entities.length === 0);
         if (!tileOnlyDrip) {
-            this.selfCore = snapshot.selfCore;
+            // null/omitted selfCore = unchanged (server skips identical fingerprints).
+            if (snapshot.selfCore) {
+                this.selfCore = snapshot.selfCore;
+            }
             this.auraCells = snapshot.auraCells;
             this.activeEffects = snapshot.activeEffects ?? [];
             this.forgedConstructs = snapshot.forgedConstructs ?? [];
@@ -687,6 +697,19 @@ export class WorldCanvasRenderer {
             // null/omitted terrainVertices = unchanged; [] clears sculpt overrides for this neighborhood.
             if (Array.isArray(snapshot.terrainVertices)) {
                 this.syncTerrainOverrides(snapshot.terrainVertices);
+            }
+
+            // Drop tiles that left the 3x3 when the authoritative chunk moves (delta streams don't restream overlap).
+            if (
+                Number.isFinite(snapshot.chunkX) &&
+                Number.isFinite(snapshot.chunkY) &&
+                (snapshot.chunkX !== this.lastAppliedChunkX || snapshot.chunkY !== this.lastAppliedChunkY)
+            ) {
+                if (Number.isFinite(this.lastAppliedChunkX) && Number.isFinite(this.lastAppliedChunkY)) {
+                    this.pruneTilesOutsideNeighborhood(snapshot.chunkX, snapshot.chunkY, 1);
+                }
+                this.lastAppliedChunkX = snapshot.chunkX;
+                this.lastAppliedChunkY = snapshot.chunkY;
             }
         }
 
@@ -1218,6 +1241,25 @@ export class WorldCanvasRenderer {
                 this.worldTiles.push(tile);
             }
             this.worldTileByKey.set(key, tile);
+        }
+    }
+
+    /** Drop live tiles whose chunk left the perception neighborhood after a walk. */
+    private pruneTilesOutsideNeighborhood(centerChunkX: number, centerChunkY: number, radius: number): void {
+        const minChunkX = centerChunkX - radius;
+        const maxChunkX = centerChunkX + radius;
+        const minChunkY = centerChunkY - radius;
+        const maxChunkY = centerChunkY + radius;
+        const doomed: string[] = [];
+        for (const tile of this.worldTiles) {
+            const cx = Math.floor(tile.tileX / CHUNK_SIZE_UNITS);
+            const cy = Math.floor(tile.tileY / CHUNK_SIZE_UNITS);
+            if (cx < minChunkX || cx > maxChunkX || cy < minChunkY || cy > maxChunkY) {
+                doomed.push(WorldCanvasRenderer.worldTileKey(tile));
+            }
+        }
+        for (const key of doomed) {
+            this.removeWorldTileByKey(key);
         }
     }
 
