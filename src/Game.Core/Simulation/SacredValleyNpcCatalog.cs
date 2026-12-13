@@ -70,7 +70,8 @@ public static class SacredValleyNpcCatalog
             WeiVillagerId, "wei-villager-kelsa", "Kelsa Wei",
             SacredValleyZoneCatalog.Ids.Wei, homeX: 0f, homeY: 9f, workX: 2f, workY: 3f,
             "#e9d5ff",
-            "Climb the First Elder's tower if you need a look at the roads. Keep your boasts soft."),
+            "Family chest by the north cottage — bread and spirit water are free. Dip the bowl of madra before you chase Paths.",
+            quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.WeiMadraBowlId)),
         new NpcDefinition(
             Id: WeiGateWatchId,
             TemplateId: "wei-guard-renshu",
@@ -128,7 +129,8 @@ public static class SacredValleyNpcCatalog
             LiVillagerId, "li-villager-saet", "Saet Li",
             SacredValleyZoneCatalog.Ids.Li, homeX: -3f, homeY: 4f, workX: 1f, workY: 2f,
             "#86efac",
-            "River mist keeps the south green. Watch your step near the Tears."),
+            "Eat from the family chest, then dip the bowl of madra — your type comes before Venom coils.",
+            quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.LiMadraBowlId)),
 
         // --- Kazan Clan (W mines) ---
         Teacher(
@@ -152,7 +154,8 @@ public static class SacredValleyNpcCatalog
             KazanVillagerId, "kazan-villager-mira", "Mira Kazan",
             SacredValleyZoneCatalog.Ids.Kazan, homeX: -3f, homeY: 4f, workX: 0f, workY: 2f,
             "#fdba74",
-            "We split Venture's ore with Golden Sword. Don't start a feud over a cart."),
+            "Family chest holds trail bread and flasks. Dip the bowl of madra, then follow your type before Brann's tithe.",
+            quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.KazanMadraBowlId)),
 
         // --- Heaven's Glory (Mt Samara) ---
         Teacher(
@@ -391,6 +394,93 @@ public static class SacredValleyNpcCatalog
     private static float GroundZ(string zoneId, float x, float y) =>
         MathF.Round(TerrainHeightmap.EvaluateBaseZ(zoneId, x, y), 3);
 
+    /// <summary>
+    /// Free hospitality food/water chests in Wei / Li / Kazan family cottages (sister/kin).
+    /// Stable GUIDs so live DBs seed once without duplicating or touching the Wei tile redesign.
+    /// </summary>
+    public static readonly Guid WeiHospitalityChestId = Guid.Parse("a3000001-0000-4000-8000-000000000001");
+    public static readonly Guid LiHospitalityChestId = Guid.Parse("a3000001-0000-4000-8000-000000000002");
+    public static readonly Guid KazanHospitalityChestId = Guid.Parse("a3000001-0000-4000-8000-000000000003");
+
+    public static IReadOnlyList<InventoryContainer> BuildHospitalityChests()
+    {
+        var now = DateTime.UtcNow;
+        var def = ContainerTypes.GetDefaults(ContainerTypes.WorldChest);
+
+        InventoryContainer Chest(Guid id, string zoneId, string name, float x, float y, float z)
+        {
+            var chest = new InventoryContainer
+            {
+                Id = id,
+                OwnerCharacterId = null,
+                ContainerType = ContainerTypes.WorldChest,
+                Name = name,
+                MaxSlots = def.MaxSlots,
+                MaxWeight = def.MaxWeight,
+                MaxItemBulk = def.MaxItemBulk,
+                IsStealable = true,
+                IsPrivate = false,
+                IsEquipped = false,
+                IsFollowing = false,
+                ZoneId = zoneId,
+                X = x,
+                Y = y,
+                Z = z,
+                UpdatedAt = now
+            };
+            // Hospitality only — not a craft-station bypass. Mundane cooking still needs pots/benches.
+            chest.Items.AddRange(
+            [
+                new InventoryItem
+                {
+                    Id = Guid.NewGuid(), ContainerId = id, ItemDefinitionId = ResourceDropRules.TrailBreadId,
+                    Quantity = 6, SlotIndex = 0, UpdatedAt = now
+                },
+                new InventoryItem
+                {
+                    Id = Guid.NewGuid(), ContainerId = id, ItemDefinitionId = ResourceDropRules.SimpleStewId,
+                    Quantity = 3, SlotIndex = 1, UpdatedAt = now
+                },
+                new InventoryItem
+                {
+                    Id = Guid.NewGuid(), ContainerId = id, ItemDefinitionId = "orus-fruit",
+                    Quantity = 4, SlotIndex = 2, UpdatedAt = now
+                },
+                new InventoryItem
+                {
+                    Id = Guid.NewGuid(), ContainerId = id, ItemDefinitionId = "spirit-water-flask",
+                    Quantity = 6, SlotIndex = 3, UpdatedAt = now
+                },
+                new InventoryItem
+                {
+                    Id = Guid.NewGuid(), ContainerId = id, ItemDefinitionId = ResourceDropRules.HerbalTeaId,
+                    Quantity = 4, SlotIndex = 4, UpdatedAt = now
+                }
+            ]);
+            return chest;
+        }
+
+        // Wei north cottage interior (Kelsa home ~0,9). Li/Kazan middle cottage (~-2,4).
+        return
+        [
+            Chest(
+                WeiHospitalityChestId,
+                SacredValleyZoneCatalog.Ids.Wei,
+                "Wei Family Hospitality Chest",
+                x: 0f, y: 9f, z: GroundZ(SacredValleyZoneCatalog.Ids.Wei, 0f, 9f)),
+            Chest(
+                LiHospitalityChestId,
+                SacredValleyZoneCatalog.Ids.Li,
+                "Li Family Hospitality Chest",
+                x: -2f, y: 4f, z: GroundZ(SacredValleyZoneCatalog.Ids.Li, -2f, 4f)),
+            Chest(
+                KazanHospitalityChestId,
+                SacredValleyZoneCatalog.Ids.Kazan,
+                "Kazan Family Hospitality Chest",
+                x: -2f, y: 4f, z: GroundZ(SacredValleyZoneCatalog.Ids.Kazan, -2f, 4f))
+        ];
+    }
+
     private static NpcDefinition Villager(
         Guid id,
         string templateId,
@@ -401,7 +491,8 @@ public static class SacredValleyNpcCatalog
         float workX,
         float workY,
         string color,
-        string greeting)
+        string greeting,
+        IReadOnlyList<string>? quests = null)
     {
         var homeZ = GroundZ(zoneId, homeX, homeY);
         var workZ = GroundZ(zoneId, workX, workY);
@@ -419,7 +510,7 @@ public static class SacredValleyNpcCatalog
             CanTalk: true,
             OffersShop: false,
             ShopId: null,
-            OfferedQuestIds: [],
+            OfferedQuestIds: quests ?? Array.Empty<string>(),
             Schedule:
             [
                 new NpcScheduleEntry(7f, 20f, NpcDutyKinds.Idle, workX, workY, workZ),

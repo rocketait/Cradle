@@ -26,6 +26,12 @@ public static class QuestRules
             return false;
         }
 
+        if (!QuestCatalog.IsEligibleToOffer(character, def))
+        {
+            message = "That path is not open to you yet.";
+            return false;
+        }
+
         var progress = QuestCatalog.EnsureRow(character, questId);
         if (string.Equals(progress.Status, QuestStatuses.Completed, StringComparison.OrdinalIgnoreCase))
         {
@@ -46,7 +52,9 @@ public static class QuestRules
         progress.Progress = 0;
         QuestCatalog.SaveRow(character, progress);
         row = progress;
-        message = $"Accepted: {def.Title}";
+        message = string.Equals(def.Kind, QuestKinds.Reveal, StringComparison.OrdinalIgnoreCase)
+            ? $"Accepted: {def.Title} — dip your hands in the bowl when ready."
+            : $"Accepted: {def.Title}";
         return true;
     }
 
@@ -175,6 +183,57 @@ public static class QuestRules
         QuestCatalog.SaveRow(character, row);
         GrantRewards(character, def, tryGrantItem, tryGrantScales);
         message = def.CompletionMessage;
+        return true;
+    }
+
+    /// <summary>
+    /// Completes a bowl-of-madra Reveal quest and returns a typed reveal message for the giver.
+    /// </summary>
+    public static bool TryCompleteRevealQuest(
+        PlayerCharacter character,
+        QuestDefinition def,
+        string giverName,
+        Func<string, int, bool> tryGrantItem,
+        Func<int, bool> tryGrantScales,
+        out string message,
+        out string revealedPathType)
+    {
+        revealedPathType = MadraBowlReveal.Unsouled;
+        if (!string.Equals(def.Kind, QuestKinds.Reveal, StringComparison.OrdinalIgnoreCase))
+        {
+            message = "Not a madra-bowl quest.";
+            return false;
+        }
+
+        var row = QuestCatalog.EnsureRow(character, def.Id);
+        if (string.Equals(row.Status, QuestStatuses.Completed, StringComparison.OrdinalIgnoreCase))
+        {
+            message = "Already completed.";
+            return false;
+        }
+
+        if (!string.Equals(row.Status, QuestStatuses.Active, StringComparison.OrdinalIgnoreCase))
+        {
+            message = "Accept the bowl test first, then dip your hands.";
+            return false;
+        }
+
+        revealedPathType = MadraBowlReveal.Reveal(character);
+        row.Progress = Math.Max(1, def.RequiredCount);
+        row.Status = QuestStatuses.Completed;
+        row.Discovered = true;
+        QuestCatalog.SaveRow(character, row);
+        GrantRewards(character, def, tryGrantItem, tryGrantScales);
+
+        // Also unlock the starter Pure technique for the revealed type (growth + direction).
+        var starterTech = MadraBowlReveal.StarterTechniqueId(revealedPathType);
+        if (!string.IsNullOrWhiteSpace(starterTech))
+        {
+            DiscoveryArts.TryDiscoverTechnique(character, starterTech);
+            FactionReputationRules.TryAddTeachUnlock(character, starterTech);
+        }
+
+        message = MadraBowlReveal.FormatRevealLine(giverName, revealedPathType);
         return true;
     }
 

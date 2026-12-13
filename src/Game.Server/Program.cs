@@ -308,11 +308,21 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync("StarterDomesticAnimalsSeeded", "true");
     }
 
+    // Family hospitality food/water in Wei / Li / Kazan cottages (idempotent by stable container id).
+    var hospitalityFlag = await configRepository.GetValueAsync("ClanHospitalityChestsSeeded");
+    var seededHospitalityChests = 0;
+    if (!string.Equals(hospitalityFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        seededHospitalityChests = await inventoryRepository.SeedMissingWorldContainersByIdAsync(
+            SacredValleyNpcCatalog.BuildHospitalityChests());
+        await configRepository.SetValueAsync("ClanHospitalityChestsSeeded", "true");
+    }
+
     var allWorldContainers = await inventoryRepository.GetWorldContainersAsync();
     tickEngine.LoadWorldContainers(allWorldContainers);
 
     app.Logger.LogInformation(
-        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded faction zones: {SeededFactionZones}, seeded resource nodes: {SeededResourceNodes}, seeded extra flora: {SeededExtraFlora}, seeded sacred flora: {SeededSacredFlora}, seeded hitch posts: {SeededHitchPosts}, seeded auras: {SeededAuras}, seeded faction auras: {SeededFactionAuras}, seeded containers: {SeededContainers}, seeded craft stations: {SeededCraftStations}, seeded craft mats: {SeededCraftMats}, seeded livestock: {SeededDomesticAnimals}).",
+        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded faction zones: {SeededFactionZones}, seeded resource nodes: {SeededResourceNodes}, seeded extra flora: {SeededExtraFlora}, seeded sacred flora: {SeededSacredFlora}, seeded hitch posts: {SeededHitchPosts}, seeded auras: {SeededAuras}, seeded faction auras: {SeededFactionAuras}, seeded containers: {SeededContainers}, seeded craft stations: {SeededCraftStations}, seeded craft mats: {SeededCraftMats}, seeded livestock: {SeededDomesticAnimals}, seeded hospitality chests: {SeededHospitalityChests}).",
         allWorldTiles.Count,
         allTerrainVertices.Count,
         allAuraSources.Count,
@@ -329,7 +339,8 @@ await using (var scope = app.Services.CreateAsyncScope())
         seededContainers,
         seededCraftStations,
         seededCraftMats,
-        seededDomesticAnimals);
+        seededDomesticAnimals,
+        seededHospitalityChests);
 }
 
 // Graceful shutdown hook to checkpoint active positions and flush dirty character state before host exit.

@@ -31,6 +31,14 @@ public interface IInventoryRepository
     Task<int> SeedMissingCraftStationsAsync(string zoneId, IEnumerable<InventoryContainer> stations, CancellationToken ct = default);
 
     /// <summary>
+    /// Inserts world containers whose stable <see cref="InventoryContainer.Id"/> is not yet present
+    /// (clan hospitality chests, etc.). Returns how many were added.
+    /// </summary>
+    Task<int> SeedMissingWorldContainersByIdAsync(
+        IEnumerable<InventoryContainer> containers,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Inserts domestic livestock PackAnimal rows whose HaulerProfile is missing from the zone.
     /// </summary>
     Task<int> SeedMissingDomesticAnimalsAsync(

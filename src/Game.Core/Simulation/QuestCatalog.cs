@@ -12,6 +12,43 @@ public static class QuestCatalog
     public const string MarketFiberId = "market-fiber";
     public const string QuietKindlingId = "quiet-kindling";
 
+    public const string WeiMadraBowlId = "wei-madra-bowl";
+    public const string LiMadraBowlId = "li-madra-bowl";
+    public const string KazanMadraBowlId = "kazan-madra-bowl";
+
+    public const string PathStrikerId = "path-striker-line";
+    public const string PathEnforcerId = "path-enforcer-line";
+    public const string PathForgerId = "path-forger-line";
+    public const string PathRulerId = "path-ruler-line";
+    public const string PathUnsouledId = "path-unsouled-line";
+
+    public static readonly string[] AllMadraBowlIds =
+    [
+        WeiMadraBowlId,
+        LiMadraBowlId,
+        KazanMadraBowlId
+    ];
+
+    public static readonly string[] AllPathLineIds =
+    [
+        PathStrikerId,
+        PathEnforcerId,
+        PathForgerId,
+        PathRulerId,
+        PathUnsouledId
+    ];
+
+    /// <summary>Bowl + type-line quests offered by each starter-town family villager.</summary>
+    public static IReadOnlyList<string> FamilyStarterQuestIds(string bowlQuestId) =>
+    [
+        bowlQuestId,
+        PathStrikerId,
+        PathEnforcerId,
+        PathForgerId,
+        PathRulerId,
+        PathUnsouledId
+    ];
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -66,7 +103,179 @@ public static class QuestCatalog
             IsInvisible: true,
             CompletionMessage: "Elder Mira warms her hands on the wood. \"You noticed without being asked. That matters.\""),
 
-        // --- Sacred Valley faction join + teach lessons ---
+        // --- Bowl of madra spirit test (all staying starter towns) ---
+        new QuestDefinition(
+            Id: WeiMadraBowlId,
+            Title: "Bowl of Madra",
+            Description:
+                "Kelsa Wei keeps a clay bowl of madra by the family chest. Dip your hands — the bowl reveals " +
+                "Striker, Enforcer, Forger, Ruler, or Unsouled. Eat free bread and water from the chest first if you need them.",
+            Kind: QuestKinds.Reveal,
+            GiverNpcTemplateId: "wei-villager-kelsa",
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: null,
+            RequiredCount: 1,
+            RewardItemDefinitionId: ResourceDropRules.TrailBreadId,
+            RewardQuantity: 1,
+            RewardScales: 3,
+            IsInvisible: false,
+            CompletionMessage: "The bowl answers. Follow the path line that matches what rose from the madra.",
+            RewardReputationFactionId: AffiliationCatalog.Ids.Wei,
+            RewardReputationAmount: 4,
+            RewardCyclingIds: [CyclingTechniques.StillWater],
+            RewardUnlockTeachId: CyclingTechniques.StillWater),
+
+        new QuestDefinition(
+            Id: LiMadraBowlId,
+            Title: "Bowl of Madra",
+            Description:
+                "Saet Li keeps a serpent-marked bowl of madra at home. Dip your hands to learn your first Sacred Arts type. " +
+                "Family hospitality chest holds stew and water.",
+            Kind: QuestKinds.Reveal,
+            GiverNpcTemplateId: "li-villager-saet",
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: null,
+            RequiredCount: 1,
+            RewardItemDefinitionId: ResourceDropRules.SimpleStewId,
+            RewardQuantity: 1,
+            RewardScales: 3,
+            IsInvisible: false,
+            CompletionMessage: "The bowl answers. Follow the path line that matches what rose from the madra.",
+            RewardReputationFactionId: AffiliationCatalog.Ids.Li,
+            RewardReputationAmount: 4,
+            RewardCyclingIds: [CyclingTechniques.RavenousDraw],
+            RewardUnlockTeachId: CyclingTechniques.RavenousDraw),
+
+        new QuestDefinition(
+            Id: KazanMadraBowlId,
+            Title: "Bowl of Madra",
+            Description:
+                "Mira Kazan keeps a stone bowl of madra by the cottage hearth. Dip your hands — path type first, ore tithe later. " +
+                "Bread and flasks wait in the family chest.",
+            Kind: QuestKinds.Reveal,
+            GiverNpcTemplateId: "kazan-villager-mira",
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: null,
+            RequiredCount: 1,
+            RewardItemDefinitionId: ResourceDropRules.TrailBreadId,
+            RewardQuantity: 1,
+            RewardScales: 3,
+            IsInvisible: false,
+            CompletionMessage: "The bowl answers. Follow the path line that matches what rose from the madra.",
+            RewardReputationFactionId: AffiliationCatalog.Ids.Kazan,
+            RewardReputationAmount: 4,
+            RewardCyclingIds: [CyclingTechniques.Wellspring],
+            RewardUnlockTeachId: CyclingTechniques.Wellspring),
+
+        // --- Type-based early lines (after any town bowl; soft-gated by madra-bowl reveal) ---
+        new QuestDefinition(
+            Id: PathStrikerId,
+            Title: "Striker Line",
+            Description:
+                "The bowl named you Striker. Bring Orus Fruit from the family chest — then seek your clan teacher for the Path join.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: null,
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: "orus-fruit",
+            RequiredCount: 1,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 2,
+            IsInvisible: false,
+            CompletionMessage:
+                "\"Striker hands. Practice Empty Palm on the Paper Doll, then take Fox Favor / Serpent Gift / Ore Tithe with your clan teacher.\"",
+            RewardTechniqueIds: ["pure-empty-palm"],
+            RewardUnlockTeachId: "pure-empty-palm",
+            RequiresAnyCompletedQuestIds: AllMadraBowlIds,
+            RequiresPathType: TechniqueTypes.Striker),
+
+        new QuestDefinition(
+            Id: PathEnforcerId,
+            Title: "Enforcer Line",
+            Description:
+                "The bowl named you Enforcer. Bring Plant Fiber for practice wraps — then your clan teacher's join quest.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: null,
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: ResourceDropRules.PlantFiberId,
+            RequiredCount: 2,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 2,
+            IsInvisible: false,
+            CompletionMessage:
+                "\"Enforcer blood. Loop Soul Cloak on the Paper Doll, then the clan join when ready.\"",
+            RewardTechniqueIds: ["pure-soul-cloak"],
+            RewardUnlockTeachId: "pure-soul-cloak",
+            RequiresAnyCompletedQuestIds: AllMadraBowlIds,
+            RequiresPathType: TechniqueTypes.Enforcer),
+
+        new QuestDefinition(
+            Id: PathForgerId,
+            Title: "Forger Line",
+            Description:
+                "The bowl named you Forger. Bring Cut Wood blanks for construct practice — then the clan join.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: null,
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: ResourceDropRules.CutWoodId,
+            RequiredCount: 2,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 2,
+            IsInvisible: false,
+            CompletionMessage:
+                "\"Forger hands. Shape Hollow Aegis off the body, then ask your clan teacher for induction.\"",
+            RewardTechniqueIds: ["pure-hollow-aegis"],
+            RewardUnlockTeachId: "pure-hollow-aegis",
+            RequiresAnyCompletedQuestIds: AllMadraBowlIds,
+            RequiresPathType: TechniqueTypes.Forger),
+
+        new QuestDefinition(
+            Id: PathRulerId,
+            Title: "Ruler Line",
+            Description:
+                "The bowl named you Ruler. Bring Spirit Water — then seek ambient Vital Aura and your clan teacher's join.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: null,
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: "spirit-water-flask",
+            RequiredCount: 1,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 2,
+            IsInvisible: false,
+            CompletionMessage:
+                "\"Ruler breath. Empty Palm until you find matching Vital Aura — then the clan join. Domains come later.\"",
+            RewardTechniqueIds: ["pure-empty-palm"],
+            RewardUnlockTeachId: "pure-empty-palm",
+            RewardCyclingIds: [CyclingTechniques.StillWater],
+            RequiresAnyCompletedQuestIds: AllMadraBowlIds,
+            RequiresPathType: TechniqueTypes.Ruler),
+
+        new QuestDefinition(
+            Id: PathUnsouledId,
+            Title: "Unsouled Line",
+            Description:
+                "The bowl stayed still — Unsouled. Bring Orus Fruit quietly. Pure Empty Palm is still a Path; clan teachers still listen.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: null,
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: "orus-fruit",
+            RequiredCount: 1,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 2,
+            IsInvisible: false,
+            CompletionMessage:
+                "\"Unsouled is not empty forever. Empty Palm, Still Water, and the clan join when you choose to climb.\"",
+            RewardTechniqueIds: ["pure-empty-palm"],
+            RewardUnlockTeachId: "pure-empty-palm",
+            RewardCyclingIds: [CyclingTechniques.StillWater],
+            RequiresAnyCompletedQuestIds: AllMadraBowlIds,
+            RequiresPathType: MadraBowlReveal.Unsouled),
+
+        // --- Sacred Valley faction join + teach lessons (after type path line) ---
         new QuestDefinition(
             Id: "wei-join-fox-favor",
             Title: "Fox Favor",
@@ -83,7 +292,8 @@ public static class QuestCatalog
             CompletionMessage: "Whisper-Taught nods. \"The Path is open — induction when you ask. Foxfire waits on another lesson.\"",
             RewardReputationFactionId: AffiliationCatalog.Ids.Wei,
             RewardReputationAmount: 20,
-            UnlocksFactionJoinId: AffiliationCatalog.Ids.Wei),
+            UnlocksFactionJoinId: AffiliationCatalog.Ids.Wei,
+            RequiresAnyCompletedQuestIds: AllPathLineIds),
 
         new QuestDefinition(
             Id: "wei-lesson-foxfire",
@@ -120,7 +330,8 @@ public static class QuestCatalog
             CompletionMessage: "Markuth-Line tastes the tonic. \"Li blood listens. Ask for induction when ready.\"",
             RewardReputationFactionId: AffiliationCatalog.Ids.Li,
             RewardReputationAmount: 20,
-            UnlocksFactionJoinId: AffiliationCatalog.Ids.Li),
+            UnlocksFactionJoinId: AffiliationCatalog.Ids.Li,
+            RequiresAnyCompletedQuestIds: AllPathLineIds),
 
         new QuestDefinition(
             Id: "kazan-join-ore-tithe",
@@ -138,7 +349,8 @@ public static class QuestCatalog
             CompletionMessage: "Brann stacks the stone. \"Mountain's Heart remembers tithes. Induction is yours to ask.\"",
             RewardReputationFactionId: AffiliationCatalog.Ids.Kazan,
             RewardReputationAmount: 20,
-            UnlocksFactionJoinId: AffiliationCatalog.Ids.Kazan),
+            UnlocksFactionJoinId: AffiliationCatalog.Ids.Kazan,
+            RequiresAnyCompletedQuestIds: AllPathLineIds),
 
         new QuestDefinition(
             Id: "glory-join-glass-offering",
@@ -238,6 +450,60 @@ public static class QuestCatalog
     public static IReadOnlyList<QuestDefinition> GetOfferedByTemplate(string templateId) =>
         All.Where(q => string.Equals(q.GiverNpcTemplateId, templateId, StringComparison.OrdinalIgnoreCase))
             .ToArray();
+
+    /// <summary>
+    /// Whether this character may see / accept the quest (completed gates + madra-bowl path type).
+    /// Active/completed rows always remain visible for turn-in.
+    /// </summary>
+    public static bool IsEligibleToOffer(PlayerCharacter character, QuestDefinition def)
+    {
+        ArgumentNullException.ThrowIfNull(character);
+        ArgumentNullException.ThrowIfNull(def);
+
+        var rows = ParseProgress(character.QuestProgressJson);
+        var existing = rows.FirstOrDefault(r =>
+            string.Equals(r.QuestId, def.Id, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null &&
+            (string.Equals(existing.Status, QuestStatuses.Active, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(existing.Status, QuestStatuses.Completed, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(def.RequiresCompletedQuestId))
+        {
+            var prior = rows.FirstOrDefault(r =>
+                string.Equals(r.QuestId, def.RequiresCompletedQuestId, StringComparison.OrdinalIgnoreCase));
+            if (prior is null ||
+                !string.Equals(prior.Status, QuestStatuses.Completed, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        if (def.RequiresAnyCompletedQuestIds is { Count: > 0 })
+        {
+            var anyDone = def.RequiresAnyCompletedQuestIds.Any(id =>
+            {
+                var row = rows.FirstOrDefault(r =>
+                    string.Equals(r.QuestId, id, StringComparison.OrdinalIgnoreCase));
+                return row is not null &&
+                       string.Equals(row.Status, QuestStatuses.Completed, StringComparison.OrdinalIgnoreCase);
+            });
+            if (!anyDone)
+            {
+                return false;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(def.RequiresPathType))
+        {
+            return true;
+        }
+
+        var revealed = MadraBowlReveal.Reveal(character);
+        return string.Equals(revealed, def.RequiresPathType, StringComparison.OrdinalIgnoreCase);
+    }
 
     public static List<PlayerQuestProgress> ParseProgress(string? json)
     {

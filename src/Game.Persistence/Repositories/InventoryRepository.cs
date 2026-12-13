@@ -338,6 +338,38 @@ public sealed class InventoryRepository : IInventoryRepository
         return toAdd.Count;
     }
 
+    public async Task<int> SeedMissingWorldContainersByIdAsync(
+        IEnumerable<InventoryContainer> containers,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(containers);
+        var list = containers.Select(c => c.Clone()).ToList();
+        if (list.Count == 0)
+        {
+            return 0;
+        }
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var ids = list.Select(c => c.Id).ToArray();
+        var existingIds = await db.InventoryContainers
+            .AsNoTracking()
+            .Where(c => ids.Contains(c.Id))
+            .Select(c => c.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var existing = existingIds.ToHashSet();
+
+        var toAdd = list.Where(c => !existing.Contains(c.Id)).ToList();
+        if (toAdd.Count == 0)
+        {
+            return 0;
+        }
+
+        db.InventoryContainers.AddRange(toAdd);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return toAdd.Count;
+    }
+
     public async Task<int> SeedMissingDomesticAnimalsAsync(
         string zoneId,
         IEnumerable<InventoryContainer> animals,
