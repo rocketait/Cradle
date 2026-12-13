@@ -1357,6 +1357,7 @@ export class WorldCanvasRenderer {
         }
 
         if (bestEntity) {
+            this.faceTowardWorldPoint(bestEntity.renderX, bestEntity.renderY);
             this.inspectedTarget = {
                 kind: "entity",
                 entityId: bestEntity.id,
@@ -1388,6 +1389,7 @@ export class WorldCanvasRenderer {
             }
         }
         if (bestNpc) {
+            this.faceTowardWorldPoint(bestNpc.x, bestNpc.y);
             this.inspectedTarget = {
                 kind: "npc",
                 npcId: bestNpc.npcId,
@@ -1409,6 +1411,7 @@ export class WorldCanvasRenderer {
             const cx = this.worldToScreenX(wc.x, w);
             const cy = this.worldToScreenY(wc.y, h, wcZ);
             if (Math.hypot(sx - cx, sy - cy) <= 28) {
+                this.faceTowardWorldPoint(wc.x, wc.y);
                 this.inspectedTarget = {
                     kind: "container",
                     containerId: wc.containerId,
@@ -1431,6 +1434,7 @@ export class WorldCanvasRenderer {
             const cx = this.worldToScreenX(c.x, w);
             const cy = this.worldToScreenY(c.y, h, cZ);
             if (Math.hypot(sx - cx, sy - cy) <= Math.max(22, c.radius * PIXELS_PER_UNIT * 0.55)) {
+                this.faceTowardWorldPoint(c.x, c.y);
                 this.inspectedTarget = {
                     kind: "construct",
                     constructId: c.constructId,
@@ -1469,6 +1473,7 @@ export class WorldCanvasRenderer {
             const ty = this.worldToScreenY(tile.tileY, h, worldZ);
             const topPad = this.tileClickTopPad(tile.tileType);
             if (sx >= tx && sx <= tx + s && sy >= ty - topPad && sy <= ty + s) {
+                this.faceTowardWorldPoint(tile.tileX + 0.5, tile.tileY + 0.5);
                 this.inspectedTarget = {
                     kind: "tile",
                     tileX: tile.tileX,
@@ -1486,6 +1491,7 @@ export class WorldCanvasRenderer {
             const rx = this.worldToScreenX(rz.centerX, w);
             const ry = this.worldToScreenY(rz.centerY, h, rz.centerZ ?? 0);
             if (Math.hypot(sx - rx, sy - ry) <= Math.max(26, rz.radius * PIXELS_PER_UNIT * 0.45)) {
+                this.faceTowardWorldPoint(rz.centerX, rz.centerY);
                 this.inspectedTarget = {
                     kind: "ruler",
                     rulerZoneId: rz.zoneEffectId,
@@ -1510,6 +1516,7 @@ export class WorldCanvasRenderer {
         const tileX = Math.floor(worldX);
         const tileY = Math.floor(worldY);
         const groundZ = this.getTerrainHeight(tileX + 0.5, tileY + 0.5);
+        this.faceTowardWorldPoint(worldX, worldY);
         this.inspectedTarget = {
             kind: "tile",
             tileX,
@@ -1517,6 +1524,42 @@ export class WorldCanvasRenderer {
             focusZ: groundZ
         };
         this.renderInspectCard(true);
+    }
+
+    /** Soft face-toward on world click/inspect so aim updates without forcing a move. */
+    private faceTowardWorldPoint(worldX: number, worldY: number): void {
+        if (this.inputPaused) {
+            return;
+        }
+
+        const local = this.getLocalPlayer();
+        if (!local) {
+            return;
+        }
+
+        const dx = worldX - local.renderX;
+        const dy = worldY - local.renderY;
+        const len = Math.hypot(dx, dy);
+        if (len < 0.08) {
+            return;
+        }
+
+        const fx = dx / len;
+        const fy = dy / len;
+        this.keyboardFacingAngle = Math.atan2(fy, fx);
+        this.keyboardFacingReady = true;
+        local.facingX = fx;
+        local.facingY = fy;
+
+        const qfx = Math.round(fx * 20) / 20;
+        const qfy = Math.round(fy * 20) / 20;
+        const qx = this.lastSentMoveX;
+        const qy = this.lastSentMoveY;
+        this.lastSentFacingX = qfx;
+        this.lastSentFacingY = qfy;
+        this.lastSentHasFacing = true;
+        this.lastInputSentAt = performance.now();
+        this.onInputChanged(qx, qy, qfx, qfy);
     }
 
     private findAuraCellAt(worldX: number, worldY: number, worldZ: number): VitalAuraCell | null {
@@ -2588,9 +2631,15 @@ export class WorldCanvasRenderer {
                 }
 
                 // Only cut away tiles that are true upper stories elevated above the ground (or surface when underground).
-                // Ground-level structures built on top of a Z=+2 hill stay 100% solid and visible!
+                // Ground-level structures / hillside flora stay solid — never vanish when approaching a slope.
                 if (hideCutawayUpperStories && (isUnderground || isElevatedAboveGround)) {
-                    continue;
+                    const outdoorFlushNatural =
+                        !isUnderground &&
+                        this.isNaturalProp(tile.tileType) &&
+                        Math.abs(worldZ - tileGroundZ) <= 0.35;
+                    if (!outdoorFlushNatural) {
+                        continue;
+                    }
                 }
 
                 if (tile.tileType === "StoneWall" || tile.tileType === "WoodWall") {

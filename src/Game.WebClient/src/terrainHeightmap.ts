@@ -74,6 +74,7 @@ export function sampleTerrainHeight(
     return zTop + (zBot - zTop) * fy;
 }
 
+/** Keep in sync with Game.Core WorldTileTypes.IsNaturalProp. */
 const NATURAL_PROP_TYPES = new Set([
     "Tree",
     "Rock",
@@ -83,7 +84,16 @@ const NATURAL_PROP_TYPES = new Set([
     "Herb",
     "Flower",
     "Vine",
-    "Thornvine"
+    "Thornvine",
+    "GrainCrop",
+    "AuraTree",
+    "SacredAuraTree",
+    "HitchPost",
+    "FireBloom",
+    "WaterLotus",
+    "WindReed",
+    "EarthMoss",
+    "SwordBramble"
 ]);
 
 function snapZ(z: number): number {
@@ -92,8 +102,8 @@ function snapZ(z: number): number {
 
 /**
  * Effective world Z for trees/rocks/plants on open terrain.
- * Matches Game.Core WorldTileTypes.ResolveGroundedPropZ — legacy Z=0 hill flora
- * grounds to the heightfield instead of being treated as subterranean.
+ * Matches Game.Core WorldTileTypes.ResolveGroundedPropZ — legacy flat-Z hill flora
+ * grounds to the heightfield instead of being treated as subterranean (vanish-on-approach).
  */
 export function resolveGroundedPropZ(tileType: string, storedZ: number, terrainZ: number): number {
     if (!NATURAL_PROP_TYPES.has(tileType)) {
@@ -101,11 +111,14 @@ export function resolveGroundedPropZ(tileType: string, storedZ: number, terrainZ
     }
 
     const z = snapZ(storedZ);
-    if (z <= terrainZ + 0.25) {
-        if (z >= terrainZ - 0.15) {
-            return terrainZ;
-        }
-        if (Math.abs(z) <= 0.01 && terrainZ > 0.15) {
+    if (Math.abs(z - terrainZ) <= 0.25) {
+        return terrainZ;
+    }
+
+    if (z < terrainZ - 0.15) {
+        const looksLikeLegacyFlatSeed = z >= -0.01 && z <= 0.26;
+        const deepCellar = z <= terrainZ - 1.0 && z < -0.2;
+        if (looksLikeLegacyFlatSeed || !deepCellar) {
             return terrainZ;
         }
     }

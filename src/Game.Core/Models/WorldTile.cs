@@ -110,16 +110,20 @@ public static class WorldTileTypes
         }
 
         var z = SnapZ(storedZ);
-        if (z <= terrainZ + 0.25f)
-        {
-            // Already flush with (or slightly above) the local hillside.
-            if (z >= terrainZ - 0.15f)
-            {
-                return terrainZ;
-            }
 
-            // Legacy flat-Z seed data on elevated terrain — not a true underground plant.
-            if (MathF.Abs(z) <= 0.01f && terrainZ > 0.15f)
+        // Already flush with (or slightly above) the local hillside — glue to continuous terrain.
+        if (MathF.Abs(z - terrainZ) <= 0.25f)
+        {
+            return terrainZ;
+        }
+
+        // Below the heightfield: ground hillside flora unless it's a true deep cellar plant.
+        // Legacy seeds often store Z=0 / 0.25 / other low flats that vanish when the player climbs nearby.
+        if (z < terrainZ - 0.15f)
+        {
+            var looksLikeLegacyFlatSeed = z >= -0.01f && z <= 0.26f;
+            var deepCellar = z <= terrainZ - 1.0f && z < -0.2f;
+            if (looksLikeLegacyFlatSeed || !deepCellar)
             {
                 return terrainZ;
             }

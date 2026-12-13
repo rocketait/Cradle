@@ -1273,6 +1273,7 @@ public sealed partial class TickEngine
                     var radius = technique.ForgerShape == ForgerShapes.Shield ? 1.55f : technique.ForgerShape == ForgerShapes.Orb ? 0.95f : 1.15f;
                     var spawnX = ch.X + dirX * 2.2f;
                     var spawnY = ch.Y + dirY * 2.2f;
+                    var spawnZ = ResolveSpellWorldZLocked(ch.ZoneId, spawnX, spawnY, ch.Z);
 
                     var construct = new ActiveForgedConstruct(
                         ConstructId: Guid.NewGuid(),
@@ -1284,7 +1285,7 @@ public sealed partial class TickEngine
                         Shape: technique.ForgerShape,
                         X: spawnX,
                         Y: spawnY,
-                        Z: ch.Z,
+                        Z: spawnZ,
                         DirX: dirX,
                         DirY: dirY,
                         Radius: radius,
@@ -1301,7 +1302,7 @@ public sealed partial class TickEngine
                             ch.ZoneId,
                             spawnX,
                             spawnY,
-                            ch.Z,
+                            spawnZ,
                             radius + 0.35f,
                             castAspect,
                             baseDamage: 8.82f,
@@ -1316,7 +1317,7 @@ public sealed partial class TickEngine
                     if (TechniqueEffectCatalog.CreatesCondensedStone(castAspect, technique.ForgerShape))
                     {
                         var qty = TechniqueEffectCatalog.CondensedStoneQuantity(technique.ForgerShape, power);
-                        InventoryForLocked(player).TryDeposit(ResourceDropRules.CondensedStoneId, qty, spawnX, spawnY, ch.Z);
+                        InventoryForLocked(player).TryDeposit(ResourceDropRules.CondensedStoneId, qty, spawnX, spawnY, spawnZ);
                     }
 
                     _auraField.ReleaseAura(ch.ZoneId, spawnX, spawnY, castAspect, madraCost * 0.30f, castAuraDensity, GetAuraRelativeZ(ch));
@@ -1330,6 +1331,7 @@ public sealed partial class TickEngine
             var rulerAspect = requiredAspect;
             var zoneRadius = MathF.Round(5.5f + Math.Clamp(drawn.Density, 0.4f, 2.5f) * 1.2f * power, 2);
             var isLifeSanctuary = string.Equals(rulerAspect, AuraAspects.Life, StringComparison.OrdinalIgnoreCase);
+            var domainZ = ResolveSpellWorldZLocked(ch.ZoneId, ch.X, ch.Y, ch.Z);
 
                 _rulerZones.Add(new ActiveRulerZone(
                     ZoneEffectId: Guid.NewGuid(),
@@ -1340,7 +1342,7 @@ public sealed partial class TickEngine
                     Aspect: rulerAspect,
                     CenterX: ch.X,
                     CenterY: ch.Y,
-                    CenterZ: ch.Z,
+                    CenterZ: domainZ,
                     Radius: zoneRadius,
                     DurationSeconds: isLifeSanctuary ? 4.5f : 3.2f,
                     CasterCoreDensity: core.CoreDensity,
@@ -1351,8 +1353,8 @@ public sealed partial class TickEngine
                 if (isLifeSanctuary)
                 {
                     var growth = TechniqueEffectCatalog.ResolveLifeGrowth(power);
-                    ApplyAreaLifeHealLocked(ch.Id, ch.ZoneId, ch.X, ch.Y, ch.Z, zoneRadius, healAmount: 14f * power, overhealFraction: 0.35f);
-                    ApplyAreaFloraHealLocked(ch.ZoneId, ch.X, ch.Y, ch.Z, zoneRadius, growth.AreaFloraHealAmount);
+                    ApplyAreaLifeHealLocked(ch.Id, ch.ZoneId, ch.X, ch.Y, domainZ, zoneRadius, healAmount: 14f * power, overhealFraction: 0.35f);
+                    ApplyAreaFloraHealLocked(ch.ZoneId, ch.X, ch.Y, domainZ, zoneRadius, growth.AreaFloraHealAmount);
                 }
                 else
                 {
@@ -1361,7 +1363,7 @@ public sealed partial class TickEngine
                         ch.ZoneId,
                         ch.X,
                         ch.Y,
-                        ch.Z,
+                        domainZ,
                         zoneRadius,
                         rulerAspect,
                         baseDamage: 11.76f,
@@ -1382,7 +1384,7 @@ public sealed partial class TickEngine
                         ch.ZoneId,
                         ch.X,
                         ch.Y,
-                        ch.Z,
+                        domainZ,
                         zoneRadius * 0.85f,
                         count: Math.Clamp((int)MathF.Round(3f + power * 2f), 3, 7),
                         intensity: Math.Clamp(1.05f * power, 0.7f, 1.8f),
@@ -1390,7 +1392,7 @@ public sealed partial class TickEngine
                 }
                 else if (string.Equals(rulerAspect, AuraAspects.Water, StringComparison.OrdinalIgnoreCase))
                 {
-                    ExtinguishBurnsInRadiusLocked(ch.ZoneId, ch.X, ch.Y, ch.Z, zoneRadius + 0.5f);
+                    ExtinguishBurnsInRadiusLocked(ch.ZoneId, ch.X, ch.Y, domainZ, zoneRadius + 0.5f);
                     SeedWorldFieldsInDiskLocked(
                         WorldFieldKinds.Puddle,
                         WorldFieldSources.Technique,
@@ -1398,7 +1400,7 @@ public sealed partial class TickEngine
                         ch.ZoneId,
                         ch.X,
                         ch.Y,
-                        ch.Z,
+                        domainZ,
                         zoneRadius * 0.90f,
                         count: Math.Clamp((int)MathF.Round(4f + power * 2f), 4, 8),
                         intensity: Math.Clamp(1.0f * power, 0.65f, 1.6f),
@@ -3559,6 +3561,7 @@ public sealed partial class TickEngine
         float durationScale,
         Guid? ownerCharacterId)
     {
+        z = ResolveSpellWorldZLocked(zoneId, x, y, z);
         var rules = WorldFieldEffectCatalog.Resolve(kind);
         var mergeR = WorldFieldEffectCatalog.MergeRadius;
         var mergeR2 = mergeR * mergeR;
@@ -3660,6 +3663,15 @@ public sealed partial class TickEngine
                 durationScale: 0.95f + 0.2f * (float)_fieldRng.NextDouble(),
                 ownerCharacterId: ownerCharacterId);
         }
+    }
+
+    /// <summary>
+    /// Shared ground-offset for projectile / orb / domain / field placement — never bury under the heightfield.
+    /// </summary>
+    private float ResolveSpellWorldZLocked(string zoneId, float x, float y, float requestedZ)
+    {
+        var terrainZ = _worldMap.GetTerrainHeight(zoneId, x, y);
+        return SpellPlacement.ResolveWorldZ(terrainZ, requestedZ);
     }
 
     private void EnforceWorldFieldCapLocked(string zoneId, string kind, int maxPerZone)
