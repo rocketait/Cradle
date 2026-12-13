@@ -119,6 +119,9 @@ export class InventoryWindow {
     private snapshot: CharacterInventorySnapshot | null = null;
     private selectedContainerId: string | null = null;
     private busy = false;
+    /** Sticky move/pickup destination for this client session (survives closing the inventory modal). */
+    private lastMoveDestContainerId: string | null = null;
+    private lastMoveDestContainerType: string | null = null;
 
     constructor(elements: InventoryWindowElements, callbacks: InventoryCallbacks) {
         this.el = elements;
@@ -480,9 +483,9 @@ export class InventoryWindow {
 
             const destSelect = card.querySelector<HTMLSelectElement>(".inv-dest-select");
             if (destSelect) {
-                const smartDest = otherContainers.find((d) => d.isAvailable && item.bulk <= d.maxItemBulk);
-                if (smartDest) {
-                    destSelect.value = smartDest.containerId;
+                const preferred = this.resolvePreferredDestination(otherContainers, item.bulk);
+                if (preferred) {
+                    destSelect.value = preferred.containerId;
                 }
             }
 
@@ -499,9 +502,14 @@ export class InventoryWindow {
             });
 
             card.querySelector<HTMLButtonElement>('[data-action="pickup"]')?.addEventListener("click", () => {
-                void this.runAction(() =>
-                    this.cb.pickupGroundItem(container.containerId, destSelect?.value || null)
-                );
+                const destId = destSelect?.value || null;
+                void this.runAction(async () => {
+                    const res = await this.cb.pickupGroundItem(container.containerId, destId);
+                    if (res.success && destId) {
+                        this.rememberMoveDestination(destId);
+                    }
+                    return res;
+                });
             });
 
             const qtyInput = card.querySelector<HTMLInputElement>(".inv-qty-input");
@@ -515,16 +523,36 @@ export class InventoryWindow {
             card.querySelector<HTMLButtonElement>('[data-action="move-qty"]')?.addEventListener("click", () => {
                 if (!destSelect?.value) return;
                 const quantity = readChosenQuantity(card, item.quantity);
-                void this.runAction(() =>
-                    this.cb.transferItem(container.containerId, item.itemId, destSelect.value, quantity)
-                );
+                const destId = destSelect.value;
+                void this.runAction(async () => {
+                    const res = await this.cb.transferItem(
+                        container.containerId,
+                        item.itemId,
+                        destId,
+                        quantity
+                    );
+                    if (res.success) {
+                        this.rememberMoveDestination(destId);
+                    }
+                    return res;
+                });
             });
 
             card.querySelector<HTMLButtonElement>('[data-action="move-all"]')?.addEventListener("click", () => {
                 if (!destSelect?.value) return;
-                void this.runAction(() =>
-                    this.cb.transferItem(container.containerId, item.itemId, destSelect.value, item.quantity)
-                );
+                const destId = destSelect.value;
+                void this.runAction(async () => {
+                    const res = await this.cb.transferItem(
+                        container.containerId,
+                        item.itemId,
+                        destId,
+                        item.quantity
+                    );
+                    if (res.success) {
+                        this.rememberMoveDestination(destId);
+                    }
+                    return res;
+                });
             });
 
             card.querySelector<HTMLButtonElement>('[data-action="drop-qty"]')?.addEventListener("click", () => {
@@ -558,5 +586,45 @@ export class InventoryWindow {
         } finally {
             this.busy = false;
         }
+    }
+
+    private rememberMoveDestination(destContainerId: string): void {
+        this.lastMoveDestContainerId = destContainerId;
+        const match = (this.snapshot?.containers ?? []).find((c) => c.containerId === destContainerId);
+        this.lastMoveDestContainerType = match?.containerType ?? this.lastMoveDestContainerType;
+    }
+
+    /**
+     * Prefer the last destination the player successfully moved into this session,
+     * then same container type (e.g. Cart), then the first available that fits bulk.
+     */
+    private resolvePreferredDestination(
+        candidates: InventoryContainerView[],
+        itemBulk: number
+    ): InventoryContainerView | undefined {
+        const fits = (d: InventoryContainerView) =>
+            d.isAvailable && itemBulk <= d.maxItemBulk;
+
+        if (this.lastMoveDestContainerId) {
+            const byId = candidates.find(
+                (d) => d.containerId === this.lastMoveDestContainerId && fits(d)
+            );
+            if (byId) {
+                return byId;
+            }
+        }
+
+        if (this.lastMoveDestContainerType) {
+            const byType = candidates.find(
+                (d) =>
+                    d.containerType === this.lastMoveDestContainerType &&
+                    fits(d)
+            );
+            if (byType) {
+                return byType;
+            }
+        }
+
+        return candidates.find(fits);
     }
 }
