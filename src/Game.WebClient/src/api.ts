@@ -473,6 +473,18 @@ export async function adminSetGuardThreshold(
     return parseJsonOrThrow<{ message: string; state: NpcAdminStateDto }>(response);
 }
 
+export async function adminSetWorldTimeOfDay(
+    adminAccountId: string,
+    hours: number
+): Promise<{ message: string; state: NpcAdminStateDto }> {
+    const response = await fetch("/api/admin/npcs/world-time", {
+        method: "PUT",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify({ hours })
+    });
+    return parseJsonOrThrow<{ message: string; state: NpcAdminStateDto }>(response);
+}
+
 export async function adminResetNpcDefaults(
     adminAccountId: string
 ): Promise<{ message: string; state: NpcAdminStateDto }> {

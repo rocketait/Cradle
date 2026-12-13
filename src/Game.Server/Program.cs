@@ -1468,6 +1468,19 @@ adminGroup.MapPut("/npcs/guard-threshold", (
     return Results.Ok(new { message, state = tickEngine.GetNpcAdminState() });
 });
 
+adminGroup.MapPut("/npcs/world-time", (
+    WorldTimeOfDayRequest request,
+    TickEngine tickEngine) =>
+{
+    tickEngine.SetWorldTimeOfDayHours(request.Hours);
+    var hours = tickEngine.GetWorldTimeOfDayHours();
+    return Results.Ok(new
+    {
+        message = $"World time set to {hours:0.##}h (duties refreshed).",
+        state = tickEngine.GetNpcAdminState()
+    });
+});
+
 adminGroup.MapPost("/npcs/reset", (TickEngine tickEngine) =>
 {
     tickEngine.TryResetNpcAdminDefaults(out var message);

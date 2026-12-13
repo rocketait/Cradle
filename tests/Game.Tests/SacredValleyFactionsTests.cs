@@ -70,6 +70,7 @@ public class SacredValleyFactionsTests
         Assert.True(SacredValleyZoneCatalog.IsKnown(SacredValleyZoneCatalog.Ids.Wei));
         Assert.True(SacredValleyZoneCatalog.IsKnown(SacredValleyZoneCatalog.Ids.HeavensGlory));
         Assert.True(SacredValleyZoneCatalog.IsKnown(SacredValleyZoneCatalog.Ids.BorderVenture));
+        Assert.True(SacredValleyZoneCatalog.IsKnown(SacredValleyZoneCatalog.Ids.SevenYearFestival));
         Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, SacredValleyZoneCatalog.ResolveHomeZoneId(AffiliationCatalog.Ids.Wei, null));
         Assert.Equal(
             SacredValleyZoneCatalog.Ids.FallenLeaf,
@@ -77,9 +78,74 @@ public class SacredValleyFactionsTests
         Assert.True(SacredValleyZoneCatalog.AreConnected(
             SacredValleyZoneCatalog.Ids.Wei,
             SacredValleyZoneCatalog.Ids.BorderSamara));
+        Assert.True(SacredValleyZoneCatalog.AreConnected(
+            SacredValleyZoneCatalog.Ids.Wei,
+            SacredValleyZoneCatalog.Ids.SevenYearFestival));
+        Assert.True(SacredValleyZoneCatalog.AreConnected(
+            SacredValleyZoneCatalog.Ids.Floor,
+            SacredValleyZoneCatalog.Ids.SevenYearFestival));
         Assert.False(SacredValleyZoneCatalog.AreConnected(
             SacredValleyZoneCatalog.Ids.Wei,
             SacredValleyZoneCatalog.Ids.GoldenSword));
+
+        var festival = SacredValleyZoneCatalog.Get(SacredValleyZoneCatalog.Ids.SevenYearFestival);
+        Assert.NotNull(festival);
+        Assert.Equal(SacredValleyZoneKind.Festival, festival!.Kind);
+        Assert.Null(festival.AffiliationId);
+    }
+
+    [Fact]
+    public void SevenYearFestival_BuildsOrusArenaWithClanSeatingAndSchoolBox()
+    {
+        var tiles = SacredValleyZoneCatalog.BuildFestivalArenaTiles(SacredValleyZoneCatalog.Ids.SevenYearFestival);
+        Assert.NotEmpty(tiles);
+        Assert.Contains(tiles, t => t.TileType == WorldTileTypes.WoodFloor);
+        Assert.Contains(tiles, t => t.TileType == WorldTileTypes.WoodWall);
+        Assert.Contains(tiles, t => t.TileType == WorldTileTypes.Railing);
+        Assert.Contains(tiles, t => t.TileType == WorldTileTypes.StoneFloor); // gathering plaza
+        // School gallery is raised north of arena.
+        Assert.Contains(tiles, t => t.TileY >= 8 && t.Z >= 0.45f && t.TileType == WorldTileTypes.WoodFloor);
+        // Clan seating banks exist off the ring.
+        Assert.Contains(tiles, t => t.TileX >= 7 && t.TileY >= 3 && t.TileType == WorldTileTypes.WoodFloor);
+        Assert.Contains(tiles, t => t.TileX <= -7 && t.TileY <= -4 && t.TileType == WorldTileTypes.WoodFloor);
+
+        var aura = SacredValleyZoneCatalog.BuildZoneAuraSources(SacredValleyZoneCatalog.Ids.SevenYearFestival);
+        Assert.Contains(aura, a => a.Aspect == AuraAspects.Light);
+        Assert.Contains(aura, a => a.Aspect == AuraAspects.Force);
+
+        Assert.Contains(
+            SacredValleyNpcCatalog.BuildAll(),
+            n => n.ZoneId == SacredValleyZoneCatalog.Ids.SevenYearFestival &&
+                 n.Id == SacredValleyNpcCatalog.FestivalHostId);
+        Assert.NotEmpty(SacredValleyNpcCatalog.BuildFestivalHomes(SacredValleyZoneCatalog.Ids.SevenYearFestival));
+    }
+
+    [Fact]
+    public void Teacher_WalksHome_WhenNightSleepDuty()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+        engine.LoadNpcs(SacredValleyNpcCatalog.BuildAll());
+        engine.SetWorldTimeOfDayHours(10f);
+
+        // Day: walk Wei teacher from home toward the Teach post.
+        for (var i = 0; i < 400; i++)
+        {
+            engine.StepOnce();
+        }
+
+        var day = engine.GetNpcSnapshots().First(n => n.NpcId == SacredValleyNpcCatalog.WeiTeacherId);
+        Assert.Equal(NpcDutyKinds.Teach, day.CurrentDuty);
+        Assert.True(MathF.Abs(day.X - 5f) < 1.2f && MathF.Abs(day.Y - (-4f)) < 1.2f);
+
+        engine.SetWorldTimeOfDayHours(22f);
+        for (var i = 0; i < 400; i++)
+        {
+            engine.StepOnce();
+        }
+
+        var night = engine.GetNpcSnapshots().First(n => n.NpcId == SacredValleyNpcCatalog.WeiTeacherId);
+        Assert.Equal(NpcDutyKinds.Sleep, night.CurrentDuty);
+        Assert.True(MathF.Abs(night.X - (-5f)) < 0.35f && MathF.Abs(night.Y - 2f) < 0.35f);
     }
 
     [Fact]

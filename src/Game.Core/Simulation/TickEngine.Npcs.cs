@@ -29,6 +29,7 @@ public sealed partial class TickEngine
         foreach (var def in NpcCatalog.BuildStarterValleyNpcs())
         {
             var actor = NpcCatalog.CreateActor(def);
+            EnsureNightHomeSleepLocked(actor);
             _npcAdmin.ApplyToActor(actor);
             _npcs[def.Id] = actor;
         }
@@ -36,16 +37,9 @@ public sealed partial class TickEngine
         foreach (var def in SacredValleyNpcCatalog.BuildAll())
         {
             var actor = NpcCatalog.CreateActor(def);
-            // Teachers sleep at Home; daytime Teach posts use schedule waypoints.
-            if (actor.Schedule.All(e =>
-                    !string.Equals(e.DutyKind, NpcDutyKinds.Sleep, StringComparison.OrdinalIgnoreCase)))
-            {
-                // Safety: ensure every settlement NPC has a night home window.
-                actor.Schedule = actor.Schedule
-                    .Append(new NpcScheduleEntry(20f, 7f, NpcDutyKinds.Sleep, actor.HomeX, actor.HomeY, actor.HomeZ))
-                    .ToArray();
-            }
-
+            // Teachers/villagers sleep at Home; daytime Teach/work posts use schedule waypoints.
+            EnsureNightHomeSleepLocked(actor);
+            _npcAdmin.ApplyToActor(actor);
             _npcs[def.Id] = actor;
         }
 
@@ -292,10 +286,33 @@ public sealed partial class TickEngine
                 continue;
             }
 
-            // Sleeping NPCs stay put; eating/other duties walk to waypoints.
-            // Sleep/Eat still walk to their home/meal waypoint; once arrived, StepTowardTarget no-ops.
+            // All duties (including Sleep/Eat) walk to their waypoint; once arrived, StepTowardTarget no-ops.
             NpcDutyRules.StepTowardTarget(npc, dt);
         }
+    }
+
+    /// <summary>
+    /// Civilians without a Sleep window get a night home window so they return to <see cref="NpcActor.HomeX"/> /
+    /// <see cref="NpcActor.HomeY"/>. Guards keep night patrol; vermin/hostiles stay prowling.
+    /// </summary>
+    private static void EnsureNightHomeSleepLocked(NpcActor actor)
+    {
+        if (actor.IsHostile ||
+            string.Equals(actor.Role, NpcRoles.Vermin, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(actor.Role, NpcRoles.Guard, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (actor.Schedule.Any(e =>
+                string.Equals(e.DutyKind, NpcDutyKinds.Sleep, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        actor.Schedule = actor.Schedule
+            .Append(new NpcScheduleEntry(20f, 7f, NpcDutyKinds.Sleep, actor.HomeX, actor.HomeY, actor.HomeZ))
+            .ToArray();
     }
 
     private void RefreshNpcDutiesLocked()

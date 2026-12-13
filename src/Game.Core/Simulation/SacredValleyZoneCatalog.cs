@@ -11,7 +11,9 @@ public enum SacredValleyZoneKind
     Basin = 0,
     Clan = 1,
     School = 2,
-    Border = 3
+    Border = 3,
+    /// <summary>All-clan gathering / competition grounds (Seven-Year Festival).</summary>
+    Festival = 4
 }
 
 /// <summary>
@@ -52,6 +54,9 @@ public static class SacredValleyZoneCatalog
         public const string BorderSamara = "SacredValley_Border_Samara";
         public const string BorderGreatfather = "SacredValley_Border_Greatfather";
         public const string BorderVenture = "SacredValley_Border_Venture";
+
+        /// <summary>Wei-hosted Seven-Year Festival grounds — open to all clans.</summary>
+        public const string SevenYearFestival = "SacredValley_SevenYearFestival";
     }
 
     public static IReadOnlyList<SacredValleyZoneDefinition> All { get; } =
@@ -73,7 +78,11 @@ public static class SacredValleyZoneCatalog
             Summary: "Central basin connector where clan roads meet — open skirmish ground.",
             AffiliationId: null,
             PrimaryAuraAspects: [AuraAspects.Wind, AuraAspects.Force],
-            ConnectedZoneIds: [Ids.Center, Ids.Wei, Ids.Li, Ids.BorderYoma, Ids.BorderSamara, Ids.BorderGreatfather, Ids.BorderVenture],
+            ConnectedZoneIds:
+            [
+                Ids.Center, Ids.Wei, Ids.Li, Ids.BorderYoma, Ids.BorderSamara, Ids.BorderGreatfather,
+                Ids.BorderVenture, Ids.SevenYearFestival
+            ],
             LandmarkScale: 0.75f),
 
         new(
@@ -83,8 +92,25 @@ public static class SacredValleyZoneCatalog
             Summary: "NE valley floor between Yoma and Samara — Path of the White Fox.",
             AffiliationId: AffiliationCatalog.Ids.Wei,
             PrimaryAuraAspects: [AuraAspects.Light, AuraAspects.Dreams],
-            ConnectedZoneIds: [Ids.Floor, Ids.BorderYoma, Ids.BorderSamara, Ids.FallenLeaf, Ids.HeavensGlory],
+            ConnectedZoneIds:
+            [
+                Ids.Floor, Ids.BorderYoma, Ids.BorderSamara, Ids.FallenLeaf, Ids.HeavensGlory,
+                Ids.SevenYearFestival
+            ],
             LandmarkScale: 0.85f),
+
+        new(
+            ZoneId: Ids.SevenYearFestival,
+            DisplayName: "Seven-Year Festival Grounds",
+            Kind: SacredValleyZoneKind.Festival,
+            Summary:
+            "Wei-hosted circular Orus-wood arena beside the Wei lands — clan seating, school gallery, " +
+            "and open grounds where all Sacred Valley clans gather to compete. " +
+            "(Distinct from the half-year Spiritual Origin tests.)",
+            AffiliationId: null,
+            PrimaryAuraAspects: [AuraAspects.Light, AuraAspects.Dreams, AuraAspects.Force],
+            ConnectedZoneIds: [Ids.Wei, Ids.Floor],
+            LandmarkScale: 1.05f),
 
         new(
             ZoneId: Ids.Li,
@@ -260,6 +286,11 @@ public static class SacredValleyZoneCatalog
             return Array.Empty<WorldTile>();
         }
 
+        if (def.Kind == SacredValleyZoneKind.Festival)
+        {
+            return BuildFestivalArenaTiles(def.ZoneId);
+        }
+
         var list = new List<WorldTile>();
         var now = DateTime.UtcNow;
         var scale = Math.Clamp(def.LandmarkScale, 0.5f, 1.2f);
@@ -348,6 +379,130 @@ public static class SacredValleyZoneCatalog
     }
 
     /// <summary>
+    /// Wei-hosted Seven-Year Festival: circular white Orus-wood arena, clan seating banks,
+    /// and a raised school viewing box. Spawn stays open at the arena center.
+    /// </summary>
+    public static IReadOnlyList<WorldTile> BuildFestivalArenaTiles(string zoneId)
+    {
+        var list = new List<WorldTile>();
+        var now = DateTime.UtcNow;
+        const int arenaRadius = 5;
+        const int wallRadius = 6;
+
+        void Add(int x, int y, float z, string type)
+        {
+            var maxHp = WorldTileTypes.GetDefaultMaxHealth(type);
+            list.Add(new WorldTile
+            {
+                Id = Guid.NewGuid(),
+                ZoneId = zoneId,
+                TileX = x,
+                TileY = y,
+                Z = WorldTileTypes.SnapZ(z),
+                TileType = type,
+                Health = maxHp,
+                MaxHealth = maxHp,
+                UpdatedAt = now
+            });
+        }
+
+        bool IsCardinalGate(int x, int y) =>
+            (x == 0 && (y == wallRadius || y == -wallRadius)) ||
+            (y == 0 && (x == wallRadius || x == -wallRadius));
+
+        // Circular Orus-wood arena floor + outer wall ring with clan procession gates.
+        for (var x = -wallRadius; x <= wallRadius; x++)
+        {
+            for (var y = -wallRadius; y <= wallRadius; y++)
+            {
+                var r2 = x * x + y * y;
+                if (r2 > wallRadius * wallRadius + wallRadius)
+                {
+                    continue;
+                }
+
+                if (r2 >= (wallRadius - 1) * (wallRadius - 1))
+                {
+                    if (IsCardinalGate(x, y))
+                    {
+                        Add(x, y, 0f, WorldTileTypes.WoodFloor);
+                    }
+                    else
+                    {
+                        Add(x, y, 0f, WorldTileTypes.WoodWall);
+                    }
+                }
+                else if (r2 <= arenaRadius * arenaRadius)
+                {
+                    Add(x, y, 0f, WorldTileTypes.WoodFloor);
+                }
+            }
+        }
+
+        // Clan seating banks (tiered Orus wood) — Wei NE, Li SE, Kazan SW.
+        void ClanBank(int ox, int oy)
+        {
+            for (var x = ox; x <= ox + 3; x++)
+            {
+                for (var y = oy; y <= oy + 2; y++)
+                {
+                    var front = y == oy;
+                    Add(x, y, front ? 0.25f : 0.5f, WorldTileTypes.WoodFloor);
+                }
+
+                Add(x, oy + 3, 0.75f, WorldTileTypes.Railing);
+            }
+        }
+
+        ClanBank(7, 3);    // Wei (purple/white) — NE of arena
+        ClanBank(7, -6);   // Li (green/gray) — SE
+        ClanBank(-10, -6); // Kazan (brown/red) — SW
+
+        // Four-school viewing box north of the arena (raised gallery).
+        for (var x = -3; x <= 3; x++)
+        {
+            for (var y = 8; y <= 11; y++)
+            {
+                var edge = x is -3 or 3 || y is 8 or 11;
+                var door = y == 8 && x is >= -1 and <= 1;
+                if (edge && !door)
+                {
+                    Add(x, y, 0.5f, WorldTileTypes.WoodWall);
+                }
+                else
+                {
+                    Add(x, y, 0.5f, WorldTileTypes.WoodFloor);
+                }
+            }
+        }
+
+        // Gathering plaza south — open social / skirmish apron for all clans.
+        for (var x = -4; x <= 4; x++)
+        {
+            for (var y = -12; y <= -8; y++)
+            {
+                Add(x, y, 0f, WorldTileTypes.StoneFloor);
+            }
+        }
+
+        // Procession paths from Wei gate (east) and Floor gate (south plaza).
+        for (var x = wallRadius; x <= wallRadius + 3; x++)
+        {
+            Add(x, 0, 0f, WorldTileTypes.WoodFloor);
+        }
+
+        for (var y = -wallRadius; y >= -7; y--)
+        {
+            Add(0, y, 0f, WorldTileTypes.WoodFloor);
+        }
+
+        // Festival staff cottages west of the grounds (night Sleep homes).
+        list.AddRange(SacredValleyNpcCatalog.BuildFestivalHomes(zoneId));
+
+        return list;
+    }
+
+    /// <summary>
     /// Aspect-matched Vital Aura landmarks for a Sacred Valley zone.
     /// </summary>
     public static IReadOnlyList<WorldAuraSource> BuildZoneAuraSources(string zoneId)
@@ -383,13 +538,22 @@ public static class SacredValleyZoneCatalog
             Aspect = aspect,
             SecondaryAspect = secondary,
             SecondaryRatio = secondary is null ? 0f : 0.40f,
-            PeakDensity = def.Kind == SacredValleyZoneKind.Border ? 1.05f : 1.15f,
-            PeakAmount = def.Kind == SacredValleyZoneKind.Border ? 1900f : 2100f,
+            PeakDensity = def.Kind is SacredValleyZoneKind.Border or SacredValleyZoneKind.Festival ? 1.05f : 1.15f,
+            PeakAmount = def.Kind is SacredValleyZoneKind.Border or SacredValleyZoneKind.Festival ? 1900f : 2100f,
             Radius = 6.5f,
             RegenPerSecond = 1.0f,
             IsActive = true,
             UpdatedAt = now
         };
+
+        if (def.Kind == SacredValleyZoneKind.Festival)
+        {
+            // Wei-hosted Light/Dreams above the Orus arena; Force on the gathering plaza.
+            sources.Add(Make("Orus Arena Heart", 0f, 0f, AuraAspects.Light, AuraAspects.Dreams));
+            sources.Add(Make("Festival Gathering Aura", 0f, -10f, AuraAspects.Force, AuraAspects.Light));
+            sources.Add(Make("School Gallery Halo", 0f, 9.5f, AuraAspects.Light, AuraAspects.Dreams));
+            return sources;
+        }
 
         sources.Add(Make($"{def.DisplayName} Heart", 6f, -4f, aspects[0], aspects.Length > 1 ? aspects[1] : null));
         sources.Add(Make($"{def.DisplayName} Outer Vein", -6f, 4f, aspects[^1], aspects.Length > 2 ? aspects[0] : null));

@@ -11,6 +11,7 @@ import {
     adminResetNpcDefaults,
     adminResetTuningPreset,
     adminSetGuardThreshold,
+    adminSetWorldTimeOfDay,
     adminSpawnAuraField,
     adminUpdateNpcTemplate,
     adminUpdateShopStock,
@@ -290,6 +291,8 @@ async function refreshAll(): Promise<void> {
 
 const adminNpcMessage = byId<HTMLParagraphElement>("admin-npc-message");
 const adminNpcWorldTime = byId<HTMLElement>("admin-npc-world-time");
+const adminNpcWorldTimeInput = byId<HTMLInputElement>("admin-npc-world-time-input");
+const adminNpcWorldTimeSave = byId<HTMLButtonElement>("admin-npc-world-time-save");
 const adminNpcTemplateList = byId<HTMLElement>("admin-npc-template-list");
 const adminNpcShopList = byId<HTMLElement>("admin-npc-shop-list");
 const adminGuardThresholdInput = byId<HTMLInputElement>("admin-guard-threshold");
@@ -313,6 +316,7 @@ async function refreshNpcTools(): Promise<void> {
 function applyNpcAdminState(snapshot: NpcAdminStateDto): void {
     state.npcState = snapshot;
     adminNpcWorldTime.textContent = snapshot.worldTimeOfDayHours.toFixed(1);
+    adminNpcWorldTimeInput.value = snapshot.worldTimeOfDayHours.toFixed(1);
     adminGuardThresholdInput.value = String(snapshot.guardAggroThreshold);
     renderNpcTemplates(snapshot.templates);
     renderNpcShops(snapshot.shops);
@@ -1130,6 +1134,24 @@ adminGuardThresholdSave.addEventListener("click", async () => {
     }
     try {
         const res = await adminSetGuardThreshold(state.adminAccount.id, threshold);
+        applyNpcAdminState(res.state);
+        setFeedback(adminNpcMessage, res.message);
+    } catch (error) {
+        setFeedback(adminNpcMessage, (error as Error).message, true);
+    }
+});
+
+adminNpcWorldTimeSave.addEventListener("click", async () => {
+    if (!state.adminAccount) {
+        return;
+    }
+    const hours = Number.parseFloat(adminNpcWorldTimeInput.value);
+    if (!Number.isFinite(hours)) {
+        setFeedback(adminNpcMessage, "World time must be a number (0–24).", true);
+        return;
+    }
+    try {
+        const res = await adminSetWorldTimeOfDay(state.adminAccount.id, hours);
         applyNpcAdminState(res.state);
         setFeedback(adminNpcMessage, res.message);
     } catch (error) {

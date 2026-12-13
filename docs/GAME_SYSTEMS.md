@@ -98,6 +98,11 @@ Accessible via the **Cycling / Techniques toggle** inside the Character Paper Do
 
 ## 4. 3D World, Rolling Terrain, Vital Aura & Inspect
 
+### Sacred Valley zones, day/night & NPC homes
+- **Zones** (`SacredValleyZoneCatalog`): clan/school territories, border skirmish connectors, and the **Seven-Year Festival** grounds beside Wei — a circular white Orus-wood arena with clan seating, a four-school viewing box, and an open gathering plaza (not the half-year Spiritual Origin test).
+- **Day/night:** `TickEngine` advances `WorldTimeOfDayHours` (~20 real minutes per in-game day). Snapshots surface the clock on the player HUD (night tint); admins can set time under NPC tools.
+- **NPC schedules:** civilians Teach/work by day and **Sleep at `HomeX/Y`** at night (walk home before resting). Guards keep night patrol; vermin stay hostile.
+
 ### 3D `(X, Y, Z)` Geometry (`WorldMap.cs` + `WorldTile.cs`)
 - World structures are stored at `(ZoneId, TileX, TileY, Z)` where `Z` snaps to **0.25-unit** increments.
 - **Tile Types:** `StoneFloor`, `WoodFloor`, `StoneWall`, `WoodWall`, `Railing`, `StairsNorth/South/East/West` (smooth `+1.0 Z` continuous ramps).

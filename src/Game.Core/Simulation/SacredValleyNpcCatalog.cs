@@ -34,6 +34,10 @@ public static class SacredValleyNpcCatalog
     public static readonly Guid WindCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000061");
     public static readonly Guid WindTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000062");
 
+    public static readonly Guid FestivalHostId = Guid.Parse("a2000001-0000-4000-8000-000000000071");
+    public static readonly Guid FestivalStewardId = Guid.Parse("a2000001-0000-4000-8000-000000000072");
+    public static readonly Guid FestivalCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000073");
+
     public static IReadOnlyList<NpcDefinition> BuildAll() =>
     [
         // --- Wei Clan (NE tower lands) ---
@@ -175,7 +179,27 @@ public static class SacredValleyNpcCatalog
             recipes: null,
             techniques: ["holy-wind-gale-cutter", "holy-wind-whisper-step", "holy-wind-tempest-domain"],
             cycling: [CyclingTechniques.RavenousDraw, CyclingTechniques.StillWater],
-            clanId: null, schoolId: AffiliationCatalog.Ids.HolyWind)
+            clanId: null, schoolId: AffiliationCatalog.Ids.HolyWind),
+
+        // --- Seven-Year Festival (Wei-hosted, open to all clans) ---
+        Villager(
+            FestivalHostId, "festival-host-orus", "Host Elder Orus-Wei",
+            SacredValleyZoneCatalog.Ids.SevenYearFestival, homeX: -8f, homeY: 3f, workX: 0f, workY: -9f,
+            "#e9d5ff",
+            "Every seven years the three clans gather here. Wei built this white Orus arena — seats for each clan, " +
+            "a gallery for the four schools. Compete with honor; Spiritual Origin tests are a different day."),
+        Villager(
+            FestivalStewardId, "festival-steward-ring", "Arena Steward Kelan",
+            SacredValleyZoneCatalog.Ids.SevenYearFestival, homeX: -8f, homeY: 5f, workX: 0f, workY: 4f,
+            "#c4b5fd",
+            "Foundation brackets fight in the ring. Keep off the Orus boards unless you're called. Schools watch from the north box."),
+        Teacher(
+            FestivalCrafterId, "festival-crafter-veils", "Festival Veilwright Sera", NpcRoles.CrafterTeacher,
+            SacredValleyZoneCatalog.Ids.SevenYearFestival, homeX: -5f, homeY: 4f, teachX: -3f, teachY: -10f,
+            "#ddd6fe", "🎭",
+            "Veils and festival cord for every clan color. One pattern from me — the rest you earn with your hands.",
+            recipes: ["combine-fine-haft"],
+            techniques: null, cycling: null, clanId: null, schoolId: null)
     ];
 
     /// <summary>
@@ -234,6 +258,62 @@ public static class SacredValleyNpcCatalog
         Cottage(-6, 2);
         Cottage(-3, 3);
         Cottage(-6, 5);
+        return list;
+    }
+
+    /// <summary>
+    /// Staff cottages west of the Seven-Year Festival Orus arena (night Sleep homes).
+    /// </summary>
+    public static IReadOnlyList<WorldTile> BuildFestivalHomes(string zoneId)
+    {
+        if (!string.Equals(zoneId, SacredValleyZoneCatalog.Ids.SevenYearFestival, StringComparison.OrdinalIgnoreCase))
+        {
+            return Array.Empty<WorldTile>();
+        }
+
+        var list = new List<WorldTile>();
+        var now = DateTime.UtcNow;
+
+        void Add(int x, int y, float z, string type)
+        {
+            var maxHp = WorldTileTypes.GetDefaultMaxHealth(type);
+            list.Add(new WorldTile
+            {
+                Id = Guid.NewGuid(),
+                ZoneId = zoneId,
+                TileX = x,
+                TileY = y,
+                Z = WorldTileTypes.SnapZ(z),
+                TileType = type,
+                Health = maxHp,
+                MaxHealth = maxHp,
+                UpdatedAt = now
+            });
+        }
+
+        void Cottage(int ox, int oy)
+        {
+            for (var x = ox; x <= ox + 2; x++)
+            {
+                for (var y = oy; y <= oy + 2; y++)
+                {
+                    var edge = x == ox || x == ox + 2 || y == oy || y == oy + 2;
+                    var door = y == oy && x == ox + 1;
+                    if (edge && !door)
+                    {
+                        Add(x, y, 0f, WorldTileTypes.WoodWall);
+                    }
+                    else
+                    {
+                        Add(x, y, 0f, WorldTileTypes.WoodFloor);
+                    }
+                }
+            }
+        }
+
+        Cottage(-10, 2);
+        Cottage(-10, 5);
+        Cottage(-7, 3);
         return list;
     }
 
