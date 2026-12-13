@@ -1377,8 +1377,6 @@ public static class SacredValleyZoneCatalog
         AnchoredCottage(-8, 1, doorDx: 2, doorDy: 1);
         // Venomkettle sleep cottage SW
         AnchoredCottage(-8, -2, doorDx: 2, doorDy: 1);
-        // Gate watch loft just inside south gate
-        AnchoredCottage(-1, -9, doorDx: 1, doorDy: 2, stone: true);
         // Apprentice bunk east of plaza
         AnchoredCottage(5, 2, doorDx: 0, doorDy: 1);
 
@@ -1396,8 +1394,12 @@ public static class SacredValleyZoneCatalog
         AddAbs(-6, 0, trainZ, WorldTileTypes.Railing);
 
         // --- Town wall with clear south gate (Dragon River approach) ---
+        // One ring Z for every perimeter wall/pad vertex. Per-cell ResolveLiPadZ + side-strip
+        // pads previously disagreed on shared verts → walls below terrain (invisible collision).
         const int wallMin = -10;
         const int wallMax = 10;
+        var wallRingZ = ResolveLiPadZ(0, wallMin);
+
         for (var x = wallMin; x <= wallMax; x++)
         {
             for (var y = wallMin; y <= wallMax; y++)
@@ -1410,24 +1412,34 @@ public static class SacredValleyZoneCatalog
 
                 // South gate opening: three-wide floor entry at y = wallMin.
                 var southGate = y == wallMin && x is >= -1 and <= 1;
-                var wallZ = ResolveLiPadZ(x, y);
                 if (southGate)
                 {
-                    AddAbs(x, y, wallZ, WorldTileTypes.StoneFloor);
+                    AddAbs(x, y, wallRingZ, WorldTileTypes.StoneFloor);
                 }
                 else
                 {
-                    AddAbs(x, y, wallZ, WorldTileTypes.StoneWall);
+                    AddAbs(x, y, wallRingZ, WorldTileTypes.StoneWall);
                 }
             }
         }
 
         // Gate towers flanking the south opening (one tile thicker, still grounded).
-        var gateTowerZ = ResolveLiPadZ(-2, -10);
-        AddAbs(-2, -10, gateTowerZ, WorldTileTypes.StoneWall);
-        AddAbs(-2, -9, gateTowerZ, WorldTileTypes.StoneWall);
-        AddAbs(2, -10, ResolveLiPadZ(2, -10), WorldTileTypes.StoneWall);
-        AddAbs(2, -9, ResolveLiPadZ(2, -9), WorldTileTypes.StoneWall);
+        AddAbs(-2, -10, wallRingZ, WorldTileTypes.StoneWall);
+        AddAbs(-2, -9, wallRingZ, WorldTileTypes.StoneWall);
+        AddAbs(2, -10, wallRingZ, WorldTileTypes.StoneWall);
+        AddAbs(2, -9, wallRingZ, WorldTileTypes.StoneWall);
+
+        // Gatehouse tunnel just inside the gate: three-wide N–S floors so the loft no longer
+        // walls off the throat (V1 cottage south face blocked x=-1..1 at y=-9).
+        for (var y = -9; y <= -7; y++)
+        {
+            for (var x = -1; x <= 1; x++)
+            {
+                // Keep flanks as walls north of the throat; y=-9 stays fully open with the gate.
+                var sideWall = (x is -1 or 1) && y != -9;
+                AddAbs(x, y, wallRingZ, sideWall ? WorldTileTypes.StoneWall : WorldTileTypes.StoneFloor);
+            }
+        }
 
         // Approach road south of the gate (outside the wall).
         for (var y = -14; y <= -11; y++)
@@ -1512,7 +1524,6 @@ public static class SacredValleyZoneCatalog
         FlattenRect(-7, -5, 4, 6, ResolveLiPadZ(-5, 5));       // aunt
         FlattenRect(-8, -6, 1, 3, ResolveLiPadZ(-6, 2));       // Markuth home
         FlattenRect(-8, -6, -2, 0, ResolveLiPadZ(-6, -1));     // Venomkettle home
-        FlattenRect(-1, 1, -9, -7, ResolveLiPadZ(0, -7));     // gate watch loft
         FlattenRect(5, 7, 2, 4, ResolveLiPadZ(5, 3));          // apprentice
         FlattenRect(5, 9, -3, 0, ResolveLiPadZ(5, -1));        // craft hall
         FlattenRect(3, 8, -8, -4, ResolveLiPadZ(5, -4));       // Markuth hall
@@ -1523,11 +1534,15 @@ public static class SacredValleyZoneCatalog
         FlattenRect(4, 5, -1, -1, ResolveLiPadZ(5, -1));
         FlattenRect(-1, 1, -8, -4, ResolveLiPadZ(0, -6));
         FlattenRect(-5, -4, 0, 0, ResolveLiPadZ(-5, 0));
-        FlattenRect(-10, 10, -10, -10, ResolveLiPadZ(0, -10)); // south wall line + gate
-        FlattenRect(-10, -10, -10, 10, ResolveLiPadZ(-10, 0)); // west wall
-        FlattenRect(10, 10, -10, 10, ResolveLiPadZ(10, 0));    // east wall
-        FlattenRect(-10, 10, 10, 10, ResolveLiPadZ(0, 10));    // north wall
-        FlattenRect(-2, 2, -9, -9, ResolveLiPadZ(0, -9));      // gate towers / watch
+
+        // Perimeter wall pads: one ring Z (must match BuildLiVillage wallRingZ) so shared
+        // strip vertices never bury wall tiles under terrain.
+        var wallRingZ = ResolveLiPadZ(0, -10);
+        FlattenRect(-10, 10, -10, -10, wallRingZ); // south wall line + gate
+        FlattenRect(-10, -10, -10, 10, wallRingZ); // west wall
+        FlattenRect(10, 10, -10, 10, wallRingZ);   // east wall
+        FlattenRect(-10, 10, 10, 10, wallRingZ);   // north wall
+        FlattenRect(-2, 2, -9, -7, wallRingZ);     // gate towers + gatehouse tunnel
         FlattenRect(-1, 1, -14, -11, ResolveLiPadZ(0, -12));   // approach road
 
         return byKey.Values.ToArray();

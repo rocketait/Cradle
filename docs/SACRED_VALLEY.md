@@ -89,7 +89,7 @@ Home spawn: `ResolveHomeZoneId(clanId, schoolId)` → school peak if set, else c
 - `BuildZoneTiles` / `BuildZoneAuraSources` for every zone except the legacy center (already seeded).
 - **Wei** uses `BuildWeiVillage` (flag `WeiVillageV5Seeded`).
 - **Kazan** uses mountain-cut `BuildKazanVillage` (plaza + west adit, dugout/cave homes, forge & Heartstone chambers) + `BuildKazanVillagePads` (flat gallery floors, raised cliff mass; flag `KazanVillageV2Seeded`) — does not reseed Wei/Li.
-- **Li** uses `BuildLiVillage` + `BuildLiVillagePads` (`LiVillageV1Seeded`) — walled town, south gate, door-anchored cottages/halls; does not reseed Wei/Kazan.
+- **Li** uses `BuildLiVillage` + `BuildLiVillagePads` (`LiVillageV2Seeded`) — walled town, open south-gate tunnel, door-anchored cottages/halls; wall tile Z matched to perimeter pads; does not reseed Wei/Kazan.
 - Other clan/school zones also get cottage floors via `SacredValleyNpcCatalog.BuildSettlementHomes`.
 - **Path network** (`SacredValleyPathNetworkCatalog`, flag `SacredValleyPathNetworkV1Seeded`): additive StoneFloor corridors + `Signpost` props linking Wei ↔ Li ↔ Kazan via Floor triangle, clan→school approaches, Festival procession stubs; sparse roadside flora; traveling NPCs + path wildlife (harder on borders; not all beasts tameable). Clears natural props only on corridor XY (Wei stays net-conscious — no full forest reseed).
 - Seed once behind the usual starter flags; SQL remains authoritative after.
