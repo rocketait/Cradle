@@ -2481,11 +2481,14 @@ public sealed partial class TickEngine
             {
                 var hasPendingTiles = player.PendingTileChunks.Count > 0;
                 var idle = IsNetIdleLocked(player);
-                var stride = ResolveNetSendStride(tickRate, idle);
+                var stride = ResolveNetSendStride(tickRate, idle, player.NetQuality);
                 var dueForHotState = player.LastNetSendTick <= 0 || tick - player.LastNetSendTick >= stride;
+                var dripInterval = ClientNetQualityBudgets.TileDripIntervalTicks(player.NetQuality, tickRate);
+                var dueForTileDrip = hasPendingTiles
+                    && (player.LastTileDripTick <= 0 || tick - player.LastTileDripTick >= dripInterval);
 
-                // Pending tile drips every sim tick (small capped slices) so Wei never freezes on one blob.
-                if (!dueForHotState && !hasPendingTiles)
+                // Hot state on cadence; tile drips on a separate (often slower) cadence so Low/Mid don't saturate Ping.
+                if (!dueForHotState && !dueForTileDrip)
                 {
                     continue;
                 }
@@ -2495,10 +2498,15 @@ public sealed partial class TickEngine
                 {
                     snap = BuildSnapshotLocked(player, tick, forceStaticGeometry: false, netSendStride: stride);
                     player.LastNetSendTick = tick;
+                    if (snap.TileStream is not null)
+                    {
+                        player.LastTileDripTick = tick;
+                    }
                 }
                 else
                 {
                     snap = BuildTileDripSnapshotLocked(player, tick);
+                    player.LastTileDripTick = tick;
                 }
 
                 results.Add((player.Session.ConnectionId, snap));
@@ -2535,16 +2543,19 @@ public sealed partial class TickEngine
         }
     }
 
-    /// <summary>Target world-state SignalR send rate while the player is moving or in combat.</summary>
+    /// <summary>Default/high preset active send rate (see <see cref="ClientNetQualityBudgets"/>).</summary>
     public const int ActiveWorldStateSendHz = 10;
 
-    /// <summary>Lower world-state send rate while standing still with no combat pressure.</summary>
+    /// <summary>Default/high preset idle send rate.</summary>
     public const int IdleWorldStateSendHz = 5;
 
     /// <summary>
-    /// Hard cap on world tiles per SignalR message (~5–7 KB JSON). Larger neighborhoods stream across sends.
+    /// Legacy high-end tile cap used by tests; live sends use per-player <see cref="ClientNetQualityBudgets.MaxTilesPerMessage"/>.
     /// </summary>
-    public const int MaxWorldTilesPerMessage = 64;
+    public const int MaxWorldTilesPerMessage = 48;
+
+    /// <summary>Minimum ticks between passive geometry restreams (flora growth etc.) — avoids Wei ping spikes.</summary>
+    public const int MinPassiveGeometryRestreamSeconds = 4;
 
     public ServerStatusSnapshot CreateStatusSnapshot(bool databaseConnected) =>
         new(
@@ -2555,10 +2566,41 @@ public sealed partial class TickEngine
             DatabaseConnected: databaseConnected,
             WorldStateSendHz: ActiveWorldStateSendHz);
 
-    public static int ResolveNetSendStride(int tickRatePerSecond, bool idle)
+    public static int ResolveNetSendStride(
+        int tickRatePerSecond,
+        bool idle,
+        ClientNetQuality quality = ClientNetQuality.High)
     {
-        var targetHz = idle ? IdleWorldStateSendHz : ActiveWorldStateSendHz;
+        var targetHz = idle
+            ? ClientNetQualityBudgets.IdleSendHz(quality)
+            : ClientNetQualityBudgets.ActiveSendHz(quality);
         return Math.Max(1, (int)Math.Round(tickRatePerSecond / (double)targetHz));
+    }
+
+    /// <summary>Applies the client's High/Mid/Low world-state budget preference.</summary>
+    public ClientNetQuality SetNetQuality(string connectionId, string? quality)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        var parsed = ClientNetQualityBudgets.Parse(quality);
+        lock (_simLock)
+        {
+            if (_players.TryGetValue(connectionId, out var player))
+            {
+                player.NetQuality = parsed;
+            }
+        }
+
+        return parsed;
+    }
+
+    public ClientNetQuality GetNetQuality(string connectionId)
+    {
+        lock (_simLock)
+        {
+            return _players.TryGetValue(connectionId, out var player)
+                ? player.NetQuality
+                : ClientNetQuality.Mid;
+        }
     }
 
     private void StepMovement(SimulatedPlayer player, float dt, DateTime now)
@@ -5400,16 +5442,20 @@ public sealed partial class TickEngine
             }
         }
 
-        // Static geometry: change-driven (zone/chunk/geometry version) first; slow background catch-up only.
-        // Never wipe mid-stream — finish the in-flight generation unless neighborhood/geometry actually changed.
+        // Static geometry: change-driven (zone/chunk/force) first; throttle passive flora bumps; slow catch-up.
+        // Never wipe mid-stream — finish the in-flight generation unless neighborhood actually changed.
         var catchUpEvery = Math.Max(TickRatePerSecond * 60, 600); // ~60s full sync, not a 2s wipe loop
+        var passiveGeometryInterval = Math.Max(TickRatePerSecond * MinPassiveGeometryRestreamSeconds, 60);
         var neighborhoodChanged =
             !string.Equals(viewer.LastStaticGeometryZoneId, ch.ZoneId, StringComparison.Ordinal)
             || viewer.LastStaticGeometryChunk != viewer.CurrentChunk;
         var geometryChanged = viewer.LastStaticGeometryVersion != _worldGeometryVersion;
+        // Flora/health bumps must not restream every 0.5s — that was a major Ping RTT spike source in Wei.
+        var passiveGeometryDue = geometryChanged
+            && tick - viewer.LastStaticGeometryTick >= passiveGeometryInterval;
         var catchUpDue = tick - viewer.LastStaticGeometryTick >= catchUpEvery;
         var wantStaticGeometry =
-            forceStaticGeometry || neighborhoodChanged || geometryChanged || catchUpDue;
+            forceStaticGeometry || neighborhoodChanged || passiveGeometryDue || catchUpDue;
 
         IReadOnlyList<WorldTileSnapshot>? visibleTiles = null;
         IReadOnlyList<TerrainVertexSnapshot>? visibleTerrain = null;
@@ -5428,7 +5474,7 @@ public sealed partial class TickEngine
             viewer.LastStaticGeometryChunk = viewer.CurrentChunk;
             viewer.LastStaticGeometryVersion = _worldGeometryVersion;
             viewer.LastStaticGeometryTick = tick;
-            (visibleTiles, tileStream) = BeginTileStreamLocked(viewer, allTiles);
+            (visibleTiles, tileStream) = BeginTileStreamLocked(viewer, allTiles, viewer.NetQuality);
         }
 
         List<DamageEventSnapshot>? visibleDamageEvents = null;
@@ -5511,7 +5557,8 @@ public sealed partial class TickEngine
 
     private static (IReadOnlyList<WorldTileSnapshot> Tiles, WorldTileStreamInfo Stream) BeginTileStreamLocked(
         SimulatedPlayer viewer,
-        IReadOnlyList<WorldTileSnapshot> allTiles)
+        IReadOnlyList<WorldTileSnapshot> allTiles,
+        ClientNetQuality quality)
     {
         viewer.PendingTileChunks.Clear();
         viewer.TileStreamGeneration++;
@@ -5525,9 +5572,10 @@ public sealed partial class TickEngine
                 new WorldTileStreamInfo(viewer.TileStreamGeneration, 0, 0, Replace: true));
         }
 
-        for (var i = 0; i < allTiles.Count; i += MaxWorldTilesPerMessage)
+        var maxPerMessage = ClientNetQualityBudgets.MaxTilesPerMessage(quality);
+        for (var i = 0; i < allTiles.Count; i += maxPerMessage)
         {
-            var len = Math.Min(MaxWorldTilesPerMessage, allTiles.Count - i);
+            var len = Math.Min(maxPerMessage, allTiles.Count - i);
             var slice = new WorldTileSnapshot[len];
             for (var j = 0; j < len; j++)
             {
@@ -5655,6 +5703,8 @@ public sealed partial class TickEngine
         public long LastStaticGeometryVersion { get; set; } = -1;
         public long LastStaticGeometryTick { get; set; } = -10_000;
         public long LastNetSendTick { get; set; }
+        public long LastTileDripTick { get; set; }
+        public ClientNetQuality NetQuality { get; set; } = ClientNetQuality.Mid;
         public long LastNpcFingerprint { get; set; } = long.MinValue;
         public Queue<WorldTileSnapshot[]> PendingTileChunks { get; } = new();
         public long TileStreamGeneration { get; set; }

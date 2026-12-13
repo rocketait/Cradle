@@ -158,6 +158,14 @@
                         <span class="net-dot" aria-hidden="true"></span>
                         <span id="hud-network-text">-- ms</span>
                     </span>
+                    <label class="net-quality-label" for="hud-net-quality" title="World update budget: High = smoother motion, Low = gentler on weak links">
+                        Net
+                        <select id="hud-net-quality" class="net-quality-select" aria-label="Network quality High Mid or Low">
+                            <option value="High">High</option>
+                            <option value="Mid" selected>Mid</option>
+                            <option value="Low">Low</option>
+                        </select>
+                    </label>
                     <span id="hud-zone-label" class="hud-zone">StartingValley_Center</span>
                 </div>
                 <div id="hud-stage-pips" class="stage-pips"></div>

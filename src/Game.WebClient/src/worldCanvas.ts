@@ -234,6 +234,7 @@ export class WorldCanvasRenderer {
     private worldTiles: WorldTileSnapshot[] = [];
     /** Authoritative tile index — upsert in place; prune only when a full stream generation completes. */
     private readonly worldTileByKey = new Map<string, WorldTileSnapshot>();
+    private readonly worldTileIndexByKey = new Map<string, number>();
     private tileSyncGeneration = 0;
     private readonly tileSyncSeenKeys = new Set<string>();
     private tileSyncActive = false;
@@ -471,6 +472,7 @@ export class WorldCanvasRenderer {
         this.worldFields = [];
         this.worldTiles = [];
         this.worldTileByKey.clear();
+        this.worldTileIndexByKey.clear();
         this.tileSyncSeenKeys.clear();
         this.tileSyncActive = false;
         this.tileSyncGeneration = 0;
@@ -629,6 +631,7 @@ export class WorldCanvasRenderer {
         this.activeEffects = [];
         this.worldTiles = [];
         this.worldTileByKey.clear();
+        this.worldTileIndexByKey.clear();
         this.tileSyncSeenKeys.clear();
         this.tileSyncActive = false;
         this.tileSyncGeneration = 0;
@@ -1199,36 +1202,60 @@ export class WorldCanvasRenderer {
     }
 
     private upsertWorldTiles(tiles: WorldTileSnapshot[], trackSeen: boolean): void {
+        // O(slice) updates — avoid rebuilding the full neighborhood array on every drip (Ping spike source).
         for (const tile of tiles) {
             const key = WorldCanvasRenderer.worldTileKey(tile);
+            const existingIndex = this.worldTileIndexByKey.get(key);
+            if (existingIndex !== undefined) {
+                this.worldTiles[existingIndex] = tile;
+            } else {
+                this.worldTileIndexByKey.set(key, this.worldTiles.length);
+                this.worldTiles.push(tile);
+            }
             this.worldTileByKey.set(key, tile);
             if (trackSeen) {
                 this.tileSyncSeenKeys.add(key);
             }
         }
-        this.worldTiles = Array.from(this.worldTileByKey.values());
     }
 
     private replaceWorldTiles(tiles: WorldTileSnapshot[]): void {
         this.worldTileByKey.clear();
+        this.worldTileIndexByKey.clear();
         this.tileSyncSeenKeys.clear();
         this.tileSyncActive = false;
+        this.worldTiles = [];
         for (const tile of tiles) {
-            this.worldTileByKey.set(WorldCanvasRenderer.worldTileKey(tile), tile);
+            const key = WorldCanvasRenderer.worldTileKey(tile);
+            this.worldTileIndexByKey.set(key, this.worldTiles.length);
+            this.worldTiles.push(tile);
+            this.worldTileByKey.set(key, tile);
         }
-        this.worldTiles = Array.from(this.worldTileByKey.values());
     }
 
     private commitWorldTileGeneration(): void {
         if (!this.tileSyncActive) {
             return;
         }
-        for (const key of this.worldTileByKey.keys()) {
-            if (!this.tileSyncSeenKeys.has(key)) {
-                this.worldTileByKey.delete(key);
+        const next: WorldTileSnapshot[] = [];
+        const nextMap = new Map<string, WorldTileSnapshot>();
+        const nextIndex = new Map<string, number>();
+        for (const key of this.tileSyncSeenKeys) {
+            const tile = this.worldTileByKey.get(key);
+            if (!tile) {
+                continue;
             }
+            nextIndex.set(key, next.length);
+            next.push(tile);
+            nextMap.set(key, tile);
         }
-        this.worldTiles = Array.from(this.worldTileByKey.values());
+        this.worldTiles = next;
+        this.worldTileByKey.clear();
+        this.worldTileIndexByKey.clear();
+        for (const [key, tile] of nextMap) {
+            this.worldTileByKey.set(key, tile);
+            this.worldTileIndexByKey.set(key, nextIndex.get(key)!);
+        }
         this.tileSyncSeenKeys.clear();
         this.tileSyncActive = false;
     }

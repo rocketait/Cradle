@@ -2711,6 +2711,39 @@ button.equip-slot:focus-visible {
     color: var(--text);
 }
 
+.net-quality-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    font-size: 0.72rem;
+    font-weight: 650;
+    color: var(--muted, #94a3b8);
+    white-space: nowrap;
+}
+
+.net-quality-select {
+    appearance: none;
+    -webkit-appearance: none;
+    min-height: 1.7rem;
+    padding: 0.12rem 1.35rem 0.12rem 0.45rem;
+    border-radius: 0.45rem;
+    border: 1px solid var(--border);
+    background:
+        linear-gradient(45deg, transparent 50%, #94a3b8 50%) calc(100% - 12px) 55% / 5px 5px no-repeat,
+        linear-gradient(135deg, #94a3b8 50%, transparent 50%) calc(100% - 7px) 55% / 5px 5px no-repeat,
+        rgba(15, 23, 42, 0.88);
+    color: var(--text);
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.2;
+    touch-action: manipulation;
+}
+
+.net-quality-select:focus {
+    outline: 2px solid rgba(56, 189, 248, 0.55);
+    outline-offset: 1px;
+}
+
 .net-dot {
     width: 7px;
     height: 7px;
