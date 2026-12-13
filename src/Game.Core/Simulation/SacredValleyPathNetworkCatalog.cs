@@ -5,13 +5,31 @@ namespace Game.Core.Simulation;
 
 /// <summary>
 /// Sacred Valley road network: within-zone StoneFloor corridors, named Signposts,
-/// sparse roadside flora/fauna, and traveling NPCs (no new corridor zones).
-/// Seed once via <c>SacredValleyPathNetworkV1Seeded</c> — additive; clears natural props
-/// only on corridor cells so Wei forest density stays net-conscious.
+/// sparse roadside flora/fauna, traveling NPCs, and seamless corridor handoffs
+/// (walk the road — zone changes at the tip; no travel dropdown required).
+/// Seed once via <see cref="SeedFlag"/> / <see cref="ContinuousSeedFlag"/> — additive;
+/// clears natural props only on corridor cells so Wei forest density stays net-conscious.
 /// </summary>
 public static class SacredValleyPathNetworkCatalog
 {
     public const string SeedFlag = "SacredValleyPathNetworkV1Seeded";
+
+    /// <summary>
+    /// Lengthened corridors + walkable zone handoffs (Wei↔Floor↔Li/Kazan triangle + stubs).
+    /// </summary>
+    public const string ContinuousSeedFlag = "SacredValleyPathNetworkV2Seeded";
+
+    /// <summary>
+    /// Cardinal corridor tip distance from zone origin (~5 chunks at <see cref="ChunkCoord.ChunkSize"/>).
+    /// Clan heart → Floor hub is ~10 chunks of walking including the destination approach.
+    /// </summary>
+    public const int CorridorReach = 80;
+
+    /// <summary>Shorter border/school/festival stubs (~2.5 chunks).</summary>
+    public const int StubReach = 40;
+
+    /// <summary>Seconds before a corridor handoff can fire again (prevents bounce).</summary>
+    public const float HandoffCooldownSeconds = 1.25f;
 
     /// <summary>Stable sign text keyed by zone + tile for client inspect / HUD.</summary>
     public sealed record PathSignDefinition(
@@ -19,6 +37,21 @@ public static class SacredValleyPathNetworkCatalog
         int TileX,
         int TileY,
         string Text);
+
+    /// <summary>
+    /// Walk-into trigger that transfers the player to a connected zone's matching corridor mouth.
+    /// </summary>
+    public sealed record CorridorHandoff(
+        string FromZoneId,
+        int TriggerX,
+        int TriggerY,
+        string ToZoneId,
+        float ArriveX,
+        float ArriveY,
+        /// <summary>Outward axis for past-end detection: (dx,dy) unit step beyond the tip.</summary>
+        int OutwardX,
+        int OutwardY,
+        string Label);
 
     /// <summary>
     /// Road sign texts — source of truth for inspect labels.
@@ -64,7 +97,94 @@ public static class SacredValleyPathNetworkCatalog
         new(SacredValleyZoneCatalog.Ids.FallenLeaf, 1, -8, "← Fallen Leaf · Yoma Border → Wei"),
         new(SacredValleyZoneCatalog.Ids.HeavensGlory, 1, -8, "← Heaven's Glory · Samara Border → Wei"),
         new(SacredValleyZoneCatalog.Ids.HolyWind, 1, -8, "← Holy Wind · Greatfather Border → Li"),
-        new(SacredValleyZoneCatalog.Ids.GoldenSword, 1, -8, "← Golden Sword · Venture Border → Kazan")
+        new(SacredValleyZoneCatalog.Ids.GoldenSword, 1, -8, "← Golden Sword · Venture Border → Kazan"),
+
+        // Corridor tips (continuous travel)
+        new(SacredValleyZoneCatalog.Ids.Wei, 1, -(CorridorReach - 1), "Valley Floor road — keep walking"),
+        new(SacredValleyZoneCatalog.Ids.Li, 2, -(CorridorReach - 1), "Valley Floor road — keep walking"),
+        new(SacredValleyZoneCatalog.Ids.Kazan, CorridorReach - 1, 1, "Valley Floor road — keep walking"),
+        new(SacredValleyZoneCatalog.Ids.Floor, 1, CorridorReach - 1, "Wei Clan road — keep walking"),
+        new(SacredValleyZoneCatalog.Ids.Floor, 1, -(CorridorReach - 1), "Li Clan road — keep walking"),
+        new(SacredValleyZoneCatalog.Ids.Floor, -(CorridorReach - 1), 1, "Kazan road — keep walking")
+    ];
+
+    /// <summary>
+    /// Seamless walk handoffs along corridor tips. Arrival is one step inward so the
+    /// player continues along the destination road without immediately re-triggering.
+    /// </summary>
+    public static IReadOnlyList<CorridorHandoff> Handoffs { get; } =
+    [
+        // --- Wei ↔ Floor (south / north) ---
+        new(SacredValleyZoneCatalog.Ids.Wei, 0, -CorridorReach, SacredValleyZoneCatalog.Ids.Floor,
+            0f, CorridorReach - 2f, 0, -1, "Wei → Valley Floor"),
+        new(SacredValleyZoneCatalog.Ids.Floor, 0, CorridorReach, SacredValleyZoneCatalog.Ids.Wei,
+            0f, -(CorridorReach - 2f), 0, 1, "Valley Floor → Wei"),
+
+        // --- Li ↔ Floor (south gate / south arm) ---
+        new(SacredValleyZoneCatalog.Ids.Li, 0, -CorridorReach, SacredValleyZoneCatalog.Ids.Floor,
+            0f, -(CorridorReach - 2f), 0, -1, "Li → Valley Floor"),
+        new(SacredValleyZoneCatalog.Ids.Floor, 0, -CorridorReach, SacredValleyZoneCatalog.Ids.Li,
+            0f, -(CorridorReach - 2f), 0, -1, "Valley Floor → Li"),
+
+        // --- Kazan ↔ Floor (east / west) ---
+        new(SacredValleyZoneCatalog.Ids.Kazan, CorridorReach, 0, SacredValleyZoneCatalog.Ids.Floor,
+            -(CorridorReach - 2f), 0f, 1, 0, "Kazan → Valley Floor"),
+        new(SacredValleyZoneCatalog.Ids.Floor, -CorridorReach, 0, SacredValleyZoneCatalog.Ids.Kazan,
+            CorridorReach - 2f, 0f, -1, 0, "Valley Floor → Kazan"),
+
+        // --- Wei ↔ Festival (north / east stub) ---
+        new(SacredValleyZoneCatalog.Ids.Wei, 0, CorridorReach, SacredValleyZoneCatalog.Ids.SevenYearFestival,
+            StubReach - 2f, 0f, 0, 1, "Wei → Festival"),
+        new(SacredValleyZoneCatalog.Ids.SevenYearFestival, StubReach, 0, SacredValleyZoneCatalog.Ids.Wei,
+            0f, CorridorReach - 2f, 1, 0, "Festival → Wei"),
+
+        // --- Festival ↔ Floor (south stub ↔ NE Floor spur; does not steal Floor east arm) ---
+        new(SacredValleyZoneCatalog.Ids.SevenYearFestival, 0, -StubReach, SacredValleyZoneCatalog.Ids.Floor,
+            StubReach - 2f, StubReach - 2f, 0, -1, "Festival → Valley Floor"),
+        new(SacredValleyZoneCatalog.Ids.Floor, StubReach, StubReach, SacredValleyZoneCatalog.Ids.SevenYearFestival,
+            0f, -(StubReach - 2f), 1, 1, "Valley Floor → Festival"),
+
+        // --- Wei ↔ Border Samara / Yoma ---
+        new(SacredValleyZoneCatalog.Ids.Wei, CorridorReach, 0, SacredValleyZoneCatalog.Ids.BorderSamara,
+            0f, -(StubReach - 2f), 1, 0, "Wei → Samara Border"),
+        new(SacredValleyZoneCatalog.Ids.BorderSamara, 0, -StubReach, SacredValleyZoneCatalog.Ids.Wei,
+            CorridorReach - 2f, 0f, 0, -1, "Samara Border → Wei"),
+        new(SacredValleyZoneCatalog.Ids.Wei, -CorridorReach, 0, SacredValleyZoneCatalog.Ids.BorderYoma,
+            0f, -(StubReach - 2f), -1, 0, "Wei → Yoma Border"),
+        new(SacredValleyZoneCatalog.Ids.BorderYoma, 0, -StubReach, SacredValleyZoneCatalog.Ids.Wei,
+            -(CorridorReach - 2f), 0f, 0, -1, "Yoma Border → Wei"),
+
+        // --- Borders ↔ schools ---
+        new(SacredValleyZoneCatalog.Ids.BorderSamara, 0, StubReach, SacredValleyZoneCatalog.Ids.HeavensGlory,
+            0f, -(StubReach - 2f), 0, 1, "Samara Border → Heaven's Glory"),
+        new(SacredValleyZoneCatalog.Ids.HeavensGlory, 0, -StubReach, SacredValleyZoneCatalog.Ids.BorderSamara,
+            0f, StubReach - 2f, 0, -1, "Heaven's Glory → Samara Border"),
+        new(SacredValleyZoneCatalog.Ids.BorderYoma, 0, StubReach, SacredValleyZoneCatalog.Ids.FallenLeaf,
+            0f, -(StubReach - 2f), 0, 1, "Yoma Border → Fallen Leaf"),
+        new(SacredValleyZoneCatalog.Ids.FallenLeaf, 0, -StubReach, SacredValleyZoneCatalog.Ids.BorderYoma,
+            0f, StubReach - 2f, 0, -1, "Fallen Leaf → Yoma Border"),
+        new(SacredValleyZoneCatalog.Ids.BorderGreatfather, 0, StubReach, SacredValleyZoneCatalog.Ids.HolyWind,
+            0f, -(StubReach - 2f), 0, 1, "Greatfather Border → Holy Wind"),
+        new(SacredValleyZoneCatalog.Ids.HolyWind, 0, -StubReach, SacredValleyZoneCatalog.Ids.BorderGreatfather,
+            0f, StubReach - 2f, 0, -1, "Holy Wind → Greatfather Border"),
+        new(SacredValleyZoneCatalog.Ids.BorderVenture, 0, StubReach, SacredValleyZoneCatalog.Ids.GoldenSword,
+            0f, -(StubReach - 2f), 0, 1, "Venture Border → Golden Sword"),
+        new(SacredValleyZoneCatalog.Ids.GoldenSword, 0, -StubReach, SacredValleyZoneCatalog.Ids.BorderVenture,
+            0f, StubReach - 2f, 0, -1, "Golden Sword → Venture Border"),
+
+        // --- Li / Kazan ↔ borders ---
+        new(SacredValleyZoneCatalog.Ids.Li, 0, CorridorReach, SacredValleyZoneCatalog.Ids.BorderGreatfather,
+            0f, -(StubReach - 2f), 0, 1, "Li → Greatfather Border"),
+        new(SacredValleyZoneCatalog.Ids.BorderGreatfather, 0, -StubReach, SacredValleyZoneCatalog.Ids.Li,
+            0f, CorridorReach - 2f, 0, -1, "Greatfather Border → Li"),
+        new(SacredValleyZoneCatalog.Ids.Li, -CorridorReach, 0, SacredValleyZoneCatalog.Ids.BorderVenture,
+            StubReach - 2f, 0f, -1, 0, "Li → Venture Border"),
+        new(SacredValleyZoneCatalog.Ids.BorderVenture, StubReach, 0, SacredValleyZoneCatalog.Ids.Li,
+            -(CorridorReach - 2f), 0f, 1, 0, "Venture Border → Li"),
+        new(SacredValleyZoneCatalog.Ids.Kazan, 0, CorridorReach, SacredValleyZoneCatalog.Ids.BorderVenture,
+            0f, -(StubReach - 2f), 0, 1, "Kazan → Venture Border"),
+        new(SacredValleyZoneCatalog.Ids.BorderVenture, 0, -StubReach, SacredValleyZoneCatalog.Ids.Kazan,
+            0f, CorridorReach - 2f, 0, -1, "Venture Border → Kazan")
     ];
 
     public static string? TryGetSignText(string? zoneId, int tileX, int tileY)
@@ -78,6 +198,58 @@ public static class SacredValleyPathNetworkCatalog
             string.Equals(s.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase) &&
             s.TileX == tileX &&
             s.TileY == tileY)?.Text;
+    }
+
+    /// <summary>
+    /// True when the player stands on (or just past) a corridor tip that hands off to another zone.
+    /// </summary>
+    public static bool TryFindHandoff(string? zoneId, float x, float y, out CorridorHandoff handoff)
+    {
+        handoff = null!;
+        if (string.IsNullOrWhiteSpace(zoneId))
+        {
+            return false;
+        }
+
+        var tx = (int)MathF.Floor(x);
+        var ty = (int)MathF.Floor(y);
+        foreach (var h in Handoffs)
+        {
+            if (!string.Equals(h.FromZoneId, zoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            // On the tip tile (and 1-wide side pads so thin roads still catch).
+            if (Math.Abs(tx - h.TriggerX) <= 1 && Math.Abs(ty - h.TriggerY) <= 1 &&
+                (tx == h.TriggerX || ty == h.TriggerY))
+            {
+                handoff = h;
+                return true;
+            }
+
+            // Past the tip along the outward axis (walked off the last floor onto hills).
+            if (h.OutwardX == 0 && h.OutwardY != 0)
+            {
+                var past = h.OutwardY > 0 ? y >= h.TriggerY + 0.05f : y < h.TriggerY;
+                if (past && MathF.Abs(x - h.TriggerX) <= 1.25f)
+                {
+                    handoff = h;
+                    return true;
+                }
+            }
+            else if (h.OutwardY == 0 && h.OutwardX != 0)
+            {
+                var past = h.OutwardX > 0 ? x >= h.TriggerX + 0.05f : x < h.TriggerX;
+                if (past && MathF.Abs(y - h.TriggerY) <= 1.25f)
+                {
+                    handoff = h;
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>All path/road/sign/flora tiles keyed for seeding (additive per zone).</summary>
@@ -158,12 +330,12 @@ public static class SacredValleyPathNetworkCatalog
     {
         var list = new List<WorldTile>();
         const string zone = SacredValleyZoneCatalog.Ids.Wei;
-        // Extend north approach beyond existing (0,10..14) toward Festival/Floor travel.
-        Line(list, zone, 0, 15, 0, 20);
-        // Cardinal spokes past the ring (ring=7) — thin 1-wide, no forest densify.
-        Line(list, zone, 0, -8, 0, -16);
-        Line(list, zone, 8, 0, 16, 0);
-        Line(list, zone, -8, 0, -16, 0);
+        // Thin 1-wide cardinal spokes to corridor tips (net-conscious — no forest densify).
+        // North → Festival; south → Floor; east → Samara; west → Yoma.
+        Line(list, zone, 0, 15, 0, CorridorReach);
+        Line(list, zone, 0, -8, 0, -CorridorReach);
+        Line(list, zone, 8, 0, CorridorReach, 0);
+        Line(list, zone, -8, 0, -CorridorReach, 0);
         return list;
     }
 
@@ -171,14 +343,13 @@ public static class SacredValleyPathNetworkCatalog
     {
         var list = new List<WorldTile>();
         const string zone = SacredValleyZoneCatalog.Ids.Li;
-        // Extend south gate approach past y=-14 toward Floor / Greatfather.
-        Line(list, zone, 0, -15, 0, -20);
-        Line(list, zone, -1, -15, -1, -18);
-        Line(list, zone, 1, -15, 1, -18);
-        // North toward Holy Wind / Greatfather border travel.
-        Line(list, zone, 0, 11, 0, 18);
-        // West toward Venture / Kazan link.
-        Line(list, zone, -11, 0, -18, 0);
+        // South gate approach past y=-14 → Floor (keep 3-wide near gate, 1-wide beyond).
+        Line(list, zone, 0, -15, 0, -CorridorReach);
+        Line(list, zone, -1, -15, -1, -22);
+        Line(list, zone, 1, -15, 1, -22);
+        // North → Greatfather / Holy Wind; west → Venture / Kazan link.
+        Line(list, zone, 0, 11, 0, CorridorReach);
+        Line(list, zone, -11, 0, -CorridorReach, 0);
         return list;
     }
 
@@ -186,11 +357,10 @@ public static class SacredValleyPathNetworkCatalog
     {
         var list = new List<WorldTile>();
         const string zone = SacredValleyZoneCatalog.Ids.Kazan;
-        // Extend Venture road north of gate watch dugout (0,7..9).
-        Line(list, zone, 0, 10, 0, 18);
-        // East toward Floor / Golden Sword travel.
-        Line(list, zone, 4, 0, 14, 0);
-        // Short south spur from plaza training niches.
+        // North Venture road past adit gate → BorderVenture; east → Floor.
+        Line(list, zone, 0, 10, 0, CorridorReach);
+        Line(list, zone, 4, 0, CorridorReach, 0);
+        // Short south spur from plaza (no handoff — local only).
         Line(list, zone, 0, -4, 0, -10);
         return list;
     }
@@ -199,16 +369,18 @@ public static class SacredValleyPathNetworkCatalog
     {
         var list = new List<WorldTile>();
         const string zone = SacredValleyZoneCatalog.Ids.Floor;
-        // Cardinal triangle hub: Wei N, Li S, Kazan W, borders E.
-        Line(list, zone, 0, 1, 0, 14);
-        Line(list, zone, 0, -1, 0, -14);
-        Line(list, zone, -1, 0, -14, 0);
-        Line(list, zone, 1, 0, 14, 0);
-        // Soft triangle diagonals (Wei–Li–Kazan visual links).
+        // Cardinal triangle hub: Wei N, Li S, Kazan W, borders/Festival E + NE spur.
+        Line(list, zone, 0, 1, 0, CorridorReach);
+        Line(list, zone, 0, -1, 0, -CorridorReach);
+        Line(list, zone, -1, 0, -CorridorReach, 0);
+        Line(list, zone, 1, 0, CorridorReach, 0);
+        // Soft triangle diagonals (visual links; short).
         Diag(list, zone, 2, 2, 8, 8);
         Diag(list, zone, -2, 2, -8, 8);
         Diag(list, zone, -2, -2, -8, -8);
         Diag(list, zone, 2, -2, 8, -8);
+        // NE spur toward Festival (does not steal the east arm tip).
+        Diag(list, zone, 10, 10, StubReach, StubReach);
         return list;
     }
 
@@ -216,29 +388,29 @@ public static class SacredValleyPathNetworkCatalog
     {
         var list = new List<WorldTile>();
         const string zone = SacredValleyZoneCatalog.Ids.SevenYearFestival;
-        // Extend east Wei procession and south Floor plaza path.
-        Line(list, zone, 10, 0, 16, 0);
-        Line(list, zone, 0, -13, 0, -18);
+        // East → Wei; south → Floor.
+        Line(list, zone, 10, 0, StubReach, 0);
+        Line(list, zone, 0, -13, 0, -StubReach);
         return list;
     }
 
     private static IReadOnlyList<WorldTile> BuildBorderApproaches(string zoneId)
     {
         var list = new List<WorldTile>();
-        // From spawn toward each cardinal gate (border arenas already open gates).
-        Line(list, zoneId, 0, 1, 0, 7);
-        Line(list, zoneId, 0, -1, 0, -9);
-        Line(list, zoneId, 1, 0, 7, 0);
-        Line(list, zoneId, -1, 0, -7, 0);
+        // Cardinal approaches out to stub tips (clan/school handoffs).
+        Line(list, zoneId, 0, 1, 0, StubReach);
+        Line(list, zoneId, 0, -1, 0, -StubReach);
+        Line(list, zoneId, 1, 0, StubReach, 0);
+        Line(list, zoneId, -1, 0, -StubReach, 0);
         return list;
     }
 
     private static IReadOnlyList<WorldTile> BuildSchoolApproach(string zoneId)
     {
         var list = new List<WorldTile>();
-        // Courtyard → south exit toward connected border/clan.
+        // Courtyard → south exit toward connected border.
         Line(list, zoneId, 0, 1, 0, 4);
-        Line(list, zoneId, 0, -1, 0, -10);
+        Line(list, zoneId, 0, -1, 0, -StubReach);
         return list;
     }
 
@@ -370,6 +542,8 @@ public static class SacredValleyPathNetworkCatalog
         var dy = Math.Sign(y1 - y0);
         var x = x0;
         var y = y0;
+        // Allow full CorridorReach spokes (~80) plus margin; old guard 64 truncated tips.
+        var maxSteps = Math.Max(Math.Abs(x1 - x0), Math.Abs(y1 - y0)) + 2;
         var guard = 0;
         while (true)
         {
@@ -389,7 +563,7 @@ public static class SacredValleyPathNetworkCatalog
                 y += dy;
             }
 
-            if (++guard > 64)
+            if (++guard > maxSteps)
             {
                 break;
             }

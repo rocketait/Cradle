@@ -80,8 +80,8 @@ public static class SacredValleyZoneCatalog
             PrimaryAuraAspects: [AuraAspects.Wind, AuraAspects.Force],
             ConnectedZoneIds:
             [
-                Ids.Center, Ids.Wei, Ids.Li, Ids.BorderYoma, Ids.BorderSamara, Ids.BorderGreatfather,
-                Ids.BorderVenture, Ids.SevenYearFestival
+                Ids.Center, Ids.Wei, Ids.Li, Ids.Kazan, Ids.BorderYoma, Ids.BorderSamara,
+                Ids.BorderGreatfather, Ids.BorderVenture, Ids.SevenYearFestival
             ],
             LandmarkScale: 0.75f),
 
@@ -239,7 +239,9 @@ public static class SacredValleyZoneCatalog
             return true;
         }
 
-        return from.ConnectedZoneIds.Any(id => string.Equals(id, to.ZoneId, StringComparison.OrdinalIgnoreCase));
+        // Bidirectional: either side listing the other is enough (clan↔Floor triangle, borders).
+        return from.ConnectedZoneIds.Any(id => string.Equals(id, to.ZoneId, StringComparison.OrdinalIgnoreCase)) ||
+               to.ConnectedZoneIds.Any(id => string.Equals(id, from.ZoneId, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

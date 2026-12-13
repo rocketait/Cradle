@@ -541,6 +541,7 @@ public sealed partial class TickEngine
             foreach (var player in _players.Values)
             {
                 StepMovement(player, dt, now);
+                StepCorridorHandoff(player, dt);
                 StepSacredArtsCore(player, dt, now);
             }
 
@@ -2304,13 +2305,16 @@ public sealed partial class TickEngine
 
     /// <summary>
     /// Travels the live player to a connected Sacred Valley zone (or any known zone when <paramref name="requireConnection"/> is false).
-    /// Updates <see cref="PlayerCharacter.ZoneId"/>, spatial index, and session; spawn settles at (0,0) on local terrain.
+    /// Updates <see cref="PlayerCharacter.ZoneId"/>, spatial index, and session.
+    /// Default spawn is (0,0); corridor handoffs pass arrival coords on the destination road.
     /// </summary>
     public bool TryTravelToZone(
         string connectionId,
         string targetZoneId,
         out string message,
-        bool requireConnection = true)
+        bool requireConnection = true,
+        float? arriveX = null,
+        float? arriveY = null)
     {
         message = "Not in world.";
         if (string.IsNullOrWhiteSpace(connectionId) || string.IsNullOrWhiteSpace(targetZoneId))
@@ -2349,27 +2353,46 @@ public sealed partial class TickEngine
                 return false;
             }
 
-            _spatialGrid.Remove(ch.ZoneId, player.CurrentChunk, connectionId);
-
-            ch.ZoneId = SacredValleyZoneCatalog.Get(target)!.ZoneId;
-            ch.X = 0f;
-            ch.Y = 0f;
-            ch.Z = MathF.Round(_worldMap.GetTerrainHeight(ch.ZoneId, ch.X, ch.Y), 3);
-            if (!_worldMap.TryFindSupportZ(ch.ZoneId, ch.X, ch.Y, ch.Z, out var supportZ))
-            {
-                supportZ = ch.Z;
-            }
-
-            ch.Z = supportZ;
-            player.CurrentChunk = ChunkCoord.FromPosition(ch.X, ch.Y);
-            _spatialGrid.Add(ch.ZoneId, player.CurrentChunk, connectionId);
-            player.Session = player.Session with { ZoneId = ch.ZoneId, X = ch.X, Y = ch.Y };
-            player.IsDirtyForPersistence = true;
+            ApplyZoneTransferLocked(
+                player,
+                SacredValleyZoneCatalog.Get(target)!.ZoneId,
+                arriveX ?? 0f,
+                arriveY ?? 0f);
 
             var label = SacredValleyZoneCatalog.Get(ch.ZoneId)?.DisplayName ?? ch.ZoneId;
             message = $"Traveled to {label}.";
             return true;
         }
+    }
+
+    /// <summary>
+    /// Applies a zone change at an explicit arrival point (corridor mouth or hub spawn).
+    /// Caller must hold <c>_simLock</c>.
+    /// </summary>
+    private void ApplyZoneTransferLocked(SimulatedPlayer player, string targetZoneId, float arriveX, float arriveY)
+    {
+        var ch = player.Character;
+        var connectionId = player.Session.ConnectionId;
+        _spatialGrid.Remove(ch.ZoneId, player.CurrentChunk, connectionId);
+
+        ch.ZoneId = targetZoneId;
+        ch.X = arriveX;
+        ch.Y = arriveY;
+        ch.Z = MathF.Round(_worldMap.GetTerrainHeight(ch.ZoneId, ch.X, ch.Y), 3);
+        if (!_worldMap.TryFindSupportZ(ch.ZoneId, ch.X, ch.Y, ch.Z, out var supportZ))
+        {
+            supportZ = ch.Z;
+        }
+
+        ch.Z = supportZ;
+        player.CurrentChunk = ChunkCoord.FromPosition(ch.X, ch.Y);
+        _spatialGrid.Add(ch.ZoneId, player.CurrentChunk, connectionId);
+        player.Session = player.Session with { ZoneId = ch.ZoneId, X = ch.X, Y = ch.Y };
+        player.IsDirtyForPersistence = true;
+        // Force a full tile stream on the next snapshot (new zone geometry).
+        player.LastStaticGeometryZoneId = null;
+        player.PendingTileChunks.Clear();
+        player.CorridorHandoffCooldownRemaining = SacredValleyPathNetworkCatalog.HandoffCooldownSeconds;
     }
 
     public bool TryGetSession(string connectionId, out ActiveSession? session)
@@ -2703,6 +2726,36 @@ public sealed partial class TickEngine
         }
 
         player.IsDirtyForPersistence = true;
+    }
+
+    /// <summary>
+    /// When the player walks onto a corridor tip, seamlessly transfer to the connected zone's matching road.
+    /// </summary>
+    private void StepCorridorHandoff(SimulatedPlayer player, float dt)
+    {
+        if (player.CorridorHandoffCooldownRemaining > 0f)
+        {
+            player.CorridorHandoffCooldownRemaining = Math.Max(0f, player.CorridorHandoffCooldownRemaining - dt);
+            return;
+        }
+
+        if (player.RespawnSecondsRemaining > 0.05f)
+        {
+            return;
+        }
+
+        var ch = player.Character;
+        if (!SacredValleyPathNetworkCatalog.TryFindHandoff(ch.ZoneId, ch.X, ch.Y, out var handoff))
+        {
+            return;
+        }
+
+        if (!SacredValleyZoneCatalog.AreConnected(ch.ZoneId, handoff.ToZoneId))
+        {
+            return;
+        }
+
+        ApplyZoneTransferLocked(player, handoff.ToZoneId, handoff.ArriveX, handoff.ArriveY);
     }
 
     /// <summary>
@@ -6013,6 +6066,8 @@ public sealed partial class TickEngine
         public int TileStreamOffset { get; set; }
         public bool TileStreamReplace { get; set; } = true;
         public bool TileStreamHeaderSent { get; set; }
+        /// <summary>Blocks immediate re-entry after a corridor zone handoff.</summary>
+        public float CorridorHandoffCooldownRemaining { get; set; }
     }
 
     private sealed class ActiveStrikerEffect
