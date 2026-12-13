@@ -2,7 +2,7 @@
 
 How Cradle wires **SQL item definitions**, **equipped tool actions**, **labor timers**, and the **Wurm-style skill tree**. Prefer editing catalogs and tables listed here over sprinkling new `switch` arms through `TickEngine`.
 
-Related: [INVENTORY_ACCESS.md](INVENTORY_ACCESS.md) (generic Count/Spend/Deposit API), [GAME_SYSTEMS.md](GAME_SYSTEMS.md) (design rules), [ARCHITECTURE.md](ARCHITECTURE.md) (tables / hub), [ROADMAP.md](ROADMAP.md).
+Related: [INVENTORY_ACCESS.md](INVENTORY_ACCESS.md) (generic Count/Spend/Deposit API), [GAME_SYSTEMS.md](GAME_SYSTEMS.md) (design rules), [ARCHITECTURE.md](ARCHITECTURE.md) (tables / hub), [ROADMAP.md](ROADMAP.md). Runes / soulsmith / tameable companions: [RUNE_SOULSMITH_COMPANIONS.md](RUNE_SOULSMITH_COMPANIONS.md).
 
 ---
 
@@ -135,6 +135,8 @@ Stable strings used by simulation. Prefer new tags + catalog bindings over hard-
 | `process-wood` / `craft-wood` | Carpentry | Mundane craft book (planks, wood combines) |
 | `process-stone` / `craft-stone` | Stone Cutting / Masonry | Reserved for stone craft recipes |
 | `process-metal` / `craft-metal` | Blacksmithing | Mundane metal combines (not Soulsmithing) |
+| `craft-rune` | Rune Crafting | Flat Runes page practice + plate inscription |
+| `craft-soulsmith` | Soulsmithing | Forge form/gem/linking recipes (discovery-gated) |
 | `cast-technique` / `weave-technique` | Mana Manipulation (mirror) | Sacred Arts (display XP only) |
 
 **Farm tools & compost:** forge `iron-axe` / `iron-hoe` / `iron-sickle` / `iron-scythe` / `butchering-knife`. Matching tools grant yield bonuses on tree/grain/brush destroy (`ResourceDropRules.PreferredToolBonus`). Workbench compost feeds `simple-stew` (Cooking) and `herb-tonic` (Alchemy); rich compost / verdant tonic stay discovery-gated.

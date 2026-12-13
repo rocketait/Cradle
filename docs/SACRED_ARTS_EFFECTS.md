@@ -4,7 +4,7 @@ Deep dive for the **technique effect catalog**, **Life heal/wither**, **ephemera
 
 Keep cast logic in catalogs (`TechniqueEffectCatalog`, `WorldFieldEffectCatalog`, `HaulerMobility`) — `TickEngine.TryCastTechnique` should **execute** specs, not grow nested aspect switches.
 
-Related overview: [GAME_SYSTEMS.md](GAME_SYSTEMS.md) §3. Architecture / API: [ARCHITECTURE.md](ARCHITECTURE.md).
+Related overview: [GAME_SYSTEMS.md](GAME_SYSTEMS.md) §3. Cast spend / duration / range by core density: [MADRA_DENSITY.md](MADRA_DENSITY.md) (`TickEngine` applies `MadraDensityRules` around these effect specs — do not bake stage tables into this catalog). Companion haulers from soulsmith / taming: [RUNE_SOULSMITH_COMPANIONS.md](RUNE_SOULSMITH_COMPANIONS.md). Architecture / API: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 

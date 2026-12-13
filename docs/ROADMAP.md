@@ -55,6 +55,10 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
    - Pierce damage + Bows skill; hunting bow / crossbow / throwing knife.
    - Trapping / Riding / Tailoring tools + recipes; cooking pot loop (stew/bread/tea/rations) restoring Hunger/Thirst.
    - Aspect flora variants (Fire/Water/Wind/Earth/Sword); climb-first Hunger/Thirst bars + soft move penalty.
+18. **Sacred Valley factions, madra density, runes & soulsmith (PR #15):**
+   - Clans Wei/Li/Kazan + four mountain schools; zone graph, Seven-Year Festival, day/night teacher homes, reputation / single primary Path, `LearnFromNpc` discovery. Docs: `docs/SACRED_VALLEY.md`.
+   - Climb-first `MadraDensityRules` (pool = density×madra; cast cost / duration / range; large Ruler Copper gate). Docs: `docs/MADRA_DENSITY.md`.
+   - Flat Runes (U), soulsmith forms/gems/linking → tools/prosthetics/hound; selective Wind Fox taming (Stone Lizard not tameable). Docs: `docs/RUNE_SOULSMITH_COMPANIONS.md`.
 
 ---
 
@@ -77,6 +81,6 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
 4. **Iron & Jade Stage Advancement (`IStageRuleSet`):**
    - Distinct Iron Body quests/bonuses, Jade spiritual sense range/detection, and multi-stage breakthrough trials.
 5. **Multi-Zone Travel & Persistence:**
-   - Sacred Valley clan/school/border zones are seeded with aspect-matched aura; `TravelToZone` walks the connection graph. Seven-Year Festival grounds sit beside Wei (Orus arena, all-clan seating). Still missing: on-map portal props, empire/wilds horizons beyond the Valley ceiling, and richer per-zone flora/containers.
+   - Sacred Valley clan/school/border/Festival zones + `TravelToZone` graph are live (see `docs/SACRED_VALLEY.md`). Still missing: on-map portal props, empire/wilds horizons beyond the Valley ceiling, and richer per-zone flora/containers.
 6. **Production Auth (Passwords / Tokens):**
    - Replace display-name login and `X-Account-Id` admin header with hashed passwords + signed session cookies/JWT.
