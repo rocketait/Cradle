@@ -117,11 +117,14 @@ public sealed class GameHub : Hub
 
     /// <summary>
     /// Receives directional movement input from keyboard (WASD/Arrows) or mobile touch joystick.
+    /// Optional facing lets keyboard tank-controls rotate in place (A/D) without strafing.
     /// Sanitized and clamped on the server inside <see cref="TickEngine"/>.
     /// </summary>
-    public void SendInput(float moveX, float moveY)
+    public void SendInput(float moveX, float moveY, float facingX = 0f, float facingY = 0f, bool hasFacing = false)
     {
-        _tickEngine.SetPlayerInput(Context.ConnectionId, new MovementInput(moveX, moveY));
+        _tickEngine.SetPlayerInput(
+            Context.ConnectionId,
+            new MovementInput(moveX, moveY, facingX, facingY, hasFacing));
     }
 
     /// <summary>

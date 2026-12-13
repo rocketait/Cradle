@@ -418,14 +418,33 @@ const backToRosterButton = byId<HTMLButtonElement>("back-to-roster-btn");
 const cancelCreateCharButton = byId<HTMLButtonElement>("cancel-create-char-btn");
 
 // World Canvas & HUD controls
-function sendMovementInput(moveX: number, moveY: number): void {
+function sendMovementInput(
+    moveX: number,
+    moveY: number,
+    facingX?: number,
+    facingY?: number
+): void {
     if (!hubConnection || hubConnection.state !== "Connected") {
         return;
     }
 
-    void hubConnection.invoke("SendInput", moveX, moveY).catch(() => {
-        // Ignore transient send errors during reconnect/disconnect.
-    });
+    const hasFacing =
+        typeof facingX === "number" &&
+        typeof facingY === "number" &&
+        Number.isFinite(facingX) &&
+        Number.isFinite(facingY);
+    void hubConnection
+        .invoke(
+            "SendInput",
+            moveX,
+            moveY,
+            hasFacing ? facingX : 0,
+            hasFacing ? facingY : 0,
+            hasFacing
+        )
+        .catch(() => {
+            // Ignore transient send errors during reconnect/disconnect.
+        });
 }
 
 function sendCoreAction(action: "None" | "Cycle" | "Focus"): void {

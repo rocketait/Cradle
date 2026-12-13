@@ -174,7 +174,15 @@ const FRIENDLY_TILE_NAMES: Record<string, string> = {
     Boulder: "Boulder"
 };
 
-export type InputChangeCallback = (moveX: number, moveY: number) => void;
+export type InputChangeCallback = (
+    moveX: number,
+    moveY: number,
+    facingX?: number,
+    facingY?: number
+) => void;
+
+/** Radians per second for keyboard A/D tank-turn. */
+const KEYBOARD_TURN_RATE = 2.75;
 export type CoreActionCallback = (action: "None" | "Cycle" | "Focus") => void;
 export type BreakthroughCallback = () => void;
 export type CastTechniqueCallback = (techniqueId: string) => Promise<CoreOperationResult>;
@@ -267,7 +275,13 @@ export class WorldCanvasRenderer {
 
     private lastSentMoveX = 0;
     private lastSentMoveY = 0;
+    private lastSentFacingX = 0;
+    private lastSentFacingY = 1;
+    private lastSentHasFacing = false;
     private lastInputSentAt = 0;
+    /** Keyboard tank-controls facing (radians). Synced from local player when not turning. */
+    private keyboardFacingAngle = Math.PI / 2;
+    private keyboardFacingReady = false;
 
     private resizeObserver: ResizeObserver | null = null;
     private rafId: number | null = null;
@@ -532,9 +546,10 @@ export class WorldCanvasRenderer {
         }
 
         if (this.isMounted) {
-            if (this.lastSentMoveX !== 0 || this.lastSentMoveY !== 0) {
+            if (this.lastSentMoveX !== 0 || this.lastSentMoveY !== 0 || this.lastSentHasFacing) {
                 this.lastSentMoveX = 0;
                 this.lastSentMoveY = 0;
+                this.lastSentHasFacing = false;
                 this.onInputChanged(0, 0);
             }
             if (this.lastSentCoreAction !== "None") {
@@ -671,6 +686,9 @@ export class WorldCanvasRenderer {
                 existing.targetZ = incomingZ;
                 existing.facingX = incoming.facingX;
                 existing.facingY = incoming.facingY;
+                if (isLocal) {
+                    this.syncLocalKeyboardFacing(existing);
+                }
                 existing.chunkX = incoming.chunkX;
                 existing.chunkY = incoming.chunkY;
                 existing.activeAction = incoming.activeAction;
@@ -704,6 +722,9 @@ export class WorldCanvasRenderer {
                     maxHealth: incoming.maxHealth ?? 100,
                     isLocal
                 });
+                if (isLocal) {
+                    this.syncLocalKeyboardFacing(this.entities.get(incoming.characterId)!);
+                }
             }
 
             if (isLocal && incoming.stage !== this.lastRenderedStage) {
@@ -2184,49 +2205,137 @@ export class WorldCanvasRenderer {
             return;
         }
 
+        const turnLeft = this.pressedKeys.has("a") || this.pressedKeys.has("arrowleft");
+        const turnRight = this.pressedKeys.has("d") || this.pressedKeys.has("arrowright");
+        const forward =
+            (this.pressedKeys.has("w") || this.pressedKeys.has("arrowup") ? 1 : 0) -
+            (this.pressedKeys.has("s") || this.pressedKeys.has("arrowdown") ? 1 : 0);
+        const keyboardActive = turnLeft || turnRight || forward !== 0;
+
         let moveX = 0;
         let moveY = 0;
+        let facingX: number | undefined;
+        let facingY: number | undefined;
 
-        if (this.pressedKeys.has("w") || this.pressedKeys.has("arrowup")) {
-            moveY -= 1;
-        }
-        if (this.pressedKeys.has("s") || this.pressedKeys.has("arrowdown")) {
-            moveY += 1;
-        }
-        if (this.pressedKeys.has("a") || this.pressedKeys.has("arrowleft")) {
-            moveX -= 1;
-        }
-        if (this.pressedKeys.has("d") || this.pressedKeys.has("arrowright")) {
-            moveX += 1;
+        if (keyboardActive) {
+            // Tank controls: A/D rotate facing, W/S walk along facing (no strafe).
+            this.ensureKeyboardFacing();
+            const fx = Math.cos(this.keyboardFacingAngle);
+            const fy = Math.sin(this.keyboardFacingAngle);
+            facingX = fx;
+            facingY = fy;
+            if (forward !== 0) {
+                moveX = fx * forward;
+                moveY = fy * forward;
+            }
+
+            // Local predictive facing so aim feels instant while A/D turning.
+            const local = this.getLocalPlayer();
+            if (local) {
+                local.facingX = fx;
+                local.facingY = fy;
+            }
+        } else {
+            moveX = this.touchMoveX;
+            moveY = this.touchMoveY;
         }
 
         if (moveX !== 0 || moveY !== 0) {
             const len = Math.hypot(moveX, moveY);
             moveX /= len;
             moveY /= len;
-        } else {
-            moveX = this.touchMoveX;
-            moveY = this.touchMoveY;
         }
 
         const qx = Math.round(moveX * 20) / 20;
         const qy = Math.round(moveY * 20) / 20;
+        const qfx =
+            facingX !== undefined ? Math.round(facingX * 20) / 20 : this.lastSentFacingX;
+        const qfy =
+            facingY !== undefined ? Math.round(facingY * 20) / 20 : this.lastSentFacingY;
+        const hasFacing = facingX !== undefined && facingY !== undefined;
 
-        const changed = qx !== this.lastSentMoveX || qy !== this.lastSentMoveY;
+        const changed =
+            qx !== this.lastSentMoveX ||
+            qy !== this.lastSentMoveY ||
+            hasFacing !== this.lastSentHasFacing ||
+            (hasFacing && (qfx !== this.lastSentFacingX || qfy !== this.lastSentFacingY));
         if (!changed) {
             return;
         }
 
         const now = performance.now();
-        const isStopping = qx === 0 && qy === 0;
+        const isStopping = qx === 0 && qy === 0 && !hasFacing;
         if (!force && !isStopping && now - this.lastInputSentAt < INPUT_SEND_MIN_INTERVAL_MS) {
             return;
         }
 
         this.lastSentMoveX = qx;
         this.lastSentMoveY = qy;
+        this.lastSentFacingX = qfx;
+        this.lastSentFacingY = qfy;
+        this.lastSentHasFacing = hasFacing;
         this.lastInputSentAt = now;
-        this.onInputChanged(qx, qy);
+        this.onInputChanged(qx, qy, hasFacing ? qfx : undefined, hasFacing ? qfy : undefined);
+    }
+
+    private ensureKeyboardFacing(): void {
+        if (this.keyboardFacingReady) {
+            return;
+        }
+
+        const local = this.getLocalPlayer();
+        if (local) {
+            this.keyboardFacingAngle = Math.atan2(local.facingY, local.facingX);
+            this.keyboardFacingReady = true;
+        }
+    }
+
+    /** Keep tank-control facing aligned with the server unless the player is mid A/D turn. */
+    private syncLocalKeyboardFacing(local: WorldEntityView): void {
+        const turning =
+            this.pressedKeys.has("a") ||
+            this.pressedKeys.has("d") ||
+            this.pressedKeys.has("arrowleft") ||
+            this.pressedKeys.has("arrowright");
+        if (turning) {
+            const fx = Math.cos(this.keyboardFacingAngle);
+            const fy = Math.sin(this.keyboardFacingAngle);
+            local.facingX = fx;
+            local.facingY = fy;
+            return;
+        }
+
+        this.keyboardFacingAngle = Math.atan2(local.facingY, local.facingX);
+        this.keyboardFacingReady = true;
+    }
+
+    private stepKeyboardTurning(dt: number): void {
+        if (this.inputPaused) {
+            return;
+        }
+
+        const turnLeft = this.pressedKeys.has("a") || this.pressedKeys.has("arrowleft");
+        const turnRight = this.pressedKeys.has("d") || this.pressedKeys.has("arrowright");
+        if (!turnLeft && !turnRight) {
+            return;
+        }
+
+        this.ensureKeyboardFacing();
+        const dir = (turnRight ? 1 : 0) - (turnLeft ? 1 : 0);
+        if (dir === 0) {
+            return;
+        }
+
+        this.keyboardFacingAngle += dir * KEYBOARD_TURN_RATE * dt;
+        // Keep angle bounded for numeric stability.
+        if (this.keyboardFacingAngle > Math.PI || this.keyboardFacingAngle < -Math.PI) {
+            this.keyboardFacingAngle = Math.atan2(
+                Math.sin(this.keyboardFacingAngle),
+                Math.cos(this.keyboardFacingAngle)
+            );
+        }
+
+        this.emitCombinedInput(false);
     }
 
     private isMovementKey(key: string): boolean {
@@ -2247,6 +2356,7 @@ export class WorldCanvasRenderer {
         this.lastFrameTime = now;
         this.animTime += dt;
 
+        this.stepKeyboardTurning(dt);
         this.interpolateEntities(dt);
         this.drawFrame();
         this.renderActionTimer();

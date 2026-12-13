@@ -526,6 +526,7 @@ public sealed partial class TickEngine
             StepFollowingContainersLocked(dt);
             StepExpiringHaulersLocked(now);
             StepNpcsLocked(dt);
+            ResolveEntityCollisionsLocked();
             _auraField.StepRegeneration(dt * _tuning.AuraRegenMultiplier);
         }
 
@@ -635,6 +636,13 @@ public sealed partial class TickEngine
             }
 
             player.Input = sanitized;
+            // Keyboard tank-controls can rotate facing without a move vector.
+            if (sanitized.HasFacing)
+            {
+                player.FacingX = sanitized.FacingX;
+                player.FacingY = sanitized.FacingY;
+            }
+
             return true;
         }
     }
@@ -2361,6 +2369,12 @@ public sealed partial class TickEngine
 
     private void StepMovement(SimulatedPlayer player, float dt, DateTime now)
     {
+        if (player.Input.HasFacing)
+        {
+            player.FacingX = player.Input.FacingX;
+            player.FacingY = player.Input.FacingY;
+        }
+
         if (player.Input.IsZero)
         {
             return;
@@ -2404,13 +2418,17 @@ public sealed partial class TickEngine
         player.Character.Z = resolvedZ;
         player.Character.LastSeenAt = now;
 
-        var inputLen = MathF.Sqrt(
-            player.Input.MoveX * player.Input.MoveX +
-            player.Input.MoveY * player.Input.MoveY);
-        if (inputLen > 0.0001f)
+        // Joystick / world-relative move: face along travel. Keyboard tank-controls already set facing.
+        if (!player.Input.HasFacing)
         {
-            player.FacingX = player.Input.MoveX / inputLen;
-            player.FacingY = player.Input.MoveY / inputLen;
+            var inputLen = MathF.Sqrt(
+                player.Input.MoveX * player.Input.MoveX +
+                player.Input.MoveY * player.Input.MoveY);
+            if (inputLen > 0.0001f)
+            {
+                player.FacingX = player.Input.MoveX / inputLen;
+                player.FacingY = player.Input.MoveY / inputLen;
+            }
         }
 
         var nextChunk = ChunkCoord.FromPosition(player.Character.X, player.Character.Y);
@@ -2425,6 +2443,211 @@ public sealed partial class TickEngine
         }
 
         player.IsDirtyForPersistence = true;
+    }
+
+    /// <summary>
+    /// Soft bumper-car pass: push overlapping players, NPCs, and mobile animals/carts apart,
+    /// then re-snap against world collision so bumps never tunnel through walls.
+    /// </summary>
+    private void ResolveEntityCollisionsLocked()
+    {
+        // Body list: (kind, id, x, y, z, radius, mass) — kind 0=player conn, 1=npc, 2=container
+        var bodies = new List<(int Kind, string Id, float X, float Y, float Z, float Radius, float Mass)>(
+            _players.Count + _npcs.Count + 8);
+
+        foreach (var (connId, player) in _players)
+        {
+            if (player.RespawnSecondsRemaining > 0.05f)
+            {
+                continue;
+            }
+
+            var ch = player.Character;
+            bodies.Add((
+                0,
+                connId,
+                ch.X,
+                ch.Y,
+                ch.Z,
+                EntitySeparationRules.PlayerRadius,
+                EntitySeparationRules.PlayerMass));
+        }
+
+        foreach (var npc in _npcs.Values)
+        {
+            if (npc.RespawnSecondsRemaining > 0.05f || npc.Health <= 0.05f)
+            {
+                continue;
+            }
+
+            bodies.Add((
+                1,
+                npc.Id.ToString("N"),
+                npc.X,
+                npc.Y,
+                npc.Z,
+                EntitySeparationRules.NpcRadius,
+                EntitySeparationRules.NpcMass));
+        }
+
+        foreach (var container in _worldContainers.Values)
+        {
+            if (string.IsNullOrWhiteSpace(container.ZoneId) ||
+                !ContainerTypes.IsMobileWorldContainer(container.ContainerType))
+            {
+                continue;
+            }
+
+            bodies.Add((
+                2,
+                container.Id.ToString("N"),
+                container.X,
+                container.Y,
+                container.Z,
+                EntitySeparationRules.RadiusForMobileContainer(container.ContainerType),
+                EntitySeparationRules.MassForMobileContainer(container.ContainerType)));
+        }
+
+        if (bodies.Count < 2)
+        {
+            return;
+        }
+
+        // Two soft passes catch multi-body piles without hard jitter.
+        for (var pass = 0; pass < 2; pass++)
+        {
+            for (var i = 0; i < bodies.Count; i++)
+            {
+                for (var j = i + 1; j < bodies.Count; j++)
+                {
+                    var a = bodies[i];
+                    var b = bodies[j];
+                    if (MathF.Abs(a.Z - b.Z) > EntitySeparationRules.ZTolerance)
+                    {
+                        continue;
+                    }
+
+                    // Same-zone only (players/npcs/containers carry zone via lookup below).
+                    if (!BodiesShareZoneLocked(a.Kind, a.Id, b.Kind, b.Id))
+                    {
+                        continue;
+                    }
+
+                    var ax = a.X;
+                    var ay = a.Y;
+                    var bx = b.X;
+                    var by = b.Y;
+                    if (!EntitySeparationRules.TrySeparate(
+                            ref ax,
+                            ref ay,
+                            a.Radius,
+                            a.Mass,
+                            ref bx,
+                            ref by,
+                            b.Radius,
+                            b.Mass))
+                    {
+                        continue;
+                    }
+
+                    ApplySeparatedPositionLocked(a.Kind, a.Id, ax, ay, a.Z);
+                    ApplySeparatedPositionLocked(b.Kind, b.Id, bx, by, b.Z);
+                    bodies[i] = a with { X = ax, Y = ay };
+                    bodies[j] = b with { X = bx, Y = by };
+                }
+            }
+        }
+    }
+
+    private bool BodiesShareZoneLocked(int kindA, string idA, int kindB, string idB)
+    {
+        var zoneA = ResolveBodyZoneLocked(kindA, idA);
+        var zoneB = ResolveBodyZoneLocked(kindB, idB);
+        return !string.IsNullOrWhiteSpace(zoneA) &&
+               string.Equals(zoneA, zoneB, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string? ResolveBodyZoneLocked(int kind, string id) =>
+        kind switch
+        {
+            0 when _players.TryGetValue(id, out var player) => player.Character.ZoneId,
+            1 when Guid.TryParse(id, out var npcId) && _npcs.TryGetValue(npcId, out var npc) => npc.ZoneId,
+            2 when Guid.TryParse(id, out var containerId) && _worldContainers.TryGetValue(containerId, out var c) => c.ZoneId,
+            _ => null
+        };
+
+    private void ApplySeparatedPositionLocked(int kind, string id, float x, float y, float z)
+    {
+        switch (kind)
+        {
+            case 0:
+            {
+                if (!_players.TryGetValue(id, out var player))
+                {
+                    return;
+                }
+
+                var ch = player.Character;
+                var (rx, ry, rz) = _worldMap.ResolveMovement(ch.ZoneId, ch.X, ch.Y, ch.Z, x, y);
+                if (MathF.Abs(rx - ch.X) < 0.0005f && MathF.Abs(ry - ch.Y) < 0.0005f)
+                {
+                    return;
+                }
+
+                ch.X = rx;
+                ch.Y = ry;
+                ch.Z = rz;
+                var nextChunk = ChunkCoord.FromPosition(ch.X, ch.Y);
+                if (nextChunk != player.CurrentChunk)
+                {
+                    _spatialGrid.Move(ch.ZoneId, player.CurrentChunk, nextChunk, player.Session.ConnectionId);
+                    player.CurrentChunk = nextChunk;
+                }
+
+                player.IsDirtyForPersistence = true;
+                break;
+            }
+            case 1:
+            {
+                if (!Guid.TryParse(id, out var npcId) || !_npcs.TryGetValue(npcId, out var npc))
+                {
+                    return;
+                }
+
+                var (rx, ry, rz) = _worldMap.ResolveMovement(npc.ZoneId, npc.X, npc.Y, npc.Z, x, y);
+                npc.X = rx;
+                npc.Y = ry;
+                npc.Z = rz;
+                break;
+            }
+            case 2:
+            {
+                if (!Guid.TryParse(id, out var containerId) || !_worldContainers.TryGetValue(containerId, out var container) ||
+                    string.IsNullOrWhiteSpace(container.ZoneId))
+                {
+                    return;
+                }
+
+                var (rx, ry, rz) = _worldMap.ResolveMovement(
+                    container.ZoneId,
+                    container.X,
+                    container.Y,
+                    container.Z,
+                    x,
+                    y);
+                if (MathF.Abs(rx - container.X) < 0.0005f && MathF.Abs(ry - container.Y) < 0.0005f)
+                {
+                    return;
+                }
+
+                container.X = MathF.Round(rx, 3);
+                container.Y = MathF.Round(ry, 3);
+                container.Z = MathF.Round(rz, 3);
+                container.UpdatedAt = DateTime.UtcNow;
+                _dirtyContainerIds.Add(container.Id);
+                break;
+            }
+        }
     }
 
     private void StepSacredArtsCore(SimulatedPlayer player, float dt, DateTime now)
