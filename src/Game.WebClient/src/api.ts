@@ -3,6 +3,7 @@ import {
     ActiveSessionDto,
     AuraFieldSpawnResult,
     GameTuningDto,
+    NpcAdminStateDto,
     PlayerCharacterDto,
     ServerSettingsDto,
     SkillTuningEntryDto,
@@ -405,4 +406,60 @@ export async function adminSpawnAuraField(
         body: JSON.stringify(payload)
     });
     return parseJsonOrThrow<AuraFieldSpawnResult>(response);
+}
+
+export async function adminGetNpcState(adminAccountId: string): Promise<NpcAdminStateDto> {
+    const response = await fetch("/api/admin/npcs", {
+        headers: adminHeaders(adminAccountId)
+    });
+    return parseJsonOrThrow<NpcAdminStateDto>(response);
+}
+
+export async function adminUpdateNpcTemplate(
+    adminAccountId: string,
+    templateId: string,
+    payload: Record<string, unknown>
+): Promise<{ message: string; state: NpcAdminStateDto }> {
+    const response = await fetch(`/api/admin/npcs/templates/${encodeURIComponent(templateId)}`, {
+        method: "PUT",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify(payload)
+    });
+    return parseJsonOrThrow<{ message: string; state: NpcAdminStateDto }>(response);
+}
+
+export async function adminUpdateShopStock(
+    adminAccountId: string,
+    shopId: string,
+    payload: Record<string, unknown>
+): Promise<{ message: string; state: NpcAdminStateDto }> {
+    const response = await fetch(`/api/admin/npcs/shops/${encodeURIComponent(shopId)}/stock`, {
+        method: "PUT",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify(payload)
+    });
+    return parseJsonOrThrow<{ message: string; state: NpcAdminStateDto }>(response);
+}
+
+export async function adminSetGuardThreshold(
+    adminAccountId: string,
+    threshold: number
+): Promise<{ message: string; state: NpcAdminStateDto }> {
+    const response = await fetch("/api/admin/npcs/guard-threshold", {
+        method: "PUT",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify({ threshold })
+    });
+    return parseJsonOrThrow<{ message: string; state: NpcAdminStateDto }>(response);
+}
+
+export async function adminResetNpcDefaults(
+    adminAccountId: string
+): Promise<{ message: string; state: NpcAdminStateDto }> {
+    const response = await fetch("/api/admin/npcs/reset", {
+        method: "POST",
+        headers: adminHeaders(adminAccountId, true),
+        body: "{}"
+    });
+    return parseJsonOrThrow<{ message: string; state: NpcAdminStateDto }>(response);
 }

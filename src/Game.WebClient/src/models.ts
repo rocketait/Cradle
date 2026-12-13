@@ -268,6 +268,57 @@ export interface TuningStateDto {
     presets: TuningPresetDto[];
 }
 
+export interface NpcLootEntryDto {
+    itemDefinitionId: string;
+    minQuantity: number;
+    maxQuantity: number;
+    dropChance: number;
+}
+
+export interface NpcTemplateTuningDto {
+    templateId: string;
+    displayName: string;
+    role: string;
+    maxHealth: number;
+    killXp: number;
+    aiBehavior: string;
+    aggroRadius: number;
+    fleeHealthRatio: number;
+    guardRadius: number;
+    patrolRadius: number;
+    loot: NpcLootEntryDto[];
+    eatStartHour?: number | null;
+    eatEndHour?: number | null;
+    eatWaypointX?: number | null;
+    eatWaypointY?: number | null;
+    eatWaypointZ?: number | null;
+    sleepStartHour?: number | null;
+    sleepEndHour?: number | null;
+    sleepWaypointX?: number | null;
+    sleepWaypointY?: number | null;
+    sleepWaypointZ?: number | null;
+}
+
+export interface ShopStockTuningDto {
+    itemDefinitionId: string;
+    buyPriceScales: number;
+    sellPriceScales: number;
+    stockQuantity: number;
+}
+
+export interface ShopTuningDto {
+    id: string;
+    name: string;
+    stock: ShopStockTuningDto[];
+}
+
+export interface NpcAdminStateDto {
+    templates: NpcTemplateTuningDto[];
+    shops: ShopTuningDto[];
+    guardAggroThreshold: number;
+    worldTimeOfDayHours: number;
+}
+
 export interface EnterWorldResult {
     success: boolean;
     message: string;

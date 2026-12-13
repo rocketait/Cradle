@@ -36,6 +36,6 @@ public static class GuardRules
     public static float DecayScore(float currentScore, float dt) =>
         MathF.Max(0f, currentScore - DecayPerSecond * MathF.Max(0f, dt));
 
-    public static bool ShouldAggro(float vandalismScore) =>
-        vandalismScore >= AggroThreshold;
+    public static bool ShouldAggro(float vandalismScore, float? threshold = null) =>
+        vandalismScore >= (threshold ?? AggroThreshold);
 }

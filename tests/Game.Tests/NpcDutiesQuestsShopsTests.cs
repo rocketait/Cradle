@@ -198,6 +198,137 @@ public sealed class NpcDutiesQuestsShopsTests
         Assert.Equal(QuestKinds.Invisible, quiet.Kind);
     }
 
+    [Fact]
+    public void NpcAdminCatalog_UpdatesHealthAiLootAndSchedules()
+    {
+        var catalog = NpcAdminCatalog.CreateDefault();
+        Assert.Contains(catalog.GetTemplates(), t => t.TemplateId == NpcCatalog.ValleyRatTemplate);
+
+        Assert.True(catalog.TryUpdateTemplate(
+            NpcCatalog.ValleyRatTemplate,
+            new NpcTemplateTuningUpdateRequest
+            {
+                MaxHealth = 44f,
+                KillXp = 12f,
+                AiBehavior = NpcAiBehaviors.CallFriend,
+                AggroRadius = 5f,
+                Loot =
+                [
+                    new NpcLootEntry("lowgrade-scale", 1, 2, 0.8f)
+                ]
+            },
+            out var rat));
+        Assert.NotNull(rat);
+        Assert.Equal(44f, rat!.MaxHealth);
+        Assert.Equal(12f, rat.KillXp);
+        Assert.Equal(NpcAiBehaviors.CallFriend, rat.AiBehavior);
+        Assert.Single(rat.Loot);
+
+        Assert.True(catalog.TryUpdateTemplate(
+            NpcCatalog.FarmerHaoTemplate,
+            new NpcTemplateTuningUpdateRequest
+            {
+                EatStartHour = 11f,
+                EatEndHour = 12f,
+                ClearSleep = true
+            },
+            out var hao));
+        Assert.NotNull(hao);
+        Assert.Equal(11f, hao!.EatStartHour);
+        Assert.Null(hao.SleepStartHour);
+
+        var merged = NpcAdminCatalog.MergeLifestyleSchedule(
+            [
+                new NpcScheduleEntry(5f, 18f, NpcDutyKinds.Farm, 0.5f, 3.5f)
+            ],
+            hao);
+        Assert.Contains(merged, e => e.DutyKind == NpcDutyKinds.Eat);
+        Assert.DoesNotContain(merged, e => e.DutyKind == NpcDutyKinds.Sleep);
+    }
+
+    [Fact]
+    public void NpcAdminCatalog_UpdatesShopPricesAndStock()
+    {
+        var catalog = NpcAdminCatalog.CreateDefault();
+        Assert.True(catalog.TryUpdateShopStock(
+            ShopCatalog.ValleyStallId,
+            new ShopStockUpdateRequest
+            {
+                ItemDefinitionId = "orus-fruit",
+                BuyPriceScales = 9,
+                SellPriceScales = 3,
+                StockQuantity = 7
+            },
+            out var shop));
+        Assert.NotNull(shop);
+        var line = Assert.Single(shop!.Stock, s =>
+            string.Equals(s.ItemDefinitionId, "orus-fruit", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(9, line.BuyPriceScales);
+        Assert.Equal(3, line.SellPriceScales);
+        Assert.Equal(7, line.StockQuantity);
+
+        var def = catalog.ResolveShopDefinition(ShopCatalog.ValleyStallId);
+        Assert.NotNull(def);
+        Assert.Equal(9, def!.Stock.First(s => s.ItemDefinitionId == "orus-fruit").BuyPriceScales);
+    }
+
+    [Fact]
+    public void TickEngine_AdminNpcTuning_AppliesToLiveActorsAndGuardThreshold()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 20);
+        var state = engine.GetNpcAdminState();
+        Assert.NotEmpty(state.Templates);
+        Assert.NotEmpty(state.Shops);
+
+        Assert.True(engine.TryUpdateNpcTemplateTuning(
+            NpcCatalog.GuardShenTemplate,
+            new NpcTemplateTuningUpdateRequest
+            {
+                MaxHealth = 150f,
+                GuardRadius = 12f,
+                PatrolRadius = 9f,
+                AiBehavior = NpcAiBehaviors.Aggressive
+            },
+            out var guardTuning,
+            out var msg));
+        Assert.True(msg.Length > 0);
+        Assert.NotNull(guardTuning);
+        Assert.Equal(150f, guardTuning!.MaxHealth);
+
+        var guard = engine.GetNpcSnapshots().First(n => n.TemplateId == NpcCatalog.GuardShenTemplate);
+        Assert.Equal(150f, guard.MaxHealth);
+
+        Assert.True(engine.TrySetGuardAggroThreshold(40f, out _));
+        Assert.Equal(40f, engine.GetNpcAdminState().GuardAggroThreshold);
+
+        Assert.True(engine.TryUpdateShopStockTuning(
+            ShopCatalog.ValleyStallId,
+            new ShopStockUpdateRequest
+            {
+                ItemDefinitionId = "healing-salve",
+                BuyPriceScales = 11,
+                StockQuantity = 4
+            },
+            out _,
+            out _));
+
+        var character = CreateTestCharacter("AdminBuyer");
+        character.X = 12.5f;
+        character.Y = -1.5f;
+        engine.EnterWorld("conn-admin-shop", character);
+        Assert.True(engine.TryDepositItems("conn-admin-shop", ShopCatalog.CurrencyItemId, 30, 12.5f, -1.5f, 0f).Success);
+        var merchant = engine.GetNpcSnapshots().First(n => n.TemplateId == NpcCatalog.MerchantWeiTemplate);
+        var talk = engine.TalkToNpc("conn-admin-shop", merchant.NpcId);
+        Assert.True(talk.Success);
+        var salve = Assert.Single(talk.ShopOffers!, o =>
+            string.Equals(o.ItemDefinitionId, "healing-salve", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(11, salve.BuyPriceScales);
+        Assert.Equal(4, salve.StockRemaining);
+
+        Assert.True(engine.TryResetNpcAdminDefaults(out _));
+        Assert.Equal(GuardRules.AggroThreshold, engine.GetNpcAdminState().GuardAggroThreshold);
+    }
+
     private static PlayerCharacter CreateTestCharacter(string name) => new()
     {
         Id = Guid.NewGuid(),

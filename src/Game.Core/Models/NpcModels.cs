@@ -22,6 +22,8 @@ public static class NpcDutyKinds
     public const string Patrol = "Patrol";
     public const string GuardPost = "GuardPost";
     public const string Shop = "Shop";
+    public const string Eat = "Eat";
+    public const string Sleep = "Sleep";
 }
 
 /// <summary>Quest taxonomy. Invisible quests stay out of UI until discovered or completed.</summary>
@@ -105,6 +107,13 @@ public sealed class NpcActor
     public Guid? AggroCharacterId { get; set; }
     public float AttackCooldownRemaining { get; set; }
     public float RespawnSecondsRemaining { get; set; }
+    public string AiBehavior { get; set; } = NpcAiBehaviors.Retaliate;
+    public float AggroRadius { get; set; } = 3.5f;
+    public float FleeHealthRatio { get; set; } = 0.35f;
+    public float GuardRadius { get; set; } = 8f;
+    public float PatrolRadius { get; set; } = 6f;
+    public float KillXp { get; set; }
+    public IReadOnlyList<NpcLootEntry> Loot { get; set; } = Array.Empty<NpcLootEntry>();
     public ChunkCoord Chunk => ChunkCoord.FromPosition(X, Y);
 
     public WorldNpcSnapshot ToSnapshot() => new(
