@@ -49,12 +49,12 @@ public static class QuestRules
 
         progress.Status = QuestStatuses.Active;
         progress.Discovered = true;
-        progress.Progress = string.Equals(def.Kind, QuestKinds.Focus, StringComparison.OrdinalIgnoreCase)
-            ? (int)MathF.Floor(character.EnsureActiveCore().CoreDensity)
-            : 0;
+        progress.Progress = 0;
         QuestCatalog.SaveRow(character, progress);
         row = progress;
-        message = $"Accepted: {def.Title}";
+        message = string.Equals(def.Kind, QuestKinds.Reveal, StringComparison.OrdinalIgnoreCase)
+            ? $"Accepted: {def.Title} — dip your hands in the bowl when ready."
+            : $"Accepted: {def.Title}";
         return true;
     }
 
@@ -85,47 +85,6 @@ public static class QuestRules
             if (row.Progress >= def.RequiredCount)
             {
                 celebration = $"{def.Title}: enough for now — return to the giver.";
-            }
-        }
-
-        return changed;
-    }
-
-    /// <summary>
-    /// Updates active Focus (First Boil) quests from the character's current peak CoreDensity.
-    /// </summary>
-    public static bool TryRegisterFocusDensity(
-        PlayerCharacter character,
-        float coreDensity,
-        out string? celebration)
-    {
-        celebration = null;
-        var densityFloor = (int)MathF.Floor(MathF.Max(0f, coreDensity));
-        var changed = false;
-        foreach (var def in QuestCatalog.AllQuests)
-        {
-            if (!string.Equals(def.Kind, QuestKinds.Focus, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var row = QuestCatalog.EnsureRow(character, def.Id);
-            if (!string.Equals(row.Status, QuestStatuses.Active, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (densityFloor <= row.Progress)
-            {
-                continue;
-            }
-
-            row.Progress = Math.Min(def.RequiredCount, densityFloor);
-            QuestCatalog.SaveRow(character, row);
-            changed = true;
-            if (row.Progress >= def.RequiredCount)
-            {
-                celebration = $"{def.Title}: your madra boiled — return to family.";
             }
         }
 
@@ -227,16 +186,22 @@ public static class QuestRules
         return true;
     }
 
-    public static bool TryCompleteFocusQuest(
+    /// <summary>
+    /// Completes a bowl-of-madra Reveal quest and returns a typed reveal message for the giver.
+    /// </summary>
+    public static bool TryCompleteRevealQuest(
         PlayerCharacter character,
         QuestDefinition def,
+        string giverName,
         Func<string, int, bool> tryGrantItem,
         Func<int, bool> tryGrantScales,
-        out string message)
+        out string message,
+        out string revealedPathType)
     {
-        if (!string.Equals(def.Kind, QuestKinds.Focus, StringComparison.OrdinalIgnoreCase))
+        revealedPathType = MadraBowlReveal.Unsouled;
+        if (!string.Equals(def.Kind, QuestKinds.Reveal, StringComparison.OrdinalIgnoreCase))
         {
-            message = "Not a boil quest.";
+            message = "Not a madra-bowl quest.";
             return false;
         }
 
@@ -247,25 +212,28 @@ public static class QuestRules
             return false;
         }
 
-        var densityFloor = (int)MathF.Floor(character.EnsureActiveCore().CoreDensity);
-        if (densityFloor > row.Progress)
+        if (!string.Equals(row.Status, QuestStatuses.Active, StringComparison.OrdinalIgnoreCase))
         {
-            row.Progress = Math.Min(def.RequiredCount, densityFloor);
-            QuestCatalog.SaveRow(character, row);
-        }
-
-        if (!string.Equals(row.Status, QuestStatuses.Active, StringComparison.OrdinalIgnoreCase) ||
-            row.Progress < def.RequiredCount)
-        {
-            message = $"Boil progress Density {row.Progress}/{def.RequiredCount} — keep Focusing.";
+            message = "Accept the bowl test first, then dip your hands.";
             return false;
         }
 
+        revealedPathType = MadraBowlReveal.Reveal(character);
+        row.Progress = Math.Max(1, def.RequiredCount);
         row.Status = QuestStatuses.Completed;
         row.Discovered = true;
         QuestCatalog.SaveRow(character, row);
         GrantRewards(character, def, tryGrantItem, tryGrantScales);
-        message = def.CompletionMessage;
+
+        // Also unlock the starter Pure technique for the revealed type (growth + direction).
+        var starterTech = MadraBowlReveal.StarterTechniqueId(revealedPathType);
+        if (!string.IsNullOrWhiteSpace(starterTech))
+        {
+            DiscoveryArts.TryDiscoverTechnique(character, starterTech);
+            FactionReputationRules.TryAddTeachUnlock(character, starterTech);
+        }
+
+        message = MadraBowlReveal.FormatRevealLine(giverName, revealedPathType);
         return true;
     }
 

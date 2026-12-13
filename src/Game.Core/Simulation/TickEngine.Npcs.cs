@@ -1422,9 +1422,16 @@ public sealed partial class TickEngine
         {
             ok = QuestRules.TryCompleteKillQuest(player.Character, def, GrantItem, GrantScales, out message);
         }
-        else if (string.Equals(def.Kind, QuestKinds.Focus, StringComparison.OrdinalIgnoreCase))
+        else if (string.Equals(def.Kind, QuestKinds.Reveal, StringComparison.OrdinalIgnoreCase))
         {
-            ok = QuestRules.TryCompleteFocusQuest(player.Character, def, GrantItem, GrantScales, out message);
+            ok = QuestRules.TryCompleteRevealQuest(
+                player.Character,
+                def,
+                npc.Name,
+                GrantItem,
+                GrantScales,
+                out message,
+                out _);
         }
         else
         {

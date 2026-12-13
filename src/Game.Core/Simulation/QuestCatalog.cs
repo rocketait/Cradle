@@ -12,17 +12,42 @@ public static class QuestCatalog
     public const string MarketFiberId = "market-fiber";
     public const string QuietKindlingId = "quiet-kindling";
 
-    /// <summary>Early CoreDensity target for family First Boil (climb-first; far below Copper 100).</summary>
-    public const int FirstBoilDensityTarget = 8;
+    public const string WeiMadraBowlId = "wei-madra-bowl";
+    public const string LiMadraBowlId = "li-madra-bowl";
+    public const string KazanMadraBowlId = "kazan-madra-bowl";
 
-    public const string WeiFirstBoilId = "wei-first-boil";
-    public const string LiFirstBoilId = "li-first-boil";
-    public const string KazanFirstBoilId = "kazan-first-boil";
+    public const string PathStrikerId = "path-striker-line";
+    public const string PathEnforcerId = "path-enforcer-line";
+    public const string PathForgerId = "path-forger-line";
+    public const string PathRulerId = "path-ruler-line";
+    public const string PathUnsouledId = "path-unsouled-line";
 
-    public const string WeiPathLightId = "wei-path-light-ember";
-    public const string WeiPathDreamsId = "wei-path-dream-veil";
-    public const string LiPathVenomId = "li-path-serpent-coil";
-    public const string KazanPathEarthId = "kazan-path-stone-breath";
+    public static readonly string[] AllMadraBowlIds =
+    [
+        WeiMadraBowlId,
+        LiMadraBowlId,
+        KazanMadraBowlId
+    ];
+
+    public static readonly string[] AllPathLineIds =
+    [
+        PathStrikerId,
+        PathEnforcerId,
+        PathForgerId,
+        PathRulerId,
+        PathUnsouledId
+    ];
+
+    /// <summary>Bowl + type-line quests offered by each starter-town family villager.</summary>
+    public static IReadOnlyList<string> FamilyStarterQuestIds(string bowlQuestId) =>
+    [
+        bowlQuestId,
+        PathStrikerId,
+        PathEnforcerId,
+        PathForgerId,
+        PathRulerId,
+        PathUnsouledId
+    ];
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -78,82 +103,78 @@ public static class QuestCatalog
             IsInvisible: true,
             CompletionMessage: "Elder Mira warms her hands on the wood. \"You noticed without being asked. That matters.\""),
 
-        // --- Family First Boil (all staying starter towns) ---
+        // --- Bowl of madra spirit test (all staying starter towns) ---
         new QuestDefinition(
-            Id: WeiFirstBoilId,
-            Title: "First Boil",
+            Id: WeiMadraBowlId,
+            Title: "Bowl of Madra",
             Description:
-                "Kelsa Wei wants you to Focus at home until your madra begins to boil — Core Density 8. " +
-                "Take bread and spirit water from the family chest if you need them.",
-            Kind: QuestKinds.Focus,
+                "Kelsa Wei keeps a clay bowl of madra by the family chest. Dip your hands — the bowl reveals " +
+                "Striker, Enforcer, Forger, Ruler, or Unsouled. Eat free bread and water from the chest first if you need them.",
+            Kind: QuestKinds.Reveal,
             GiverNpcTemplateId: "wei-villager-kelsa",
             TargetTemplateId: null,
             DeliverItemDefinitionId: null,
-            RequiredCount: FirstBoilDensityTarget,
+            RequiredCount: 1,
             RewardItemDefinitionId: ResourceDropRules.TrailBreadId,
             RewardQuantity: 1,
             RewardScales: 3,
             IsInvisible: false,
-            CompletionMessage:
-                "Kelsa grins. \"It boiled. Eat from the chest, then pick a line — Light or Dreams — " +
-                "before Aunt Whisper names the White Fox.\"",
+            CompletionMessage: "The bowl answers. Follow the path line that matches what rose from the madra.",
             RewardReputationFactionId: AffiliationCatalog.Ids.Wei,
             RewardReputationAmount: 4,
             RewardCyclingIds: [CyclingTechniques.StillWater],
             RewardUnlockTeachId: CyclingTechniques.StillWater),
 
         new QuestDefinition(
-            Id: LiFirstBoilId,
-            Title: "First Boil",
+            Id: LiMadraBowlId,
+            Title: "Bowl of Madra",
             Description:
-                "Saet Li wants you to Focus under the river cottage until Density 8 — first boil before Venom coils. " +
+                "Saet Li keeps a serpent-marked bowl of madra at home. Dip your hands to learn your first Sacred Arts type. " +
                 "Family hospitality chest holds stew and water.",
-            Kind: QuestKinds.Focus,
+            Kind: QuestKinds.Reveal,
             GiverNpcTemplateId: "li-villager-saet",
             TargetTemplateId: null,
             DeliverItemDefinitionId: null,
-            RequiredCount: FirstBoilDensityTarget,
+            RequiredCount: 1,
             RewardItemDefinitionId: ResourceDropRules.SimpleStewId,
             RewardQuantity: 1,
             RewardScales: 3,
             IsInvisible: false,
-            CompletionMessage:
-                "Saet nods. \"Boiled clean. Cycle Venom when the mist thickens, then take Serpent Coil to Markuth-Line.\"",
+            CompletionMessage: "The bowl answers. Follow the path line that matches what rose from the madra.",
             RewardReputationFactionId: AffiliationCatalog.Ids.Li,
             RewardReputationAmount: 4,
             RewardCyclingIds: [CyclingTechniques.RavenousDraw],
             RewardUnlockTeachId: CyclingTechniques.RavenousDraw),
 
         new QuestDefinition(
-            Id: KazanFirstBoilId,
-            Title: "First Boil",
+            Id: KazanMadraBowlId,
+            Title: "Bowl of Madra",
             Description:
-                "Mira Kazan wants you to Focus until Density 8 — stone-breath boil before the mine tithe. " +
+                "Mira Kazan keeps a stone bowl of madra by the cottage hearth. Dip your hands — path type first, ore tithe later. " +
                 "Bread and flasks wait in the family chest.",
-            Kind: QuestKinds.Focus,
+            Kind: QuestKinds.Reveal,
             GiverNpcTemplateId: "kazan-villager-mira",
             TargetTemplateId: null,
             DeliverItemDefinitionId: null,
-            RequiredCount: FirstBoilDensityTarget,
+            RequiredCount: 1,
             RewardItemDefinitionId: ResourceDropRules.TrailBreadId,
             RewardQuantity: 1,
             RewardScales: 3,
             IsInvisible: false,
-            CompletionMessage:
-                "Mira thumps the floor. \"It boiled. Breathe Earth next — Stone Breath — then tithe to Brann.\"",
+            CompletionMessage: "The bowl answers. Follow the path line that matches what rose from the madra.",
             RewardReputationFactionId: AffiliationCatalog.Ids.Kazan,
             RewardReputationAmount: 4,
             RewardCyclingIds: [CyclingTechniques.Wellspring],
             RewardUnlockTeachId: CyclingTechniques.Wellspring),
 
-        // --- Path-appropriate early lines (after First Boil; soft-gated by madra aspect) ---
+        // --- Type-based early lines (after any town bowl; soft-gated by madra-bowl reveal) ---
         new QuestDefinition(
-            Id: WeiPathLightId,
-            Title: "Fox Ember",
+            Id: PathStrikerId,
+            Title: "Striker Line",
             Description:
-                "Your madra leans Light. Bring Orus Fruit from the family chest to Kelsa — then seek Aunt Whisper for Fox Favor.",
+                "The bowl named you Striker. Bring Orus Fruit from the family chest — then seek your clan teacher for the Path join.",
             Kind: QuestKinds.Deliver,
-            GiverNpcTemplateId: "wei-villager-kelsa",
+            GiverNpcTemplateId: null,
             TargetTemplateId: null,
             DeliverItemDefinitionId: "orus-fruit",
             RequiredCount: 1,
@@ -162,20 +183,19 @@ public static class QuestCatalog
             RewardScales: 2,
             IsInvisible: false,
             CompletionMessage:
-                "Kelsa pockets the fruit. \"Light first — Whisper-Taught keeps Fox Favor. Take the White Fox line.\"",
-            RewardReputationFactionId: AffiliationCatalog.Ids.Wei,
-            RewardReputationAmount: 6,
-            RequiresCompletedQuestId: WeiFirstBoilId,
-            RequiresAspect: AuraAspects.Light,
-            AllowWhilePure: true),
+                "\"Striker hands. Practice Empty Palm on the Paper Doll, then take Fox Favor / Serpent Gift / Ore Tithe with your clan teacher.\"",
+            RewardTechniqueIds: ["pure-empty-palm"],
+            RewardUnlockTeachId: "pure-empty-palm",
+            RequiresAnyCompletedQuestIds: AllMadraBowlIds,
+            RequiresPathType: TechniqueTypes.Striker),
 
         new QuestDefinition(
-            Id: WeiPathDreamsId,
-            Title: "Dream Veil",
+            Id: PathEnforcerId,
+            Title: "Enforcer Line",
             Description:
-                "Your madra leans Dreams. Bring Plant Fiber for a practice veil to Kelsa — then Aunt Whisper for Fox Favor.",
+                "The bowl named you Enforcer. Bring Plant Fiber for practice wraps — then your clan teacher's join quest.",
             Kind: QuestKinds.Deliver,
-            GiverNpcTemplateId: "wei-villager-kelsa",
+            GiverNpcTemplateId: null,
             TargetTemplateId: null,
             DeliverItemDefinitionId: ResourceDropRules.PlantFiberId,
             RequiredCount: 2,
@@ -184,58 +204,78 @@ public static class QuestCatalog
             RewardScales: 2,
             IsInvisible: false,
             CompletionMessage:
-                "Kelsa knots the fiber. \"Dreams first — Whisper-Taught still holds Fox Favor. Soft steps.\"",
-            RewardReputationFactionId: AffiliationCatalog.Ids.Wei,
-            RewardReputationAmount: 6,
-            RequiresCompletedQuestId: WeiFirstBoilId,
-            RequiresAspect: AuraAspects.Dreams,
-            AllowWhilePure: true),
+                "\"Enforcer blood. Loop Soul Cloak on the Paper Doll, then the clan join when ready.\"",
+            RewardTechniqueIds: ["pure-soul-cloak"],
+            RewardUnlockTeachId: "pure-soul-cloak",
+            RequiresAnyCompletedQuestIds: AllMadraBowlIds,
+            RequiresPathType: TechniqueTypes.Enforcer),
 
         new QuestDefinition(
-            Id: LiPathVenomId,
-            Title: "Serpent Coil",
+            Id: PathForgerId,
+            Title: "Forger Line",
             Description:
-                "After your first boil, bring Herb Tonic to Saet — Venom line practice before Cousin Markuth-Line's Serpent Gift.",
+                "The bowl named you Forger. Bring Cut Wood blanks for construct practice — then the clan join.",
             Kind: QuestKinds.Deliver,
-            GiverNpcTemplateId: "li-villager-saet",
+            GiverNpcTemplateId: null,
             TargetTemplateId: null,
-            DeliverItemDefinitionId: ResourceDropRules.HerbTonicId,
+            DeliverItemDefinitionId: ResourceDropRules.CutWoodId,
+            RequiredCount: 2,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 2,
+            IsInvisible: false,
+            CompletionMessage:
+                "\"Forger hands. Shape Hollow Aegis off the body, then ask your clan teacher for induction.\"",
+            RewardTechniqueIds: ["pure-hollow-aegis"],
+            RewardUnlockTeachId: "pure-hollow-aegis",
+            RequiresAnyCompletedQuestIds: AllMadraBowlIds,
+            RequiresPathType: TechniqueTypes.Forger),
+
+        new QuestDefinition(
+            Id: PathRulerId,
+            Title: "Ruler Line",
+            Description:
+                "The bowl named you Ruler. Bring Spirit Water — then seek ambient Vital Aura and your clan teacher's join.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: null,
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: "spirit-water-flask",
             RequiredCount: 1,
             RewardItemDefinitionId: null,
             RewardQuantity: 0,
             RewardScales: 2,
             IsInvisible: false,
             CompletionMessage:
-                "Saet sniffs the tonic. \"Venom answers. Markuth-Line waits with Serpent Gift when you're ready.\"",
-            RewardReputationFactionId: AffiliationCatalog.Ids.Li,
-            RewardReputationAmount: 6,
-            RequiresCompletedQuestId: LiFirstBoilId,
-            RequiresAspect: AuraAspects.Venom,
-            AllowWhilePure: true),
+                "\"Ruler breath. Empty Palm until you find matching Vital Aura — then the clan join. Domains come later.\"",
+            RewardTechniqueIds: ["pure-empty-palm"],
+            RewardUnlockTeachId: "pure-empty-palm",
+            RewardCyclingIds: [CyclingTechniques.StillWater],
+            RequiresAnyCompletedQuestIds: AllMadraBowlIds,
+            RequiresPathType: TechniqueTypes.Ruler),
 
         new QuestDefinition(
-            Id: KazanPathEarthId,
-            Title: "Stone Breath",
+            Id: PathUnsouledId,
+            Title: "Unsouled Line",
             Description:
-                "After your first boil, bring Rough Stone to Mira — Earth breath before Heartstone's Ore Tithe.",
+                "The bowl stayed still — Unsouled. Bring Orus Fruit quietly. Pure Empty Palm is still a Path; clan teachers still listen.",
             Kind: QuestKinds.Deliver,
-            GiverNpcTemplateId: "kazan-villager-mira",
+            GiverNpcTemplateId: null,
             TargetTemplateId: null,
-            DeliverItemDefinitionId: ResourceDropRules.RoughStoneId,
-            RequiredCount: 3,
+            DeliverItemDefinitionId: "orus-fruit",
+            RequiredCount: 1,
             RewardItemDefinitionId: null,
             RewardQuantity: 0,
             RewardScales: 2,
             IsInvisible: false,
             CompletionMessage:
-                "Mira weighs the stone. \"Earth in the lungs. Brann's Ore Tithe is next when you climb.\"",
-            RewardReputationFactionId: AffiliationCatalog.Ids.Kazan,
-            RewardReputationAmount: 6,
-            RequiresCompletedQuestId: KazanFirstBoilId,
-            RequiresAspect: AuraAspects.Earth,
-            AllowWhilePure: true),
+                "\"Unsouled is not empty forever. Empty Palm, Still Water, and the clan join when you choose to climb.\"",
+            RewardTechniqueIds: ["pure-empty-palm"],
+            RewardUnlockTeachId: "pure-empty-palm",
+            RewardCyclingIds: [CyclingTechniques.StillWater],
+            RequiresAnyCompletedQuestIds: AllMadraBowlIds,
+            RequiresPathType: MadraBowlReveal.Unsouled),
 
-        // --- Sacred Valley faction join + teach lessons (after path line when gated) ---
+        // --- Sacred Valley faction join + teach lessons (after type path line) ---
         new QuestDefinition(
             Id: "wei-join-fox-favor",
             Title: "Fox Favor",
@@ -253,7 +293,7 @@ public static class QuestCatalog
             RewardReputationFactionId: AffiliationCatalog.Ids.Wei,
             RewardReputationAmount: 20,
             UnlocksFactionJoinId: AffiliationCatalog.Ids.Wei,
-            RequiresAnyCompletedQuestIds: [WeiPathLightId, WeiPathDreamsId]),
+            RequiresAnyCompletedQuestIds: AllPathLineIds),
 
         new QuestDefinition(
             Id: "wei-lesson-foxfire",
@@ -291,7 +331,7 @@ public static class QuestCatalog
             RewardReputationFactionId: AffiliationCatalog.Ids.Li,
             RewardReputationAmount: 20,
             UnlocksFactionJoinId: AffiliationCatalog.Ids.Li,
-            RequiresCompletedQuestId: LiPathVenomId),
+            RequiresAnyCompletedQuestIds: AllPathLineIds),
 
         new QuestDefinition(
             Id: "kazan-join-ore-tithe",
@@ -310,7 +350,7 @@ public static class QuestCatalog
             RewardReputationFactionId: AffiliationCatalog.Ids.Kazan,
             RewardReputationAmount: 20,
             UnlocksFactionJoinId: AffiliationCatalog.Ids.Kazan,
-            RequiresCompletedQuestId: KazanPathEarthId),
+            RequiresAnyCompletedQuestIds: AllPathLineIds),
 
         new QuestDefinition(
             Id: "glory-join-glass-offering",
@@ -412,7 +452,7 @@ public static class QuestCatalog
             .ToArray();
 
     /// <summary>
-    /// Whether this character may see / accept the quest (completed gates + soft aspect path lines).
+    /// Whether this character may see / accept the quest (completed gates + madra-bowl path type).
     /// Active/completed rows always remain visible for turn-in.
     /// </summary>
     public static bool IsEligibleToOffer(PlayerCharacter character, QuestDefinition def)
@@ -456,19 +496,13 @@ public static class QuestCatalog
             }
         }
 
-        if (string.IsNullOrWhiteSpace(def.RequiresAspect))
+        if (string.IsNullOrWhiteSpace(def.RequiresPathType))
         {
             return true;
         }
 
-        var mix = CoreAspectMix.Parse(character.EnsureActiveCore().AspectCompositionJson);
-        if (CoreAspectMix.IsPure(mix))
-        {
-            return def.AllowWhilePure;
-        }
-
-        var dominant = CoreAspectMix.GetDominantAspect(mix);
-        return string.Equals(dominant, def.RequiresAspect, StringComparison.OrdinalIgnoreCase);
+        var revealed = MadraBowlReveal.Reveal(character);
+        return string.Equals(revealed, def.RequiresPathType, StringComparison.OrdinalIgnoreCase);
     }
 
     public static List<PlayerQuestProgress> ParseProgress(string? json)

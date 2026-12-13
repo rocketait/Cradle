@@ -50,8 +50,8 @@ public static class QuestKinds
     public const string Kill = "Kill";
     public const string Deliver = "Deliver";
     public const string Invisible = "Invisible";
-    /// <summary>Family First Boil — progress tracks peak <c>CoreDensity</c> while Focusing.</summary>
-    public const string Focus = "Focus";
+    /// <summary>Bowl of madra spirit test — turn-in reveals Sacred Arts path type via ResonanceSeed.</summary>
+    public const string Reveal = "Reveal";
 }
 
 /// <summary>Per-character quest progress statuses persisted in <c>QuestProgressJson</c>.</summary>
@@ -241,17 +241,15 @@ public sealed record QuestDefinition(
     IReadOnlyList<string>? RewardCyclingIds = null,
     string? RewardUnlockTeachId = null,
     string? UnlocksFactionJoinId = null,
-    /// <summary>Offer only after this quest id is Completed (starter boil → path lines).</summary>
+    /// <summary>Offer only after this quest id is Completed (bowl reveal → type lines).</summary>
     string? RequiresCompletedQuestId = null,
-    /// <summary>Offer when any listed quest is Completed (e.g. Light or Dreams path before Fox Favor).</summary>
+    /// <summary>Offer when any listed quest is Completed (any town bowl, or any type path before join).</summary>
     IReadOnlyList<string>? RequiresAnyCompletedQuestIds = null,
     /// <summary>
-    /// Soft path gate: when set, offer if the active core's dominant aspect matches,
-    /// or while still Pure if <see cref="AllowWhilePure"/> is true.
+    /// Soft path gate: offer only when the madra-bowl reveal matches
+    /// (Striker / Enforcer / Forger / Ruler / Unsouled).
     /// </summary>
-    string? RequiresAspect = null,
-    /// <summary>When true, Pure cores still see this aspect-gated quest (pick a line early).</summary>
-    bool AllowWhilePure = false);
+    string? RequiresPathType = null);
 
 /// <summary>Persisted per-character quest row inside <c>QuestProgressJson</c>.</summary>
 public sealed class PlayerQuestProgress

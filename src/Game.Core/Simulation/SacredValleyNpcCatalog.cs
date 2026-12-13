@@ -70,13 +70,8 @@ public static class SacredValleyNpcCatalog
             WeiVillagerId, "wei-villager-kelsa", "Kelsa Wei",
             SacredValleyZoneCatalog.Ids.Wei, homeX: 0f, homeY: 9f, workX: 2f, workY: 3f,
             "#e9d5ff",
-            "Family chest by the north cottage — bread and spirit water are free. First Boil before you chase Paths.",
-            quests:
-            [
-                QuestCatalog.WeiFirstBoilId,
-                QuestCatalog.WeiPathLightId,
-                QuestCatalog.WeiPathDreamsId
-            ]),
+            "Family chest by the north cottage — bread and spirit water are free. Dip the bowl of madra before you chase Paths.",
+            quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.WeiMadraBowlId)),
         new NpcDefinition(
             Id: WeiGateWatchId,
             TemplateId: "wei-guard-renshu",
@@ -134,8 +129,8 @@ public static class SacredValleyNpcCatalog
             LiVillagerId, "li-villager-saet", "Saet Li",
             SacredValleyZoneCatalog.Ids.Li, homeX: -3f, homeY: 4f, workX: 1f, workY: 2f,
             "#86efac",
-            "Eat from the family chest, then First Boil — Venom waits after the madra sings.",
-            quests: [QuestCatalog.LiFirstBoilId, QuestCatalog.LiPathVenomId]),
+            "Eat from the family chest, then dip the bowl of madra — your type comes before Venom coils.",
+            quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.LiMadraBowlId)),
 
         // --- Kazan Clan (W mines) ---
         Teacher(
@@ -159,8 +154,8 @@ public static class SacredValleyNpcCatalog
             KazanVillagerId, "kazan-villager-mira", "Mira Kazan",
             SacredValleyZoneCatalog.Ids.Kazan, homeX: -3f, homeY: 4f, workX: 0f, workY: 2f,
             "#fdba74",
-            "Family chest holds trail bread and flasks. First Boil, then Stone Breath before Brann's tithe.",
-            quests: [QuestCatalog.KazanFirstBoilId, QuestCatalog.KazanPathEarthId]),
+            "Family chest holds trail bread and flasks. Dip the bowl of madra, then follow your type before Brann's tithe.",
+            quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.KazanMadraBowlId)),
 
         // --- Heaven's Glory (Mt Samara) ---
         Teacher(
