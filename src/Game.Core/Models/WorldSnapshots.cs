@@ -440,7 +440,15 @@ public sealed record WorldStateSnapshot(
     /// Offset 0 + Replace marks a full-neighborhood generation; clients must keep prior tiles until
     /// the generation is complete, then prune — never clear-before-apply mid-stream.
     /// </summary>
-    WorldTileStreamInfo? TileStream = null);
+    WorldTileStreamInfo? TileStream = null,
+    /// <summary>
+    /// When true, apply <see cref="NpcMotions"/> onto the client's existing NPC list by id.
+    /// Full catalog replaces still use <see cref="Npcs"/> with <c>NpcDelta == false</c>
+    /// (presence change, first hot after stream, forced geometry).
+    /// </summary>
+    bool NpcDelta = false,
+    /// <summary>Changed NPC pose/vitals only — paired with <see cref="NpcDelta"/>.</summary>
+    IReadOnlyList<WorldNpcMotionSnapshot>? NpcMotions = null);
 
 /// <summary>
 /// Metadata for a capped world-tile slice so Wei-sized neighborhoods never arrive as one giant WS frame.

@@ -220,6 +220,8 @@ export function logWorldStateReceive(
         netSendStride?: number;
         entities?: { length: number } | null;
         npcs?: { length: number } | null;
+        npcDelta?: boolean;
+        npcMotions?: { length: number } | null;
         worldTiles?: { length: number } | null;
         tileStream?: { generation: number; offset: number; total: number; replace: boolean } | null;
     },
@@ -260,7 +262,11 @@ export function logWorldStateReceive(
         applyMs,
         gapMs,
         entities: snapshot.entities?.length ?? 0,
-        npcs: Array.isArray(snapshot.npcs) ? snapshot.npcs.length : -1,
+        npcs: Array.isArray(snapshot.npcs)
+            ? snapshot.npcs.length
+            : snapshot.npcDelta && Array.isArray(snapshot.npcMotions)
+              ? snapshot.npcMotions.length
+              : -1,
         tiles: Array.isArray(snapshot.worldTiles) ? snapshot.worldTiles.length : -1,
         tileStream: tileStreamLabel,
         stride: snapshot.netSendStride ?? 1,

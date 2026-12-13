@@ -842,6 +842,23 @@ export interface WorldNpcSnapshot {
     isAlive: boolean;
 }
 
+/** Compact pose/vitals patch for an NPC already known from a prior full snapshot. */
+export interface WorldNpcMotionSnapshot {
+    npcId: string;
+    x: number;
+    y: number;
+    z: number;
+    facingX: number;
+    facingY: number;
+    chunkX: number;
+    chunkY: number;
+    health: number;
+    currentDuty: string;
+    isHostile: boolean;
+    canTalk: boolean;
+    isAlive: boolean;
+}
+
 export interface QuestLogEntrySnapshot {
     questId: string;
     title: string;
@@ -907,6 +924,9 @@ export interface WorldStateSnapshot {
     netSendStride?: number;
     /** Capped tile slice metadata — upsert immediately; prune only when generation completes. */
     tileStream?: WorldTileStreamInfo | null;
+    /** When true, merge npcMotions onto the existing list instead of replacing via npcs. */
+    npcDelta?: boolean;
+    npcMotions?: WorldNpcMotionSnapshot[] | null;
 }
 
 export interface WorldTileStreamInfo {

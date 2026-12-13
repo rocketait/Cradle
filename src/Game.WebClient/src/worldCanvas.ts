@@ -14,6 +14,7 @@ import {
     WorldContainerSnapshot,
     WorldEntityView,
     WorldFieldEffectSnapshot,
+    WorldNpcMotionSnapshot,
     WorldNpcSnapshot,
     WorldStateSnapshot,
     WorldTileSnapshot
@@ -711,8 +712,10 @@ export class WorldCanvasRenderer {
             this.worldFields = snapshot.worldFields ?? [];
             this.damageEvents = snapshot.damageEvents ?? [];
             this.worldContainers = snapshot.worldContainers ?? [];
-            // null/omitted npcs = unchanged (server skips identical NPC fingerprints).
-            if (Array.isArray(snapshot.npcs)) {
+            // null/omitted npcs = unchanged. npcDelta + npcMotions = pose/vitals patches only.
+            if (snapshot.npcDelta && Array.isArray(snapshot.npcMotions)) {
+                this.applyNpcMotions(snapshot.npcMotions);
+            } else if (Array.isArray(snapshot.npcs)) {
                 this.npcs = snapshot.npcs;
             }
             // null/omitted terrainVertices = unchanged; [] clears sculpt overrides for this neighborhood.
@@ -1248,6 +1251,42 @@ export class WorldCanvasRenderer {
 
     private static worldTileKey(tile: WorldTileSnapshot): string {
         return `${tile.tileX}|${tile.tileY}|${tile.z}`;
+    }
+
+    /** Hot NPC pose/vitals patches — merge onto the catalog from the last full replace. */
+    private applyNpcMotions(motions: WorldNpcMotionSnapshot[]): void {
+        if (motions.length === 0) {
+            return;
+        }
+
+        const byId = new Map<string, number>();
+        for (let i = 0; i < this.npcs.length; i++) {
+            byId.set(this.npcs[i].npcId, i);
+        }
+
+        for (const motion of motions) {
+            const index = byId.get(motion.npcId);
+            if (index === undefined) {
+                continue;
+            }
+
+            const prev = this.npcs[index];
+            this.npcs[index] = {
+                ...prev,
+                x: motion.x,
+                y: motion.y,
+                z: motion.z,
+                facingX: motion.facingX,
+                facingY: motion.facingY,
+                chunkX: motion.chunkX,
+                chunkY: motion.chunkY,
+                health: motion.health,
+                currentDuty: motion.currentDuty,
+                isHostile: motion.isHostile,
+                canTalk: motion.canTalk,
+                isAlive: motion.isAlive
+            };
+        }
     }
 
     /** Dirty server patches: upsert live tiles; Empty removes the cell without wiping the neighborhood. */

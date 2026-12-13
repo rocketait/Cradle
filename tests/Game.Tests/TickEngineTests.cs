@@ -327,6 +327,96 @@ public sealed class TickEngineTests
     }
 
     [Fact]
+    public void BuildWorldSnapshots_NpcPoseChanges_SendMotionDeltasNotFullCatalog()
+    {
+        var map = new WorldMap();
+        map.LoadTiles(SacredValleyZoneCatalog.BuildWeiVillage());
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        engine.LoadNpcs(SacredValleyNpcCatalog.BuildAll());
+        engine.SetWorldTimeOfDayHours(10f);
+        engine.EnterWorld("conn-npc-delta", new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "NpcWatcher",
+            ZoneId = SacredValleyZoneCatalog.Ids.Wei,
+            X = 0.5f,
+            Y = 0.5f
+        });
+        Assert.Equal(ClientNetQuality.High, engine.SetNetQuality("conn-npc-delta", "High"));
+
+        engine.StepOnce();
+        var opening = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
+        Assert.NotNull(opening.TileStream);
+
+        var collected = 0;
+        for (var i = 0; i < 80 && collected < opening.TileStream!.Total; i++)
+        {
+            engine.StepOnce();
+            foreach (var (_, snap) in engine.BuildWorldSnapshotsForAllPlayers())
+            {
+                if (snap.TileStream?.Generation == opening.TileStream.Generation && snap.WorldTiles is not null)
+                {
+                    collected += snap.WorldTiles.Count;
+                }
+            }
+        }
+
+        Assert.Equal(opening.TileStream!.Total, collected);
+
+        WorldStateSnapshot? fullCatalog = null;
+        for (var i = 0; i < 40 && fullCatalog is null; i++)
+        {
+            engine.StepOnce();
+            foreach (var (_, snap) in engine.BuildWorldSnapshotsForAllPlayers())
+            {
+                if (snap.TileStream is not null && (snap.Entities is null || snap.Entities.Count == 0))
+                {
+                    continue;
+                }
+
+                if (!snap.NpcDelta && snap.Npcs is { Count: > 0 })
+                {
+                    fullCatalog = snap;
+                    break;
+                }
+            }
+        }
+
+        Assert.NotNull(fullCatalog);
+        var catalogCount = fullCatalog!.Npcs!.Count;
+        Assert.True(catalogCount >= 2);
+
+        var sawDelta = false;
+        var fullAgain = 0;
+        for (var i = 0; i < 500; i++)
+        {
+            engine.StepOnce();
+            foreach (var (_, snap) in engine.BuildWorldSnapshotsForAllPlayers())
+            {
+                if (snap.TileStream is not null && (snap.Entities is null || snap.Entities.Count == 0))
+                {
+                    continue;
+                }
+
+                if (snap.NpcDelta && snap.NpcMotions is { Count: > 0 })
+                {
+                    sawDelta = true;
+                    Assert.Null(snap.Npcs);
+                    Assert.True(snap.NpcMotions.Count < catalogCount);
+                }
+                else if (!snap.NpcDelta && snap.Npcs is { Count: > 0 })
+                {
+                    fullAgain++;
+                }
+            }
+        }
+
+        Assert.True(sawDelta, "Expected at least one npcDelta motion packet while Wei NPCs patrol.");
+        Assert.Equal(0, fullAgain);
+    }
+
+    [Fact]
     public void PassiveFloraHealthGrowth_DoesNotBumpGeometryVersionOrRestream()
     {
         // Wei has lots of living flora — previously health ticks bumped version every ~0.5s and
