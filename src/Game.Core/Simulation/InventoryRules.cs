@@ -103,6 +103,19 @@ public static class InventoryRules
         },
         new ItemDefinition
         {
+            Id = "mountain-heart-primer",
+            Name = "Mountain's Heart Primer",
+            Description = "Margin notes on Mountain's Hammer. Deliver to Heartstone Elder Brann for the lesson — not a complete weave.",
+            Category = "Book",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.40f,
+            MaxStack = 5,
+            IconGlyph = "📕",
+            ColorHex = "#b45309"
+        },
+        new ItemDefinition
+        {
             Id = "still-water-margin",
             Name = "Still Water Margin Notes",
             Description = "Found cycling notes. Festival Veilwright Sera unlocks Still Water when you return them.",
@@ -1706,6 +1719,7 @@ public static class InventoryRules
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "orus-fruit", Quantity = 4, SlotIndex = 5, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "white-fox-primer", Quantity = 1, SlotIndex = 27, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "still-water-margin", Quantity = 1, SlotIndex = 28, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "mountain-heart-primer", Quantity = 1, SlotIndex = 29, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "iron-spear", Quantity = 1, SlotIndex = 6, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "quarry-pickaxe", Quantity = 1, SlotIndex = 7, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.IronHammerId, Quantity = 1, SlotIndex = 8, UpdatedAt = now },

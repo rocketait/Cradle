@@ -162,6 +162,24 @@ public sealed class StarterFoodMadraBowlQuestsTests
         CompleteQuest(kazan, QuestCatalog.KazanMadraBowlId);
         CompleteQuest(kazan, QuestCatalog.PathRulerId);
         Assert.True(QuestCatalog.IsEligibleToOffer(kazan, QuestCatalog.Get("kazan-join-ore-tithe")!));
+        Assert.False(QuestCatalog.IsEligibleToOffer(kazan, QuestCatalog.Get("kazan-lesson-stone-hammer")!));
+        CompleteQuest(kazan, "kazan-join-ore-tithe");
+        Assert.True(QuestCatalog.IsEligibleToOffer(kazan, QuestCatalog.Get("kazan-lesson-stone-hammer")!));
+    }
+
+    [Fact]
+    public void Kazan_HasPrimerStashAndSortQuest()
+    {
+        var stash = Assert.Single(SacredValleyNpcCatalog.BuildKazanPrimerStash());
+        Assert.Equal(SacredValleyNpcCatalog.KazanPrimerChestId, stash.Id);
+        Assert.Contains(stash.Items, i => i.ItemDefinitionId == "mountain-heart-primer");
+        Assert.Contains(InventoryRules.BuildStarterItemDefinitions(), d => d.Id == "mountain-heart-primer");
+
+        var tam = Assert.Single(
+            SacredValleyNpcCatalog.BuildAll(),
+            n => n.TemplateId == "kazan-villager-tam");
+        Assert.Contains("kazan-sort-ore", tam.OfferedQuestIds);
+        Assert.NotNull(QuestCatalog.Get("kazan-sort-ore"));
     }
 
     private static int FindSeed(string pathType)

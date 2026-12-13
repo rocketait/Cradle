@@ -411,6 +411,12 @@ public static class SacredValleyZoneCatalog
             return BuildWeiVillage();
         }
 
+        // Kazan gets a compact mine village with flattened pads (not the generic Z=0 camp).
+        if (string.Equals(def.ZoneId, Ids.Kazan, StringComparison.OrdinalIgnoreCase))
+        {
+            return BuildKazanVillage();
+        }
+
         // Clan/school settlements also get cottage homes for night Sleep duties.
         if (def.Kind is SacredValleyZoneKind.Clan or SacredValleyZoneKind.School)
         {
@@ -870,6 +876,359 @@ public static class SacredValleyZoneCatalog
 
     /// <summary>Legacy name — prefer <see cref="BuildWeiVillage"/>.</summary>
     public static IReadOnlyList<WorldTile> BuildWeiHeartLandmarks() => BuildWeiVillage();
+
+    /// <summary>
+    /// Kazan clan heart: earth-loving mine town carved into Mount Venture —
+    /// stone plaza, main adit, dugout/cave dwellings, forge + Heartstone chambers in the mountain.
+    /// Door-anchored stone rooms + <see cref="BuildKazanVillagePads"/> keep interiors walkable.
+    /// Compact vs Wei forest ring (net density).
+    /// </summary>
+    public static IReadOnlyList<WorldTile> BuildKazanVillage()
+    {
+        var list = new List<WorldTile>();
+        var now = DateTime.UtcNow;
+        const string zoneId = Ids.Kazan;
+        var occupiedXy = new HashSet<(int X, int Y)>();
+        var occupiedCells = new HashSet<(int X, int Y, int ZKey)>();
+
+        void AddAbs(int x, int y, float worldZ, string type)
+        {
+            var snapped = WorldTileTypes.SnapZ(worldZ);
+            var key = (x, y, WorldTileTypes.ToZKey(snapped));
+            if (!occupiedCells.Add(key))
+            {
+                return;
+            }
+
+            var maxHp = WorldTileTypes.GetDefaultMaxHealth(type);
+            list.Add(new WorldTile
+            {
+                Id = Guid.NewGuid(),
+                ZoneId = zoneId,
+                TileX = x,
+                TileY = y,
+                Z = snapped,
+                TileType = type,
+                Health = maxHp,
+                MaxHealth = maxHp,
+                UpdatedAt = now
+            });
+            occupiedXy.Add((x, y));
+        }
+
+        void AddProp(int x, int y, string type)
+        {
+            if (occupiedXy.Contains((x, y)))
+            {
+                return;
+            }
+
+            var ground = TerrainHeightmap.EvaluateBaseZ(zoneId, x + 0.5f, y + 0.5f);
+            var placeZ = WorldTileTypes.SnapZ(WorldTileTypes.ResolveGroundedPropZ(type, 0f, ground));
+            AddAbs(x, y, placeZ, type);
+        }
+
+        // Stone dugout / cave chamber: single pad Z, door opening, cliff face above non-door edges.
+        void Dugout(int ox, int oy, int doorDx, int doorDy, float padZ)
+        {
+            var doorX = ox + doorDx;
+            var doorY = oy + doorDy;
+            for (var x = ox; x <= ox + 2; x++)
+            {
+                for (var y = oy; y <= oy + 2; y++)
+                {
+                    var edge = x == ox || x == ox + 2 || y == oy || y == oy + 2;
+                    var door = x == doorX && y == doorY;
+                    if (edge && !door)
+                    {
+                        AddAbs(x, y, padZ, WorldTileTypes.StoneWall);
+                        // Cliff mass above the dugout rim (reads as mountain face, not freestanding cottage).
+                        AddAbs(x, y, padZ + 1f, WorldTileTypes.StoneWall);
+                    }
+                    else
+                    {
+                        AddAbs(x, y, padZ, WorldTileTypes.StoneFloor);
+                    }
+                }
+            }
+        }
+
+        void StoneChamber(
+            int minX,
+            int maxX,
+            int minY,
+            int maxY,
+            float padZ,
+            Func<int, int, bool> isDoor,
+            bool cliffRoof = true)
+        {
+            for (var x = minX; x <= maxX; x++)
+            {
+                for (var y = minY; y <= maxY; y++)
+                {
+                    var edge = x == minX || x == maxX || y == minY || y == maxY;
+                    var door = isDoor(x, y);
+                    if (edge && !door)
+                    {
+                        AddAbs(x, y, padZ, WorldTileTypes.StoneWall);
+                        if (cliffRoof)
+                        {
+                            AddAbs(x, y, padZ + 1f, WorldTileTypes.StoneWall);
+                        }
+                    }
+                    else
+                    {
+                        AddAbs(x, y, padZ, WorldTileTypes.StoneFloor);
+                    }
+                }
+            }
+        }
+
+        const float floorZ = 0f;
+
+        // --- Working plaza cut against the mountain (east of the adit) ---
+        for (var x = -3; x <= 3; x++)
+        {
+            for (var y = -3; y <= 3; y++)
+            {
+                AddAbs(x, y, floorZ, WorldTileTypes.StoneFloor);
+            }
+        }
+
+        // --- Main adit into Mount Venture (west) ---
+        // Mouth at plaza edge; gallery runs west into dugout homes / forge / Heartstone.
+        for (var x = -4; x >= -10; x--)
+        {
+            AddAbs(x, 0, floorZ, WorldTileTypes.StoneFloor);
+            if (x <= -5)
+            {
+                // Leave (-8,±1) open for Brann / Orepit chamber doors off the gallery.
+                var sideDoor = x == -8;
+                if (!sideDoor)
+                {
+                    AddAbs(x, -1, floorZ, WorldTileTypes.StoneWall);
+                    AddAbs(x, 1, floorZ, WorldTileTypes.StoneWall);
+                    AddAbs(x, -1, floorZ + 1f, WorldTileTypes.StoneWall);
+                    AddAbs(x, 1, floorZ + 1f, WorldTileTypes.StoneWall);
+                }
+            }
+        }
+
+        // Adit mouth frame (carved cliff).
+        AddAbs(-4, -1, floorZ, WorldTileTypes.StoneWall);
+        AddAbs(-4, 1, floorZ, WorldTileTypes.StoneWall);
+        AddAbs(-4, -1, floorZ + 1f, WorldTileTypes.StoneWall);
+        AddAbs(-4, 1, floorZ + 1f, WorldTileTypes.StoneWall);
+        AddAbs(-4, 0, floorZ + 1f, WorldTileTypes.Railing); // lintel feel over mouth
+
+        // --- Carve dugouts / chambers FIRST, then pack leftover mountain mass around them ---
+        // Mira family dugout — door south onto plaza; hospitality chest stays at (-2,4).
+        Dugout(-3, 3, doorDx: 1, doorDy: 2, padZ: floorZ);
+        AddAbs(-2, 5, floorZ, WorldTileTypes.StoneFloor); // doorstep onto plaza path
+        AddAbs(0, 4, floorZ, WorldTileTypes.StoneFloor);
+        AddAbs(-1, 4, floorZ, WorldTileTypes.StoneFloor);
+
+        // Aunt Stonekettle — NW cliff dugout, door east toward Mira/plaza
+        Dugout(-8, 4, doorDx: 2, doorDy: 1, padZ: floorZ);
+        AddAbs(-5, 5, floorZ, WorldTileTypes.StoneFloor);
+
+        // Gate Watch dugout — north cliff, door south to Venture road
+        Dugout(-1, 7, doorDx: 1, doorDy: 0, padZ: floorZ);
+        AddAbs(0, 7, floorZ, WorldTileTypes.StoneFloor);
+        AddAbs(0, 8, floorZ, WorldTileTypes.StoneFloor);
+        AddAbs(0, 9, floorZ, WorldTileTypes.StoneFloor);
+        AddAbs(-1, 9, floorZ, WorldTileTypes.StoneWall);
+        AddAbs(1, 9, floorZ, WorldTileTypes.StoneWall);
+        AddAbs(-1, 9, floorZ + 1f, WorldTileTypes.StoneWall);
+        AddAbs(1, 9, floorZ + 1f, WorldTileTypes.StoneWall);
+
+        // Cousin Tam — shallow NE bank dugout (still stone, door south)
+        Dugout(1, 5, doorDx: 1, doorDy: 0, padZ: floorZ);
+        AddAbs(2, 5, floorZ, WorldTileTypes.StoneFloor);
+
+        // Apprentice Pell — east bank bunk dugout, door west to ore yard
+        Dugout(4, 2, doorDx: 0, doorDy: 1, padZ: floorZ);
+        AddAbs(4, 3, floorZ, WorldTileTypes.StoneFloor);
+
+        // Brann sleep chamber — off north wall of main gallery
+        StoneChamber(
+            -9, -7, 1, 3, floorZ,
+            (x, y) => x == -8 && y == 1,
+            cliffRoof: true);
+        AddAbs(-8, 1, floorZ, WorldTileTypes.StoneFloor); // door into gallery
+
+        // Orepit sleep — off south wall of gallery; south opening into forge spur
+        StoneChamber(
+            -9, -7, -3, -1, floorZ,
+            (x, y) => (x == -8 && y == -1) || (x == -8 && y == -3),
+            cliffRoof: true);
+
+        // Forge workshop chamber (Orepit teach) — deeper south spur
+        StoneChamber(
+            -11, -8, -5, -3, floorZ,
+            (x, y) => x == -8 && y == -3,
+            cliffRoof: true);
+
+        // Heartstone hall (Brann teach) — deep west chamber at gallery end
+        StoneChamber(
+            -12, -9, -2, 2, floorZ,
+            (x, y) => x == -9 && y == 0,
+            cliffRoof: true);
+
+        // Pack solid mountain around carved voids (skips occupied dugout/gallery cells).
+        for (var x = -13; x <= -4; x++)
+        {
+            for (var y = -6; y <= 8; y++)
+            {
+                if (occupiedXy.Contains((x, y)))
+                {
+                    continue;
+                }
+
+                AddAbs(x, y, floorZ, WorldTileTypes.StoneWall);
+                AddAbs(x, y, floorZ + 1f, WorldTileTypes.StoneWall);
+            }
+        }
+
+        // Ore-sort yard east of plaza (open stone pads, not wood cottages)
+        for (var x = 4; x <= 6; x++)
+        {
+            for (var y = -1; y <= 1; y++)
+            {
+                AddAbs(x, y, floorZ, WorldTileTypes.StoneFloor);
+            }
+        }
+
+        // Training niches cut into south bank of plaza
+        AddAbs(-2, -4, floorZ, WorldTileTypes.StoneFloor);
+        AddAbs(-1, -4, floorZ, WorldTileTypes.StoneFloor);
+        AddAbs(0, -4, floorZ, WorldTileTypes.StoneFloor);
+        AddAbs(-2, -5, floorZ, WorldTileTypes.StoneWall);
+        AddAbs(0, -5, floorZ, WorldTileTypes.StoneWall);
+        AddAbs(-1, -5, floorZ, WorldTileTypes.Railing);
+
+        // Sparse outer scree / moss (mountain aesthetic, low density)
+        foreach (var (x, y) in new (int, int)[]
+                 {
+                     (8, 0), (8, 3), (7, -3), (5, 6), (3, 9), (-3, 10), (2, -7), (6, -5), (-13, 1)
+                 })
+        {
+            AddProp(x, y, WorldTileTypes.Rock);
+        }
+
+        foreach (var (x, y) in new (int, int)[]
+                 {
+                     (7, 5), (-2, 11), (4, -7), (-13, 4)
+                 })
+        {
+            AddProp(x, y, WorldTileTypes.Boulder);
+        }
+
+        foreach (var (x, y) in new (int, int)[]
+                 {
+                     (3, 4), (5, -3), (-3, 6), (1, -5)
+                 })
+        {
+            AddProp(x, y, WorldTileTypes.EarthMoss);
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Terrain pads: flat dugout/gallery floors at Z 0, raised mountain mass around the west cliff
+    /// so Venture reads as a slope the Kazan cut homes into.
+    /// </summary>
+    public static IReadOnlyList<TerrainVertex> BuildKazanVillagePads()
+    {
+        var now = DateTime.UtcNow;
+        const string zoneId = Ids.Kazan;
+        var byKey = new Dictionary<(int X, int Y), TerrainVertex>();
+
+        void SetVertex(int vx, int vy, float z)
+        {
+            var snapped = WorldTileTypes.SnapZ(Math.Clamp(z, TerrainHeightmap.MinSculptedZ, TerrainHeightmap.MaxSculptedZ));
+            byKey[(vx, vy)] = new TerrainVertex
+            {
+                Id = Guid.NewGuid(),
+                ZoneId = zoneId,
+                VertexX = vx,
+                VertexY = vy,
+                Z = snapped,
+                UpdatedAt = now
+            };
+        }
+
+        void FlattenRect(int minTileX, int maxTileX, int minTileY, int maxTileY, float padZ)
+        {
+            for (var vx = minTileX; vx <= maxTileX + 1; vx++)
+            {
+                for (var vy = minTileY; vy <= maxTileY + 1; vy++)
+                {
+                    SetVertex(vx, vy, padZ);
+                }
+            }
+        }
+
+        // Walkable mine + plaza + dugouts stay level.
+        FlattenRect(-3, 3, -3, 3, 0f);             // plaza
+        FlattenRect(-12, -4, -1, 1, 0f);           // main adit gallery
+        FlattenRect(-3, -1, 3, 5, 0f);             // Mira dugout
+        FlattenRect(-8, -6, 4, 6, 0f);             // Ressa dugout
+        FlattenRect(-1, 1, 7, 9, 0f);              // gate watch + Venture road
+        FlattenRect(1, 3, 5, 7, 0f);               // Tam dugout
+        FlattenRect(4, 6, 2, 4, 0f);               // Pell dugout
+        FlattenRect(-9, -7, 1, 3, 0f);             // Brann sleep
+        FlattenRect(-9, -7, -3, -1, 0f);           // Orepit sleep
+        FlattenRect(-11, -8, -5, -3, 0f);          // forge
+        FlattenRect(-12, -9, -2, 2, 0f);           // Heartstone
+        FlattenRect(4, 6, -1, 1, 0f);              // ore yard
+        FlattenRect(-2, 0, -5, -4, 0f);            // training niches
+
+        // Raised mountain mass west / north of the cut (cliff silhouette around dugouts).
+        const float mountainZ = 1.25f;
+        for (var vx = -14; vx <= -3; vx++)
+        {
+            for (var vy = -7; vy <= 11; vy++)
+            {
+                // Do not raise vertices that define walkable floor quads already flattened to 0.
+                if (byKey.TryGetValue((vx, vy), out var existing) && existing.Z <= 0.01f)
+                {
+                    continue;
+                }
+
+                SetVertex(vx, vy, mountainZ);
+            }
+        }
+
+        // Re-assert floor flats so mountain raise does not overwrite gallery / dugout pads.
+        FlattenRect(-3, 3, -3, 3, 0f);
+        FlattenRect(-12, -4, -1, 1, 0f);
+        FlattenRect(-3, -1, 3, 5, 0f);
+        FlattenRect(-8, -6, 4, 6, 0f);
+        FlattenRect(-1, 1, 7, 9, 0f);
+        FlattenRect(1, 3, 5, 7, 0f);
+        FlattenRect(4, 6, 2, 4, 0f);
+        FlattenRect(-9, -7, 1, 3, 0f);
+        FlattenRect(-9, -7, -3, -1, 0f);
+        FlattenRect(-11, -8, -5, -3, 0f);
+        FlattenRect(-12, -9, -2, 2, 0f);
+        FlattenRect(4, 6, -1, 1, 0f);
+        FlattenRect(-2, 0, -5, -4, 0f);
+
+        return byKey.Values.ToArray();
+    }
+
+    /// <summary>
+    /// Door-anchor pad height for Kazan dugouts / galleries (mine floors are cut flat at Z 0).
+    /// </summary>
+    public static float ResolveKazanPadZ(int doorTileX, int doorTileY)
+    {
+        // Walkable mine architecture is intentionally leveled; natural heightmap is only for outer scree.
+        _ = doorTileX;
+        _ = doorTileY;
+        return 0f;
+    }
 
     /// <summary>
     /// Wei-hosted Seven-Year Festival: circular white Orus-wood arena, clan seating banks,

@@ -167,12 +167,53 @@ public class SacredValleyFactionsTests
         Assert.Contains(weiTiles, t => WorldTileTypes.IsNaturalProp(t.TileType));
         Assert.Equal(weiTiles.Count, SacredValleyZoneCatalog.BuildWeiVillage().Count);
 
+        var kazanTiles = SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Kazan);
+        Assert.Equal(kazanTiles.Count, SacredValleyZoneCatalog.BuildKazanVillage().Count);
+        Assert.All(kazanTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Kazan, t.ZoneId));
+        // Mountain mine dugouts — denser than Li camp, still below Wei forest ring.
+        Assert.True(kazanTiles.Count > liTiles.Count);
+        Assert.True(weiTiles.Count > kazanTiles.Count + 50);
+        Assert.Contains(kazanTiles, t =>
+            t.TileX == -2 && t.TileY == 4 && t.TileType == WorldTileTypes.StoneFloor);
+        Assert.Contains(kazanTiles, t =>
+            t.TileX == -8 && t.TileY == 0 && t.TileType == WorldTileTypes.StoneFloor); // main adit
+        Assert.Contains(kazanTiles, t =>
+            t.TileX == -11 && t.TileY == 0 && t.TileType == WorldTileTypes.StoneFloor); // Heartstone
+        Assert.Contains(kazanTiles, t => t.Z >= 0.9f && t.TileType == WorldTileTypes.StoneWall); // cliff mass
+        Assert.Contains(kazanTiles, t => WorldTileTypes.IsNaturalProp(t.TileType));
+        Assert.NotEmpty(SacredValleyZoneCatalog.BuildKazanVillagePads());
+
         var weiAura = SacredValleyZoneCatalog.BuildZoneAuraSources(SacredValleyZoneCatalog.Ids.Wei);
         Assert.Contains(weiAura, a => a.Aspect == AuraAspects.Light || a.Aspect == AuraAspects.Dreams);
 
         var map = new WorldMap();
-        map.LoadTiles(weiTiles.Concat(liTiles).ToArray());
-        Assert.True(map.TileCount >= weiTiles.Count + liTiles.Count);
+        map.LoadTiles(weiTiles.Concat(liTiles).Concat(kazanTiles).ToArray());
+        Assert.True(map.TileCount >= weiTiles.Count + liTiles.Count + kazanTiles.Count);
+    }
+
+    [Fact]
+    public void KazanVillage_PadsFlatten_AndMineDugoutsAreStandable()
+    {
+        var map = new WorldMap();
+        map.LoadTiles(SacredValleyZoneCatalog.BuildKazanVillage());
+        map.LoadTerrainVertices(SacredValleyZoneCatalog.BuildKazanVillagePads());
+        const string zone = SacredValleyZoneCatalog.Ids.Kazan;
+
+        // Mira dugout door (-2,5) and interior (-2,4) share pad Z 0.
+        Assert.True(map.CanStandAt(zone, -1.5f, 5.5f, 0f, out var doorZ));
+        Assert.True(map.CanStandAt(zone, -1.5f, 4.5f, doorZ, out var insideZ));
+        Assert.True(MathF.Abs(insideZ - doorZ) <= WorldMap.MaxStepHeight);
+
+        // Plaza → adit mouth → gallery → Heartstone chamber.
+        Assert.True(map.CanStandAt(zone, -3.5f, 0.5f, 0f, out var mouthZ));
+        Assert.True(map.CanStandAt(zone, -8.5f, 0.5f, mouthZ, out var galleryZ));
+        Assert.True(map.CanStandAt(zone, -10.5f, 0.5f, galleryZ, out var heartZ));
+        Assert.True(MathF.Abs(heartZ - mouthZ) <= WorldMap.MaxStepHeight);
+
+        // Flat dugout pads; raised mountain mass outside the cut.
+        Assert.Equal(0f, map.GetTerrainVertexZ(zone, -2, 5));
+        Assert.Equal(0f, map.GetTerrainVertexZ(zone, -1, 4));
+        Assert.True(map.GetTerrainVertexZ(zone, -13, 6) >= 1f);
     }
 
     [Fact]
@@ -236,11 +277,19 @@ public class SacredValleyFactionsTests
     public void SacredValleyNpcCatalog_HasTeachersWithHomesAndSleep()
     {
         var npcs = SacredValleyNpcCatalog.BuildAll();
-        Assert.True(npcs.Count >= 17);
+        Assert.True(npcs.Count >= 21);
         Assert.Contains(npcs, n => n.Role == NpcRoles.CrafterTeacher && n.TeachRecipeIds is { Count: > 0 });
         Assert.Contains(npcs, n => n.Role == NpcRoles.SacredArtsTeacher && n.TeachTechniqueIds is { Count: > 0 });
         Assert.Contains(npcs, n => n.Id == SacredValleyNpcCatalog.WeiGateWatchId && n.Role == NpcRoles.Guard);
         Assert.Equal(6, npcs.Count(n => n.ZoneId == SacredValleyZoneCatalog.Ids.Wei));
+        Assert.Equal(7, npcs.Count(n => n.ZoneId == SacredValleyZoneCatalog.Ids.Kazan));
+        Assert.Contains(npcs, n => n.Id == SacredValleyNpcCatalog.KazanGateWatchId && n.Role == NpcRoles.Guard);
+        Assert.Contains(npcs, n => n.TemplateId == "kazan-villager-mira" && n.OfferedQuestIds.Contains(QuestCatalog.KazanMadraBowlId));
+        Assert.Contains(npcs, n =>
+            n.TemplateId == "kazan-teacher-heartstone" &&
+            n.OfferedQuestIds.Contains("kazan-join-ore-tithe") &&
+            n.OfferedQuestIds.Contains("kazan-lesson-stone-hammer") &&
+            n.TeachTechniqueIds!.Contains("pure-empty-palm"));
         var wildlife = SacredBeastCatalog.BuildWeiWildlife();
         Assert.True(wildlife.Count >= 6);
         Assert.All(wildlife, n => Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, n.ZoneId));

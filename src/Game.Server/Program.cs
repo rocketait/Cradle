@@ -200,6 +200,21 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Wei}", "true");
     }
 
+    // One-shot Kazan mountain mine + dugouts + flattened pads (does not touch Wei/Li tiles).
+    var kazanVillageFlag = await configRepository.GetValueAsync("KazanVillageV2Seeded");
+    if (!string.Equals(kazanVillageFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        await worldTileRepository.DeleteByZoneAsync(SacredValleyZoneCatalog.Ids.Kazan);
+        await worldTileRepository.SeedMissingTilesAsync(
+            SacredValleyZoneCatalog.Ids.Kazan,
+            SacredValleyZoneCatalog.BuildKazanVillage());
+        await worldTileRepository.UpsertTerrainVerticesAsync(
+            SacredValleyZoneCatalog.BuildKazanVillagePads());
+        await configRepository.SetValueAsync("KazanVillageV2Seeded", "true");
+        await configRepository.SetValueAsync("KazanVillageV1Seeded", "true");
+        await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Kazan}", "true");
+    }
+
     var allWorldTiles = await worldTileRepository.GetAllAsync();
     tickEngine.LoadWorldTiles(allWorldTiles);
     var allTerrainVertices = await worldTileRepository.GetAllTerrainVerticesAsync();
@@ -316,6 +331,15 @@ await using (var scope = app.Services.CreateAsyncScope())
         seededHospitalityChests = await inventoryRepository.SeedMissingWorldContainersByIdAsync(
             SacredValleyNpcCatalog.BuildHospitalityChests());
         await configRepository.SetValueAsync("ClanHospitalityChestsSeeded", "true");
+    }
+
+    // Kazan Mountain's Heart Primer stash (idempotent; pairs with KazanVillageV1Seeded tiles/pads).
+    var kazanPrimerFlag = await configRepository.GetValueAsync("KazanMountainPrimerSeeded");
+    if (!string.Equals(kazanPrimerFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        await inventoryRepository.SeedMissingWorldContainersByIdAsync(
+            SacredValleyNpcCatalog.BuildKazanPrimerStash());
+        await configRepository.SetValueAsync("KazanMountainPrimerSeeded", "true");
     }
 
     var allWorldContainers = await inventoryRepository.GetWorldContainersAsync();
