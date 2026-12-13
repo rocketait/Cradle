@@ -1303,6 +1303,49 @@ adminGroup.MapPost("/aura/spawn", async (
     return Results.Ok(result with { SourceId = savedSourceId, Name = savedName });
 });
 
+adminGroup.MapGet("/npcs", (TickEngine tickEngine) =>
+    Results.Ok(tickEngine.GetNpcAdminState()));
+
+adminGroup.MapPut("/npcs/templates/{templateId}", (
+    string templateId,
+    NpcTemplateTuningUpdateRequest request,
+    TickEngine tickEngine) =>
+{
+    if (!tickEngine.TryUpdateNpcTemplateTuning(templateId, request, out var updated, out var message))
+    {
+        return Results.NotFound(new { error = message });
+    }
+
+    return Results.Ok(new { message, template = updated, state = tickEngine.GetNpcAdminState() });
+});
+
+adminGroup.MapPut("/npcs/shops/{shopId}/stock", (
+    string shopId,
+    ShopStockUpdateRequest request,
+    TickEngine tickEngine) =>
+{
+    if (!tickEngine.TryUpdateShopStockTuning(shopId, request, out var updated, out var message))
+    {
+        return Results.BadRequest(new { error = message });
+    }
+
+    return Results.Ok(new { message, shop = updated, state = tickEngine.GetNpcAdminState() });
+});
+
+adminGroup.MapPut("/npcs/guard-threshold", (
+    GuardThresholdRequest request,
+    TickEngine tickEngine) =>
+{
+    tickEngine.TrySetGuardAggroThreshold(request.Threshold, out var message);
+    return Results.Ok(new { message, state = tickEngine.GetNpcAdminState() });
+});
+
+adminGroup.MapPost("/npcs/reset", (TickEngine tickEngine) =>
+{
+    tickEngine.TryResetNpcAdminDefaults(out var message);
+    return Results.Ok(new { message, state = tickEngine.GetNpcAdminState() });
+});
+
 app.MapHub<GameHub>("/gamehub");
 
 app.Run();

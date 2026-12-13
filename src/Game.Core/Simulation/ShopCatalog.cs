@@ -8,23 +8,58 @@ public static class ShopCatalog
     public const string ValleyStallId = "valley-stall";
     public const string CurrencyItemId = "lowgrade-scale";
 
-    private static readonly ShopDefinition[] All =
+    public static IReadOnlyList<ShopTuning> BuildDefaultShops() =>
     [
-        new ShopDefinition(
-            Id: ValleyStallId,
-            Name: "Wei's Valley Stall",
-            Stock:
+        new ShopTuning
+        {
+            Id = ValleyStallId,
+            Name = "Wei's Valley Stall",
+            Stock =
             [
-                new ShopStockEntry("orus-fruit", BuyPriceScales: 3, SellPriceScales: 1, StockQuantity: 20),
-                new ShopStockEntry("healing-salve", BuyPriceScales: 6, SellPriceScales: 2, StockQuantity: 12),
-                new ShopStockEntry("spirit-water-flask", BuyPriceScales: 5, SellPriceScales: 2, StockQuantity: 10),
-                new ShopStockEntry(ResourceDropRules.PlantFiberId, BuyPriceScales: 2, SellPriceScales: 1, StockQuantity: 40),
-                new ShopStockEntry(ResourceDropRules.CutWoodId, BuyPriceScales: 2, SellPriceScales: 1, StockQuantity: 30)
-            ])
+                new ShopStockTuning
+                {
+                    ItemDefinitionId = "orus-fruit",
+                    BuyPriceScales = 3,
+                    SellPriceScales = 1,
+                    StockQuantity = 20
+                },
+                new ShopStockTuning
+                {
+                    ItemDefinitionId = "healing-salve",
+                    BuyPriceScales = 6,
+                    SellPriceScales = 2,
+                    StockQuantity = 12
+                },
+                new ShopStockTuning
+                {
+                    ItemDefinitionId = "spirit-water-flask",
+                    BuyPriceScales = 5,
+                    SellPriceScales = 2,
+                    StockQuantity = 10
+                },
+                new ShopStockTuning
+                {
+                    ItemDefinitionId = ResourceDropRules.PlantFiberId,
+                    BuyPriceScales = 2,
+                    SellPriceScales = 1,
+                    StockQuantity = 40
+                },
+                new ShopStockTuning
+                {
+                    ItemDefinitionId = ResourceDropRules.CutWoodId,
+                    BuyPriceScales = 2,
+                    SellPriceScales = 1,
+                    StockQuantity = 30
+                }
+            ]
+        }
     ];
 
     public static ShopDefinition? Get(string shopId) =>
-        All.FirstOrDefault(s => string.Equals(s.Id, shopId, StringComparison.OrdinalIgnoreCase));
+        BuildDefaultShops()
+            .FirstOrDefault(s => string.Equals(s.Id, shopId, StringComparison.OrdinalIgnoreCase))
+            ?.ToDefinition();
 
-    public static IReadOnlyList<ShopDefinition> AllShops => All;
+    public static IReadOnlyList<ShopDefinition> AllShops =>
+        BuildDefaultShops().Select(s => s.ToDefinition()).ToArray();
 }

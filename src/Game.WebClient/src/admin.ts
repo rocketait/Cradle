@@ -4,11 +4,16 @@ import {
     adminDeleteAuraSource,
     adminDeleteTuningPreset,
     adminGetAuraSources,
+    adminGetNpcState,
     adminGetSettings,
     adminGetSkillTuning,
     adminGetTuning,
+    adminResetNpcDefaults,
     adminResetTuningPreset,
+    adminSetGuardThreshold,
     adminSpawnAuraField,
+    adminUpdateNpcTemplate,
+    adminUpdateShopStock,
     adminUpdateSkillTuning,
     adminUpdateTickRate,
     adminUpdateTuning,
@@ -18,7 +23,10 @@ import {
 import {
     AccountDto,
     GameTuningDto,
+    NpcAdminStateDto,
+    NpcTemplateTuningDto,
     ServerStatusSnapshot,
+    ShopTuningDto,
     SkillDefinitionView,
     SkillTuningEntryDto,
     SkillTuningStateDto,
@@ -38,6 +46,7 @@ interface AdminState {
     skillCatalog: SkillDefinitionView[];
     skillEntries: SkillTuningEntryDto[];
     selectedSkillId: string | null;
+    npcState: NpcAdminStateDto | null;
 }
 
 const state: AdminState = {
@@ -48,7 +57,8 @@ const state: AdminState = {
     tuningDirty: false,
     skillCatalog: [],
     skillEntries: [],
-    selectedSkillId: null
+    selectedSkillId: null,
+    npcState: null
 };
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -273,8 +283,134 @@ async function refreshAll(): Promise<void> {
         refreshSettings(),
         refreshTuning(),
         refreshSkillTuning(),
-        refreshAuraSources()
+        refreshAuraSources(),
+        refreshNpcTools()
     ]);
+}
+
+const adminNpcMessage = byId<HTMLParagraphElement>("admin-npc-message");
+const adminNpcWorldTime = byId<HTMLElement>("admin-npc-world-time");
+const adminNpcTemplateList = byId<HTMLElement>("admin-npc-template-list");
+const adminNpcShopList = byId<HTMLElement>("admin-npc-shop-list");
+const adminGuardThresholdInput = byId<HTMLInputElement>("admin-guard-threshold");
+const adminGuardThresholdSave = byId<HTMLButtonElement>("admin-guard-threshold-save");
+const adminNpcRefreshBtn = byId<HTMLButtonElement>("admin-npc-refresh-btn");
+const adminNpcResetBtn = byId<HTMLButtonElement>("admin-npc-reset-btn");
+
+async function refreshNpcTools(): Promise<void> {
+    if (!state.adminAccount) {
+        return;
+    }
+    try {
+        const snapshot = await adminGetNpcState(state.adminAccount.id);
+        applyNpcAdminState(snapshot);
+        setFeedback(adminNpcMessage, "");
+    } catch (error) {
+        setFeedback(adminNpcMessage, (error as Error).message, true);
+    }
+}
+
+function applyNpcAdminState(snapshot: NpcAdminStateDto): void {
+    state.npcState = snapshot;
+    adminNpcWorldTime.textContent = snapshot.worldTimeOfDayHours.toFixed(1);
+    adminGuardThresholdInput.value = String(snapshot.guardAggroThreshold);
+    renderNpcTemplates(snapshot.templates);
+    renderNpcShops(snapshot.shops);
+}
+
+function renderNpcTemplates(templates: NpcTemplateTuningDto[]): void {
+    adminNpcTemplateList.innerHTML = "";
+    for (const t of templates) {
+        const card = document.createElement("div");
+        card.className = "craft-recipe-card";
+        card.dataset.templateId = t.templateId;
+        const lootSummary = (t.loot ?? [])
+            .map((l) => `${l.itemDefinitionId} ${Math.round(l.dropChance * 100)}%`)
+            .join(", ") || "none";
+        card.innerHTML = `
+            <strong>${escapeAdminHtml(t.displayName)}</strong>
+            <p class="tuning-hint">${escapeAdminHtml(t.role)} · ${escapeAdminHtml(t.templateId)}</p>
+            <div class="tuning-grid">
+                <label class="tuning-field">Max HP
+                    <input data-field="maxHealth" type="number" inputmode="decimal" min="1" max="5000" step="any" value="${t.maxHealth}" />
+                </label>
+                <label class="tuning-field">Kill XP
+                    <input data-field="killXp" type="number" inputmode="decimal" min="0" max="100000" step="any" value="${t.killXp}" />
+                </label>
+                <label class="tuning-field">AI
+                    <select data-field="aiBehavior">
+                        ${["Aggressive", "Flee", "CallFriend", "Retaliate"].map((a) =>
+                            `<option value="${a}" ${a === t.aiBehavior ? "selected" : ""}>${a}</option>`).join("")}
+                    </select>
+                </label>
+                <label class="tuning-field">Aggro radius
+                    <input data-field="aggroRadius" type="number" inputmode="decimal" min="0.5" max="40" step="any" value="${t.aggroRadius}" />
+                </label>
+                <label class="tuning-field">Guard radius
+                    <input data-field="guardRadius" type="number" inputmode="decimal" min="1" max="40" step="any" value="${t.guardRadius}" />
+                </label>
+                <label class="tuning-field">Patrol radius
+                    <input data-field="patrolRadius" type="number" inputmode="decimal" min="1" max="40" step="any" value="${t.patrolRadius}" />
+                </label>
+                <label class="tuning-field">Eat start→end
+                    <input data-field="eatStartHour" type="number" inputmode="decimal" min="0" max="24" step="any" value="${t.eatStartHour ?? ""}" placeholder="off" />
+                    <input data-field="eatEndHour" type="number" inputmode="decimal" min="0" max="24" step="any" value="${t.eatEndHour ?? ""}" placeholder="off" />
+                </label>
+                <label class="tuning-field">Sleep start→end
+                    <input data-field="sleepStartHour" type="number" inputmode="decimal" min="0" max="24" step="any" value="${t.sleepStartHour ?? ""}" placeholder="off" />
+                    <input data-field="sleepEndHour" type="number" inputmode="decimal" min="0" max="24" step="any" value="${t.sleepEndHour ?? ""}" placeholder="off" />
+                </label>
+            </div>
+            <p class="tuning-hint">Loot: ${escapeAdminHtml(lootSummary)}</p>
+            <label class="tuning-field">Loot JSON
+                <textarea data-field="lootJson" rows="2" style="width:100%;">${escapeAdminHtml(JSON.stringify(t.loot ?? []))}</textarea>
+            </label>
+            <button type="button" class="btn-primary btn-compact" data-save-template="${escapeAdminHtml(t.templateId)}">Save Template</button>
+        `;
+        adminNpcTemplateList.appendChild(card);
+    }
+}
+
+function renderNpcShops(shops: ShopTuningDto[]): void {
+    adminNpcShopList.innerHTML = "";
+    for (const shop of shops) {
+        const wrap = document.createElement("div");
+        wrap.className = "craft-recipe-card";
+        wrap.innerHTML = `<strong>${escapeAdminHtml(shop.name)}</strong><p class="tuning-hint">${escapeAdminHtml(shop.id)}</p>`;
+        for (const line of shop.stock) {
+            const row = document.createElement("div");
+            row.className = "tuning-grid";
+            row.style.marginTop = "0.45rem";
+            row.innerHTML = `
+                <label class="tuning-field">${escapeAdminHtml(line.itemDefinitionId)}
+                    <span class="tuning-hint">Buy / Sell / Stock</span>
+                </label>
+                <input data-shop="${escapeAdminHtml(shop.id)}" data-item="${escapeAdminHtml(line.itemDefinitionId)}" data-field="buy" type="number" min="0" step="1" value="${line.buyPriceScales}" />
+                <input data-shop="${escapeAdminHtml(shop.id)}" data-item="${escapeAdminHtml(line.itemDefinitionId)}" data-field="sell" type="number" min="0" step="1" value="${line.sellPriceScales}" />
+                <input data-shop="${escapeAdminHtml(shop.id)}" data-item="${escapeAdminHtml(line.itemDefinitionId)}" data-field="stock" type="number" min="0" step="1" value="${line.stockQuantity}" />
+                <button type="button" class="btn-secondary btn-compact" data-save-shop-line="${escapeAdminHtml(shop.id)}" data-item="${escapeAdminHtml(line.itemDefinitionId)}">Save</button>
+            `;
+            wrap.appendChild(row);
+        }
+        adminNpcShopList.appendChild(wrap);
+    }
+}
+
+function escapeAdminHtml(text: string): string {
+    return text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+function readOptionalNumber(input: HTMLInputElement): number | null {
+    const raw = input.value.trim();
+    if (!raw) {
+        return null;
+    }
+    const n = Number.parseFloat(raw);
+    return Number.isFinite(n) ? n : null;
 }
 
 function applySkillTuningState(snapshot: SkillTuningStateDto): void {
@@ -964,6 +1100,135 @@ document.querySelectorAll<HTMLButtonElement>("[data-aura-density]").forEach((btn
             auraDensityInput.value = density;
         }
     });
+});
+
+adminNpcRefreshBtn.addEventListener("click", () => {
+    void refreshNpcTools();
+});
+
+adminNpcResetBtn.addEventListener("click", async () => {
+    if (!state.adminAccount) {
+        return;
+    }
+    try {
+        const res = await adminResetNpcDefaults(state.adminAccount.id);
+        applyNpcAdminState(res.state);
+        setFeedback(adminNpcMessage, res.message);
+    } catch (error) {
+        setFeedback(adminNpcMessage, (error as Error).message, true);
+    }
+});
+
+adminGuardThresholdSave.addEventListener("click", async () => {
+    if (!state.adminAccount) {
+        return;
+    }
+    const threshold = Number.parseFloat(adminGuardThresholdInput.value);
+    if (!Number.isFinite(threshold)) {
+        setFeedback(adminNpcMessage, "Guard threshold must be a number.", true);
+        return;
+    }
+    try {
+        const res = await adminSetGuardThreshold(state.adminAccount.id, threshold);
+        applyNpcAdminState(res.state);
+        setFeedback(adminNpcMessage, res.message);
+    } catch (error) {
+        setFeedback(adminNpcMessage, (error as Error).message, true);
+    }
+});
+
+adminNpcTemplateList.addEventListener("click", async (event) => {
+    const target = event.target as HTMLElement;
+    const btn = target.closest<HTMLButtonElement>("[data-save-template]");
+    if (!btn || !state.adminAccount) {
+        return;
+    }
+    const templateId = btn.dataset.saveTemplate;
+    const card = btn.closest<HTMLElement>("[data-template-id]");
+    if (!templateId || !card) {
+        return;
+    }
+
+    const num = (field: string) => {
+        const el = card.querySelector<HTMLInputElement>(`[data-field="${field}"]`);
+        return el ? Number.parseFloat(el.value) : Number.NaN;
+    };
+    const ai = card.querySelector<HTMLSelectElement>('[data-field="aiBehavior"]')?.value ?? "Retaliate";
+    const eatStart = readOptionalNumber(card.querySelector<HTMLInputElement>('[data-field="eatStartHour"]')!);
+    const eatEnd = readOptionalNumber(card.querySelector<HTMLInputElement>('[data-field="eatEndHour"]')!);
+    const sleepStart = readOptionalNumber(card.querySelector<HTMLInputElement>('[data-field="sleepStartHour"]')!);
+    const sleepEnd = readOptionalNumber(card.querySelector<HTMLInputElement>('[data-field="sleepEndHour"]')!);
+    let loot: unknown = [];
+    try {
+        loot = JSON.parse(card.querySelector<HTMLTextAreaElement>('[data-field="lootJson"]')?.value || "[]");
+    } catch {
+        setFeedback(adminNpcMessage, "Loot JSON is invalid.", true);
+        return;
+    }
+
+    const payload: Record<string, unknown> = {
+        maxHealth: num("maxHealth"),
+        killXp: num("killXp"),
+        aiBehavior: ai,
+        aggroRadius: num("aggroRadius"),
+        guardRadius: num("guardRadius"),
+        patrolRadius: num("patrolRadius"),
+        loot,
+        clearEat: eatStart === null || eatEnd === null,
+        clearSleep: sleepStart === null || sleepEnd === null
+    };
+    if (eatStart !== null) {
+        payload.eatStartHour = eatStart;
+    }
+    if (eatEnd !== null) {
+        payload.eatEndHour = eatEnd;
+    }
+    if (sleepStart !== null) {
+        payload.sleepStartHour = sleepStart;
+    }
+    if (sleepEnd !== null) {
+        payload.sleepEndHour = sleepEnd;
+    }
+
+    try {
+        const res = await adminUpdateNpcTemplate(state.adminAccount.id, templateId, payload);
+        applyNpcAdminState(res.state);
+        setFeedback(adminNpcMessage, res.message);
+    } catch (error) {
+        setFeedback(adminNpcMessage, (error as Error).message, true);
+    }
+});
+
+adminNpcShopList.addEventListener("click", async (event) => {
+    const target = event.target as HTMLElement;
+    const btn = target.closest<HTMLButtonElement>("[data-save-shop-line]");
+    if (!btn || !state.adminAccount) {
+        return;
+    }
+    const shopId = btn.dataset.saveShopLine;
+    const itemId = btn.dataset.item;
+    if (!shopId || !itemId) {
+        return;
+    }
+    const row = btn.parentElement;
+    if (!row) {
+        return;
+    }
+    const buy = Number.parseInt(row.querySelector<HTMLInputElement>('[data-field="buy"]')?.value ?? "0", 10);
+    const sell = Number.parseInt(row.querySelector<HTMLInputElement>('[data-field="sell"]')?.value ?? "0", 10);
+    const stock = Number.parseInt(row.querySelector<HTMLInputElement>('[data-field="stock"]')?.value ?? "0", 10);
+    try {
+        const res = await adminUpdateShopStock(state.adminAccount.id, shopId, {
+            itemDefinitionId: itemId,
+            buyPriceScales: buy,
+            sellPriceScales: sell,
+            stockQuantity: stock
+        });
+        applyNpcAdminState(res.state);
+        setFeedback(adminNpcMessage, res.message);
+    } catch (error) {
+        setFeedback(adminNpcMessage, (error as Error).message, true);
+    }
 });
 
 void bootAdmin();

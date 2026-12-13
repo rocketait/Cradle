@@ -15,6 +15,8 @@ public sealed partial class TickEngine
     private readonly Dictionary<Guid, NpcActor> _npcs = new();
     private readonly Dictionary<Guid, float> _vandalismByCharacter = new();
     private readonly Dictionary<string, Dictionary<string, int>> _shopStock = new(StringComparer.OrdinalIgnoreCase);
+    private readonly NpcAdminCatalog _npcAdmin = NpcAdminCatalog.CreateDefault();
+    private readonly Random _npcLootRng = new(44021);
     private float _worldTimeOfDayHours = 9f; // start mid-morning
 
     private void InitializeStarterNpcsLocked()
@@ -26,19 +28,52 @@ public sealed partial class TickEngine
 
         foreach (var def in NpcCatalog.BuildStarterValleyNpcs())
         {
-            _npcs[def.Id] = NpcCatalog.CreateActor(def);
+            var actor = NpcCatalog.CreateActor(def);
+            _npcAdmin.ApplyToActor(actor);
+            _npcs[def.Id] = actor;
         }
 
-        foreach (var shop in ShopCatalog.AllShops)
+        ResyncShopStockFromAdminLocked(resetQuantities: true);
+    }
+
+    private void ResyncShopStockFromAdminLocked(bool resetQuantities)
+    {
+        foreach (var shop in _npcAdmin.GetShops())
         {
-            var stock = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var line in shop.Stock)
+            if (!_shopStock.TryGetValue(shop.Id, out var stock) || resetQuantities)
             {
-                stock[line.ItemDefinitionId] = line.StockQuantity;
+                stock = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                _shopStock[shop.Id] = stock;
             }
 
-            _shopStock[shop.Id] = stock;
+            foreach (var line in shop.Stock)
+            {
+                if (resetQuantities || !stock.ContainsKey(line.ItemDefinitionId))
+                {
+                    stock[line.ItemDefinitionId] = line.StockQuantity;
+                }
+            }
+
+            // Drop removed catalog lines from live stock.
+            foreach (var key in stock.Keys.ToArray())
+            {
+                if (!shop.Stock.Any(s =>
+                        string.Equals(s.ItemDefinitionId, key, StringComparison.OrdinalIgnoreCase)))
+                {
+                    stock.Remove(key);
+                }
+            }
         }
+    }
+
+    private void ApplyAdminTuningToAllNpcsLocked()
+    {
+        foreach (var npc in _npcs.Values)
+        {
+            _npcAdmin.ApplyToActor(npc);
+        }
+
+        RefreshNpcDutiesLocked();
     }
 
     /// <summary>Test/admin helper: replace the live NPC roster.</summary>
@@ -50,8 +85,99 @@ public sealed partial class TickEngine
             _npcs.Clear();
             foreach (var def in definitions)
             {
-                _npcs[def.Id] = NpcCatalog.CreateActor(def);
+                var actor = NpcCatalog.CreateActor(def);
+                _npcAdmin.ApplyToActor(actor);
+                _npcs[def.Id] = actor;
             }
+        }
+    }
+
+    public NpcAdminStateDto GetNpcAdminState()
+    {
+        lock (_simLock)
+        {
+            InitializeStarterNpcsLocked();
+            return new NpcAdminStateDto(
+                Templates: _npcAdmin.GetTemplates(),
+                Shops: _npcAdmin.GetShops(),
+                GuardAggroThreshold: _npcAdmin.GuardAggroThreshold,
+                WorldTimeOfDayHours: MathF.Round(_worldTimeOfDayHours, 2));
+        }
+    }
+
+    public bool TryUpdateNpcTemplateTuning(
+        string templateId,
+        NpcTemplateTuningUpdateRequest request,
+        out NpcTemplateTuning? updated,
+        out string message)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        lock (_simLock)
+        {
+            InitializeStarterNpcsLocked();
+            if (!_npcAdmin.TryUpdateTemplate(templateId, request, out updated) || updated is null)
+            {
+                message = "Unknown NPC template.";
+                return false;
+            }
+
+            ApplyAdminTuningToAllNpcsLocked();
+            message = $"Updated {updated.DisplayName}.";
+            return true;
+        }
+    }
+
+    public bool TryUpdateShopStockTuning(
+        string shopId,
+        ShopStockUpdateRequest request,
+        out ShopTuning? updated,
+        out string message)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        lock (_simLock)
+        {
+            InitializeStarterNpcsLocked();
+            if (!_npcAdmin.TryUpdateShopStock(shopId, request, out updated) || updated is null)
+            {
+                message = "Shop or item not found.";
+                return false;
+            }
+
+            ResyncShopStockFromAdminLocked(resetQuantities: false);
+            // Refresh prices are catalog-side; sync stock caps for edited line.
+            if (!request.Remove &&
+                _shopStock.TryGetValue(shopId, out var stock) &&
+                request.StockQuantity is int qty)
+            {
+                stock[request.ItemDefinitionId.Trim()] = Math.Max(0, qty);
+            }
+
+            message = request.Remove
+                ? $"Removed {request.ItemDefinitionId} from {updated.Name}."
+                : $"Updated {request.ItemDefinitionId} in {updated.Name}.";
+            return true;
+        }
+    }
+
+    public bool TrySetGuardAggroThreshold(float threshold, out string message)
+    {
+        lock (_simLock)
+        {
+            _npcAdmin.GuardAggroThreshold = threshold;
+            message = $"Guard aggro threshold set to {_npcAdmin.GuardAggroThreshold:0.#}.";
+            return true;
+        }
+    }
+
+    public bool TryResetNpcAdminDefaults(out string message)
+    {
+        lock (_simLock)
+        {
+            _npcAdmin.ResetToDefaults();
+            ApplyAdminTuningToAllNpcsLocked();
+            ResyncShopStockFromAdminLocked(resetQuantities: true);
+            message = "NPC admin catalogs reset to valley defaults.";
+            return true;
         }
     }
 
@@ -139,14 +265,20 @@ public sealed partial class TickEngine
 
             if (npc.AggroCharacterId is Guid aggroId)
             {
-                StepGuardAggroLocked(npc, aggroId, dt);
+                StepCombatAggroLocked(npc, aggroId, dt);
                 continue;
             }
 
-            if (string.Equals(npc.Role, NpcRoles.Vermin, StringComparison.OrdinalIgnoreCase) &&
-                npc.IsHostile)
+            if (npc.IsHostile ||
+                string.Equals(npc.AiBehavior, NpcAiBehaviors.Aggressive, StringComparison.OrdinalIgnoreCase))
             {
-                StepHostileVerminLocked(npc, dt);
+                StepHostileAiLocked(npc, dt);
+                continue;
+            }
+
+            // Sleeping NPCs stay put; eating/other duties walk to waypoints.
+            if (string.Equals(npc.CurrentDuty, NpcDutyKinds.Sleep, StringComparison.OrdinalIgnoreCase))
+            {
                 continue;
             }
 
@@ -171,7 +303,7 @@ public sealed partial class TickEngine
         }
     }
 
-    private void StepGuardAggroLocked(NpcActor npc, Guid aggroCharacterId, float dt)
+    private void StepCombatAggroLocked(NpcActor npc, Guid aggroCharacterId, float dt)
     {
         SimulatedPlayer? target = null;
         foreach (var player in _players.Values)
@@ -191,13 +323,29 @@ public sealed partial class TickEngine
             return;
         }
 
-        if (!GuardRules.ShouldAggro(GetVandalismScoreLocked(aggroCharacterId)))
+        var isGuard = string.Equals(npc.Role, NpcRoles.Guard, StringComparison.OrdinalIgnoreCase);
+        if (isGuard)
         {
-            npc.AggroCharacterId = null;
+            var dxHome = target.Character.X - npc.HomeX;
+            var dyHome = target.Character.Y - npc.HomeY;
+            var homeDist = MathF.Sqrt(dxHome * dxHome + dyHome * dyHome);
+            if (homeDist > npc.GuardRadius + 1.5f &&
+                !GuardRules.ShouldAggro(GetVandalismScoreLocked(aggroCharacterId), _npcAdmin.GuardAggroThreshold))
+            {
+                npc.AggroCharacterId = null;
+                return;
+            }
+        }
+
+        if (string.Equals(npc.AiBehavior, NpcAiBehaviors.Flee, StringComparison.OrdinalIgnoreCase) ||
+            (npc.MaxHealth > 0.01f && npc.Health / npc.MaxHealth <= npc.FleeHealthRatio &&
+             string.Equals(npc.AiBehavior, NpcAiBehaviors.Flee, StringComparison.OrdinalIgnoreCase)))
+        {
+            StepFleeFromLocked(npc, target, dt);
             return;
         }
 
-        npc.CurrentDuty = NpcDutyKinds.Patrol;
+        npc.CurrentDuty = isGuard ? NpcDutyKinds.Patrol : npc.CurrentDuty;
         npc.TargetX = target.Character.X;
         npc.TargetY = target.Character.Y;
         npc.TargetZ = target.Character.Z;
@@ -211,8 +359,8 @@ public sealed partial class TickEngine
             ApplyDamageToPlayerLocked(
                 target,
                 AuraAspects.Force,
-                GuardRules.GuardAttackDamage,
-                casterCoreDensity: 40f,
+                isGuard ? GuardRules.GuardAttackDamage : 6f,
+                casterCoreDensity: isGuard ? 40f : 10f,
                 powerMultiplier: 1f,
                 aspectPotency: 1f,
                 DateTime.UtcNow);
@@ -220,11 +368,10 @@ public sealed partial class TickEngine
         }
     }
 
-    private void StepHostileVerminLocked(NpcActor npc, float dt)
+    private void StepHostileAiLocked(NpcActor npc, float dt)
     {
-        // Idle wander near home; bite if a player gets too close.
         SimulatedPlayer? nearest = null;
-        var best = 4.5f;
+        var best = MathF.Max(0.5f, npc.AggroRadius);
         foreach (var player in _players.Values)
         {
             if (player.RespawnSecondsRemaining > 0f ||
@@ -244,31 +391,86 @@ public sealed partial class TickEngine
             }
         }
 
-        if (nearest is not null && best < 3.5f)
+        if (nearest is null)
         {
-            npc.TargetX = nearest.Character.X;
-            npc.TargetY = nearest.Character.Y;
-            npc.TargetZ = nearest.Character.Z;
-            NpcDutyRules.StepTowardTarget(npc, dt, 1.8f);
-            if (best <= 1.2f && npc.AttackCooldownRemaining <= 0f)
+            // Patrol leash around home using PatrolRadius.
+            var leash = MathF.Max(1f, npc.PatrolRadius);
+            var hx = npc.X - npc.HomeX;
+            var hy = npc.Y - npc.HomeY;
+            if (hx * hx + hy * hy > leash * leash)
             {
-                ApplyDamageToPlayerLocked(
-                    nearest,
-                    AuraAspects.Force,
-                    baseDamage: 6f,
-                    casterCoreDensity: 10f,
-                    powerMultiplier: 1f,
-                    aspectPotency: 1f,
-                    DateTime.UtcNow);
-                npc.AttackCooldownRemaining = 1.4f;
+                npc.TargetX = npc.HomeX;
+                npc.TargetY = npc.HomeY;
+                npc.TargetZ = npc.HomeZ;
             }
-        }
-        else
-        {
-            npc.TargetX = npc.HomeX;
-            npc.TargetY = npc.HomeY;
-            npc.TargetZ = npc.HomeZ;
+
             NpcDutyRules.StepTowardTarget(npc, dt, 0.9f);
+            return;
+        }
+
+        if (string.Equals(npc.AiBehavior, NpcAiBehaviors.Flee, StringComparison.OrdinalIgnoreCase))
+        {
+            StepFleeFromLocked(npc, nearest, dt);
+            return;
+        }
+
+        if (string.Equals(npc.AiBehavior, NpcAiBehaviors.Aggressive, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(npc.AiBehavior, NpcAiBehaviors.CallFriend, StringComparison.OrdinalIgnoreCase) ||
+            npc.IsHostile)
+        {
+            npc.AggroCharacterId = nearest.Character.Id;
+            if (string.Equals(npc.AiBehavior, NpcAiBehaviors.CallFriend, StringComparison.OrdinalIgnoreCase))
+            {
+                CallFriendsLocked(npc, nearest.Character.Id);
+            }
+
+            StepCombatAggroLocked(npc, nearest.Character.Id, dt);
+            return;
+        }
+
+        // Retaliate without current aggro: wander home.
+        npc.TargetX = npc.HomeX;
+        npc.TargetY = npc.HomeY;
+        npc.TargetZ = npc.HomeZ;
+        NpcDutyRules.StepTowardTarget(npc, dt, 0.9f);
+    }
+
+    private void StepFleeFromLocked(NpcActor npc, SimulatedPlayer threat, float dt)
+    {
+        var dx = npc.X - threat.Character.X;
+        var dy = npc.Y - threat.Character.Y;
+        var len = MathF.Sqrt(dx * dx + dy * dy);
+        if (len < 0.05f)
+        {
+            dx = 1f;
+            dy = 0f;
+            len = 1f;
+        }
+
+        npc.TargetX = npc.X + dx / len * 4f;
+        npc.TargetY = npc.Y + dy / len * 4f;
+        npc.TargetZ = npc.Z;
+        NpcDutyRules.StepTowardTarget(npc, dt, 2.2f);
+    }
+
+    private void CallFriendsLocked(NpcActor caller, Guid targetCharacterId)
+    {
+        foreach (var ally in _npcs.Values)
+        {
+            if (ally.Id == caller.Id ||
+                ally.RespawnSecondsRemaining > 0f ||
+                !string.Equals(ally.TemplateId, caller.TemplateId, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(ally.ZoneId, caller.ZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var dx = ally.X - caller.X;
+            var dy = ally.Y - caller.Y;
+            if (dx * dx + dy * dy <= caller.AggroRadius * caller.AggroRadius * 4f)
+            {
+                ally.AggroCharacterId = targetCharacterId;
+            }
         }
     }
 
@@ -302,7 +504,7 @@ public sealed partial class TickEngine
         var next = GuardRules.ApplyStructureDamage(GetVandalismScoreLocked(id), destroyed);
         _vandalismByCharacter[id] = next;
 
-        if (!GuardRules.ShouldAggro(next))
+        if (!GuardRules.ShouldAggro(next, _npcAdmin.GuardAggroThreshold))
         {
             return;
         }
@@ -316,7 +518,12 @@ public sealed partial class TickEngine
                 continue;
             }
 
-            npc.AggroCharacterId = id;
+            var dx = (tile.TileX + 0.5f) - npc.X;
+            var dy = (tile.TileY + 0.5f) - npc.Y;
+            if (dx * dx + dy * dy <= npc.GuardRadius * npc.GuardRadius)
+            {
+                npc.AggroCharacterId = id;
+            }
         }
     }
 
@@ -446,22 +653,44 @@ public sealed partial class TickEngine
         npc.Health = MathF.Max(0f, npc.Health - damage);
         EmitDamageEventLocked(npc.ZoneId, npc.X, npc.Y, npc.Z + 0.4f, damage, attackAspect, "Npc", effTag);
 
-        // Attacking a guard or citizen sparks light vandalism / hostility.
-        if (caster is not null &&
-            (string.Equals(npc.Role, NpcRoles.Guard, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(npc.Role, NpcRoles.Villager, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(npc.Role, NpcRoles.Farmer, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(npc.Role, NpcRoles.Crafter, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(npc.Role, NpcRoles.Merchant, StringComparison.OrdinalIgnoreCase)))
+        if (caster is not null)
         {
-            var id = caster.Character.Id;
-            _vandalismByCharacter[id] = GetVandalismScoreLocked(id) + GuardRules.DamagePoints;
-            foreach (var guard in _npcs.Values)
+            // Retaliate / CallFriend / Aggressive: pick up aggro when struck.
+            if (!string.Equals(npc.AiBehavior, NpcAiBehaviors.Flee, StringComparison.OrdinalIgnoreCase))
             {
-                if (string.Equals(guard.Role, NpcRoles.Guard, StringComparison.OrdinalIgnoreCase) &&
-                    guard.RespawnSecondsRemaining <= 0f)
+                npc.AggroCharacterId = caster.Character.Id;
+                if (string.Equals(npc.AiBehavior, NpcAiBehaviors.CallFriend, StringComparison.OrdinalIgnoreCase))
                 {
-                    guard.AggroCharacterId = id;
+                    CallFriendsLocked(npc, caster.Character.Id);
+                }
+            }
+            else
+            {
+                // Flee on hit.
+                npc.AggroCharacterId = caster.Character.Id;
+            }
+
+            // Attacking a guard or citizen sparks light vandalism / hostility.
+            if (string.Equals(npc.Role, NpcRoles.Guard, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(npc.Role, NpcRoles.Villager, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(npc.Role, NpcRoles.Farmer, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(npc.Role, NpcRoles.Crafter, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(npc.Role, NpcRoles.Merchant, StringComparison.OrdinalIgnoreCase))
+            {
+                var id = caster.Character.Id;
+                _vandalismByCharacter[id] = GetVandalismScoreLocked(id) + GuardRules.DamagePoints;
+                foreach (var guard in _npcs.Values)
+                {
+                    if (string.Equals(guard.Role, NpcRoles.Guard, StringComparison.OrdinalIgnoreCase) &&
+                        guard.RespawnSecondsRemaining <= 0f)
+                    {
+                        var gdx = guard.X - npc.X;
+                        var gdy = guard.Y - npc.Y;
+                        if (gdx * gdx + gdy * gdy <= guard.GuardRadius * guard.GuardRadius)
+                        {
+                            guard.AggroCharacterId = id;
+                        }
+                    }
                 }
             }
         }
@@ -475,14 +704,49 @@ public sealed partial class TickEngine
         npc.RespawnSecondsRemaining = NpcRespawnSeconds;
         npc.AggroCharacterId = null;
 
-        if (caster is not null &&
-            QuestRules.TryRegisterKill(caster.Character, npc.TemplateId, out var celebration))
+        if (caster is not null)
         {
-            caster.IsDirtyForPersistence = true;
-            if (!string.IsNullOrWhiteSpace(celebration))
+            DropNpcLootLocked(npc, caster);
+            if (npc.KillXp > 0.01f)
             {
-                EnqueueCelebrationLocked(caster, "Quest", "Quest Progress", celebration!);
+                GrantSkillXpLocked(caster, SkillActionKinds.MeleeHit, difficultyScale: MathF.Max(0.25f, npc.KillXp / 10f));
             }
+
+            if (QuestRules.TryRegisterKill(caster.Character, npc.TemplateId, out var celebration))
+            {
+                caster.IsDirtyForPersistence = true;
+                if (!string.IsNullOrWhiteSpace(celebration))
+                {
+                    EnqueueCelebrationLocked(caster, "Quest", "Quest Progress", celebration!);
+                }
+            }
+        }
+    }
+
+    private void DropNpcLootLocked(NpcActor npc, SimulatedPlayer killer)
+    {
+        if (npc.Loot.Count == 0)
+        {
+            return;
+        }
+
+        var inv = InventoryForLocked(killer);
+        foreach (var line in npc.Loot)
+        {
+            if (line.DropChance <= 0f || _npcLootRng.NextDouble() > line.DropChance)
+            {
+                continue;
+            }
+
+            var min = Math.Max(0, line.MinQuantity);
+            var max = Math.Max(min, line.MaxQuantity);
+            var qty = min == max ? min : _npcLootRng.Next(min, max + 1);
+            if (qty <= 0)
+            {
+                continue;
+            }
+
+            inv.TryDeposit(line.ItemDefinitionId, qty, npc.X, npc.Y, npc.Z);
         }
     }
 
@@ -568,7 +832,7 @@ public sealed partial class TickEngine
 
             IReadOnlyList<ShopOfferSnapshot>? offers = null;
             if (npc.OffersShop && !string.IsNullOrWhiteSpace(npc.ShopId) &&
-                ShopCatalog.Get(npc.ShopId) is { } shop)
+                _npcAdmin.ResolveShopDefinition(npc.ShopId) is { } shop)
             {
                 EnsureShopStockLocked(shop);
                 offers = ShopRules.BuildOffers(
@@ -759,7 +1023,7 @@ public sealed partial class TickEngine
                 return new InventoryActionResult(false, "No shop here.", BuildInventorySnapshotLocked(player));
             }
 
-            var shop = ShopCatalog.Get(npc.ShopId);
+            var shop = _npcAdmin.ResolveShopDefinition(npc.ShopId);
             if (shop is null)
             {
                 return new InventoryActionResult(false, "Shop missing.", BuildInventorySnapshotLocked(player));
@@ -803,7 +1067,7 @@ public sealed partial class TickEngine
                 return new InventoryActionResult(false, "No shop here.", BuildInventorySnapshotLocked(player));
             }
 
-            var shop = ShopCatalog.Get(npc.ShopId);
+            var shop = _npcAdmin.ResolveShopDefinition(npc.ShopId);
             if (shop is null)
             {
                 return new InventoryActionResult(false, "Shop missing.", BuildInventorySnapshotLocked(player));
