@@ -12,7 +12,7 @@ Keep this file concise; consult the deep-dive docs in `docs/` when working on a 
 
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Solution dependency graph, simulation loop (`GameLoop` / `TickEngine`), write-behind persistence, all 11 SQL tables, REST + SignalR `/gamehub` API surface, and TypeScript WebClient layout.
 - **[docs/GAME_SYSTEMS.md](docs/GAME_SYSTEMS.md)** — Complete game-design rules for Cultivation/Cores, Vital Aura, Paper Doll Cycling & Technique Weaving, 3D World & Rolling Terrain, Combat/Tuning Presets, and Multi-Container Inventory + Ground Props.
-- **[docs/SACRED_ARTS_EFFECTS.md](docs/SACRED_ARTS_EFFECTS.md)** — TechniqueEffectCatalog, Life heal/Wither/overflow, WorldFields Burn/Puddle, hazard quench + self-damage, Flip path order, Condensed Stone, Phantom Hands / hauler mobility, `/admin` vs `/admin/players`.
+- **[docs/SACRED_ARTS_EFFECTS.md](docs/SACRED_ARTS_EFFECTS.md)** — TechniqueEffectCatalog, Life heal/Wither/overflow, WorldFields Burn/Puddle, hazard quench + self-damage, Flip path order, Condensed Stone, Phantom Hands / hauler mobility, `/admin` vs `/admin/players` vs `/admin/npcs`.
 - **[docs/SACRED_VALLEY.md](docs/SACRED_VALLEY.md)** — Clans/schools, zone graph + Seven-Year Festival, day/night teachers, reputation / single primary affiliation, starts & danger gradient, `LearnFromNpc` discovery.
 - **[docs/MADRA_DENSITY.md](docs/MADRA_DENSITY.md)** — Effective pool = density×madra; cast cost / duration / range stage scaling; large Ruler Copper density gate.
 - **[docs/RUNE_SOULSMITH_COMPANIONS.md](docs/RUNE_SOULSMITH_COMPANIONS.md)** — Flat Runes (U) glyphs + discovery, soulsmith forms/gems/linking, prosthetics, construct pets, selective sacred-beast taming.
@@ -77,7 +77,7 @@ Always use **`CradleRpg.sln`**.
   - **Do NOT use `--urls http://localhost:5150`**: binding only to `localhost` blocks testing from phones and other LAN devices. Always bind to `0.0.0.0:5150` and pass `--no-launch-profile` so `launchSettings.json` doesn't override the URL.
   - **Updating UI/CSS while running:** edit files in `src/Game.WebClient/` and run `dotnet build src/Game.WebClient/Game.WebClient.csproj --no-restore` to sync `src/Game.Server/wwwroot/` without restarting the server.
   - Player client: `http://mars:5150` or `http://192.168.3.33:5150` (local: `http://localhost:5150`)
-  - Admin Console: `http://mars:5150/admin` (tuning / world tools); Accounts & Players: `http://mars:5150/admin/players` (seeded SQL admin: **`TestAdmin`**, no password yet)
+  - Admin Console: `http://mars:5150/admin` (tuning / world tools); Accounts & Players: `http://mars:5150/admin/players`; NPCs & Monsters: `http://mars:5150/admin/npcs` (seeded SQL admin: **`TestAdmin`**, no password yet)
 - **Database:**
   - Local dev uses SQL Server LocalDB: `(localdb)\mssqllocaldb`, database `CradleRpgDb`.
   - Migrations auto-apply on startup when `Database:AutoMigrateOnStartup` is `true` (`appsettings.json`).

@@ -154,10 +154,11 @@ Server: `TickEngine.ToggleCyclingDirection` → FlipPathOrder when `Weaver.IsTec
 
 | URL | Page | Role |
 | --- | --- | --- |
-| `/admin` | `admin.html` / `admin.ts` | Server-wide: tick rate, tuning presets, aura spawn, world tools, link out to players |
+| `/admin` | `admin.html` / `admin.ts` | Server-wide: tick rate, tuning presets, aura spawn, world tools; links out to players/NPCs |
 | `/admin/players` | `admin-players.html` / `admin-players.ts` | Accounts, characters, live sessions, cultivation grants — split so `/admin` stays settings-focused |
+| `/admin/npcs` | `admin-npcs.html` / `admin-npcs.ts` | NPC/monster templates, AI/loot/XP, shops, guard threshold, world time, eat/sleep windows |
 
-Both still use the same admin-gated `/api/admin/*` APIs (`X-Account-Id` + `Account.IsAdmin`). Seeded account: **TestAdmin**.
+All three still use the same admin-gated `/api/admin/*` APIs (`X-Account-Id` + `Account.IsAdmin`). Seeded account: **TestAdmin**.
 
 ---
 

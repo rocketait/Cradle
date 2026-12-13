@@ -374,6 +374,14 @@ app.MapGet("/admin/players", (IWebHostEnvironment env) =>
         : Results.NotFound("Admin Players UI has not been built yet.");
 });
 
+app.MapGet("/admin/npcs", (IWebHostEnvironment env) =>
+{
+    var npcsPagePath = Path.Combine(env.WebRootPath, "admin-npcs.html");
+    return File.Exists(npcsPagePath)
+        ? Results.File(npcsPagePath, "text/html; charset=utf-8")
+        : Results.NotFound("Admin NPCs UI has not been built yet.");
+});
+
 // -------------------------------------------------------------------------
 // Player Auth & Character Endpoints (never expose other players' accounts)
 // -------------------------------------------------------------------------

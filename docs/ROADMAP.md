@@ -18,7 +18,7 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
    - 4 Sacred Arts pillars (Striker, Enforcer, Forger, Ruler) with aspect blueprints, arc-length path resampling, `PersonalPathSignature` offsets, Ruler ambient aura validation, and per-core skill binding.
    - `TechniqueEffectCatalog` (Enforcer flavors, Life heal/Wither/Vital Overflow, Condensed Stone, Phantom Hands); `HaulerMobility` profiles (Cart / PackMule / Phantom Hands / Climbing Ram reserved).
    - Ephemeral world fields (Burn/Puddle caps/TTL; creator takes hazard DoT; resist quench on stone/terrain + fuel on wood; bucket + Water extinguish; Storm/Portal promote reserved).
-   - Admin split: `/admin` settings vs `/admin/players` accounts/sessions. Deep dive: `docs/SACRED_ARTS_EFFECTS.md`. Blink/leap still next.
+   - Admin split: `/admin` settings vs `/admin/players` accounts/sessions vs `/admin/npcs` NPC/monster tools. Deep dive: `docs/SACRED_ARTS_EFFECTS.md`. Blink/leap still next.
 5. **3D `(X, Y, Z)` World, Rolling Terrain & In-World Tools:**
    - Multi-elevation walls, floors, railings, and continuous stair ramps; sculpted rolling terrain vertex heightmap; relative-Z Vital Aura; roof/overhang ghosting; toggleable Copper Sight; in-world Inspect card; live Admin Build & Terrain Sculpt brushes.
 6. **Health, Density-Scaled Combat, Destructible World & SQL Tuning Presets:**
