@@ -256,11 +256,16 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Li}", "true");
     }
 
-    // Sacred Valley path network (roads, signs, roadside flora) — additive; new seed version.
+    // Sacred Valley path network (roads, signs, roadside flora, continuous corridor handoffs).
+    // V2 lengthens corridors to ~5 chunks and enables walkable Wei↔Floor↔Li/Kazan tips.
     // Clears natural props only on corridor XY so Wei forest stays net-conscious (no full Wei reseed).
     var pathNetworkFlag = await configRepository.GetValueAsync(SacredValleyPathNetworkCatalog.SeedFlag);
+    var pathNetworkV2Flag = await configRepository.GetValueAsync(SacredValleyPathNetworkCatalog.ContinuousSeedFlag);
     var seededPathNetworkTiles = 0;
-    if (!string.Equals(pathNetworkFlag, "true", StringComparison.OrdinalIgnoreCase))
+    var needsPathNetworkSeed =
+        !string.Equals(pathNetworkFlag, "true", StringComparison.OrdinalIgnoreCase) ||
+        !string.Equals(pathNetworkV2Flag, "true", StringComparison.OrdinalIgnoreCase);
+    if (needsPathNetworkSeed)
     {
         var pathByZone = SacredValleyPathNetworkCatalog.BuildAllTilesByZone();
         var clearCells = SacredValleyPathNetworkCatalog.CorridorClearCells()
@@ -292,6 +297,7 @@ await using (var scope = app.Services.CreateAsyncScope())
         }
 
         await configRepository.SetValueAsync(SacredValleyPathNetworkCatalog.SeedFlag, "true");
+        await configRepository.SetValueAsync(SacredValleyPathNetworkCatalog.ContinuousSeedFlag, "true");
     }
 
     var allWorldTiles = await worldTileRepository.GetAllAsync();

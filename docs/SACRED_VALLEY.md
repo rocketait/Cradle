@@ -80,7 +80,7 @@ Keep Path identity and lesson outlines in catalogs — personal technique resona
 
 `GetDangerMultiplier` / `DescribeDangerTier` drive hostile HP/damage scaling in `TickEngine.Npcs` (clan hearts safest).
 
-Travel: `AreConnected` + hub `TravelToZone` — only adjacent edges on the catalog graph (no free teleport across the Valley).
+Travel: walk corridor tips for seamless handoffs (`SacredValleyPathNetworkCatalog.Handoffs` + `TickEngine.StepCorridorHandoff`). Hub `TravelToZone` remains for tests/admin; the player HUD travel dropdown is hidden. Graph edges still gate both paths (no free teleport across the Valley).
 
 Home spawn: `ResolveHomeZoneId(clanId, schoolId)` → school peak if set, else clan lands, else center basin.
 
@@ -91,7 +91,7 @@ Home spawn: `ResolveHomeZoneId(clanId, schoolId)` → school peak if set, else c
 - **Kazan** uses `BuildKazanVillage` (contiguous Z=0 terrace dugouts/plaza, west adit `StairsEast` into Z=-1 undercroft gallery / forge / Heartstone) + `BuildKazanVillagePads` (one flat surface pad, mountain plateau over the mine — not slope-cut halls; flag `KazanVillageV3Seeded`) — does not reseed Wei/Li.
 - **Li** uses `BuildLiVillage` + `BuildLiVillagePads` (`LiVillageV2Seeded`) — walled town, open south-gate tunnel, door-anchored cottages/halls; wall tile Z matched to perimeter pads; does not reseed Wei/Kazan.
 - Other clan/school zones also get cottage floors via `SacredValleyNpcCatalog.BuildSettlementHomes`.
-- **Path network** (`SacredValleyPathNetworkCatalog`, flag `SacredValleyPathNetworkV1Seeded`): additive StoneFloor corridors + `Signpost` props linking Wei ↔ Li ↔ Kazan via Floor triangle, clan→school approaches, Festival procession stubs; sparse roadside flora; traveling NPCs + path wildlife (harder on borders; not all beasts tameable). Clears natural props only on corridor XY (Wei stays net-conscious — no full forest reseed).
+- **Path network** (`SacredValleyPathNetworkCatalog`, flags `SacredValleyPathNetworkV1Seeded` / `SacredValleyPathNetworkV2Seeded`): additive StoneFloor corridors (~5 chunks / `CorridorReach=80`) + `Signpost` props linking Wei ↔ Li ↔ Kazan via Floor triangle, clan→school approaches, Festival procession stubs; **continuous walk handoffs** at corridor tips (arrive on the destination road, not `(0,0)`); sparse roadside flora; traveling NPCs + path wildlife (harder on borders; not all beasts tameable). Clears natural props only on corridor XY (Wei stays net-conscious — 1-wide spokes, no full forest reseed).
 - Seed once behind the usual starter flags; SQL remains authoritative after.
 
 ### Seven-Year Festival (`SacredValley_SevenYearFestival`)
@@ -216,17 +216,17 @@ Add technique/cycling id to the teacher’s lists; gate with a lesson quest that
 
 ---
 
-## 10. Path network attach points (visual → travel UI)
+## 10. Path network attach points (visual → continuous handoffs)
 
-Within-zone roads point at travel destinations; inter-zone hops stay `TravelToZone` to spawn `(0,0)`.
+Within-zone roads run to corridor tips (`CorridorReach` / `StubReach`). Walking onto a tip triggers a seamless zone handoff onto the matching destination road (cooldown prevents bounce). The HUD travel dropdown is hidden — follow the stone roads.
 
-| Zone | Key roads | Signs / travelers |
-| --- | --- | --- |
-| Wei | North approach → Festival/Floor; E/W/S spokes past ring | Gate signs; Peddler Nira |
-| Li | South gate approach beyond `y=-14`; N Greatfather; W Venture | Gate signs; Runner Solla |
-| Kazan | North Venture road past adit gate; E Floor; S spur | Adit/Venture signs; Hauler Gorr |
-| Floor | Cardinal triangle Wei/Li/Kazan + soft diagonals | Hub signs; Courier Hesh |
-| Festival | East Wei + south Floor procession | Herald Venn |
+| Zone | Key roads | Handoff tips | Signs / travelers |
+| --- | --- | --- | --- |
+| Wei | N Festival; S Floor; E Samara; W Yoma (1-wide) | `(0,±80)`, `(±80,0)` | Gate + tip signs; Peddler Nira |
+| Li | S gate → Floor; N Greatfather; W Venture | `(0,±80)`, `(-80,0)` | Gate + tip signs; Runner Solla |
+| Kazan | N Venture; E Floor; short S spur | `(0,80)`, `(80,0)` | Adit/Venture + tip signs; Hauler Gorr |
+| Floor | Cardinal triangle Wei/Li/Kazan + NE Festival spur | `(0,±80)`, `(-80,0)`, `(40,40)` | Hub + tip signs; Courier Hesh |
+| Festival | East Wei + south Floor | `(40,0)`, `(0,-40)` | Herald Venn |
 | Borders / schools | Cardinal approaches to gates | Border/school destination signs |
 
 Inspect a `Signpost` for destination text (catalog + client `PATH_SIGN_LABELS`).

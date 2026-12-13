@@ -110,7 +110,7 @@ Accessible via the **Cycling / Techniques toggle** inside the Character Paper Do
 ### Sacred Valley zones, day/night & NPC homes
 Deep dive (extend clans/zones/teachers safely): [SACRED_VALLEY.md](SACRED_VALLEY.md).
 
-- **Zones** (`SacredValleyZoneCatalog`): clan/school territories, border skirmish connectors, and the **Seven-Year Festival** grounds beside Wei — a circular white Orus-wood arena with clan seating, a four-school viewing box, and an open gathering plaza (not the half-year Spiritual Origin test). Always open year-round. Travel via connection graph (`TravelToZone`).
+- **Zones** (`SacredValleyZoneCatalog`): clan/school territories, border skirmish connectors, and the **Seven-Year Festival** grounds beside Wei — a circular white Orus-wood arena with clan seating, a four-school viewing box, and an open gathering plaza (not the half-year Spiritual Origin test). Always open year-round. Travel by walking corridor tips (`SacredValleyPathNetworkCatalog.Handoffs`); connection graph still gates hops.
 - **Starts:** Wei / Li / Kazan at create (Wei recommended & weighted if rolled); core stays Pure. Schools join mid-game. One primary faction only; `FactionReputationJson` tracks standing for return/switch (join quest or rep ≥ 25).
 - **Difficulty:** clan hearts safest; borders and school peaks scale hostile HP/damage up (`GetDangerMultiplier`).
 - **Teaching:** most techniques/Paths via lesson/join quests; some fee or found-book unlock (`UnlockedTeachIdsJson`) before `LearnFromNpc`. Discovery lists: `DiscoveredTechniqueIdsJson` / `DiscoveredCyclingIdsJson`.

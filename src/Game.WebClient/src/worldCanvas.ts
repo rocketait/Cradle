@@ -200,17 +200,23 @@ const PATH_SIGN_LABELS: Record<string, string> = {
     "SacredValley_Wei:12,1": "→ Samara Border · Heaven's Glory",
     "SacredValley_Wei:-12,1": "→ Yoma Border · Fallen Leaf",
     "SacredValley_Wei:1,-12": "→ Valley Floor crossroads",
+    "SacredValley_Wei:1,-79": "Valley Floor road — keep walking",
     "SacredValley_Li:2,-15": "← Li Clan gate · Valley Floor & Holy Wind →",
     "SacredValley_Li:1,12": "→ Greatfather Border · Holy Wind Heights",
     "SacredValley_Li:-12,1": "→ Venture Border · Kazan mines",
+    "SacredValley_Li:2,-79": "Valley Floor road — keep walking",
     "SacredValley_Kazan:1,12": "← Kazan adit · Venture Border & Valley Floor →",
     "SacredValley_Kazan:8,1": "→ Valley Floor · Golden Sword Peak",
     "SacredValley_Kazan:-3,2": "← Main adit · Heartstone & forge",
+    "SacredValley_Kazan:79,1": "Valley Floor road — keep walking",
     "SacredValley_Floor:1,10": "→ Wei Clan Lands · Festival grounds",
     "SacredValley_Floor:1,-10": "→ Li Clan Lands · Dragon River",
     "SacredValley_Floor:-10,1": "→ Kazan Mines · Mount Venture",
     "SacredValley_Floor:10,1": "→ Samara / Yoma borders",
     "SacredValley_Floor:1,1": "Valley Floor Crossroads — Wei · Li · Kazan",
+    "SacredValley_Floor:1,79": "Wei Clan road — keep walking",
+    "SacredValley_Floor:1,-79": "Li Clan road — keep walking",
+    "SacredValley_Floor:-79,1": "Kazan road — keep walking",
     "SacredValley_SevenYearFestival:8,1": "→ Wei Clan Lands",
     "SacredValley_SevenYearFestival:1,-14": "→ Valley Floor",
     "SacredValley_Border_Yoma:1,-8": "Yoma Border — Wei ↔ Fallen Leaf",
@@ -724,7 +730,20 @@ export class WorldCanvasRenderer {
 
         this.latestServerTick = snapshot.serverTick;
         this.localCharacterId = snapshot.selfCharacterId;
-        this.currentZoneId = snapshot.zoneId || this.currentZoneId;
+        const nextZoneId = snapshot.zoneId || this.currentZoneId;
+        // Corridor handoffs / travel change ZoneId — drop prior-zone tiles/NPCs immediately
+        // so overlapping local XY never shows the wrong village.
+        if (nextZoneId !== this.currentZoneId) {
+            this.replaceWorldTiles([]);
+            this.terrainOverrides.clear();
+            this.npcs = [];
+            this.worldContainers = [];
+            this.auraCells = [];
+            this.worldFields = [];
+            this.lastAppliedChunkX = Number.NaN;
+            this.lastAppliedChunkY = Number.NaN;
+        }
+        this.currentZoneId = nextZoneId;
 
         // Pure tile drips omit entities/HUD. Hot packets that also continue a drip still apply entities/NPCs.
         // Drips always ship empty entities; hot opens always include at least the local entity.

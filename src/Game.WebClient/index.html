@@ -172,11 +172,11 @@
                 <div id="hud-stage-pips" class="stage-pips"></div>
                 <div class="hud-travel-row">
                     <span id="hud-world-clock" class="badge badge-ok" title="Sacred Valley day/night">Dawn</span>
-                    <label class="field-label" for="hud-travel-select">Travel</label>
-                    <select id="hud-travel-select" class="compact-select" aria-label="Travel to connected zone">
+                    <!-- Continuous corridor travel: walk roads between zones (no teleport dropdown). -->
+                    <select id="hud-travel-select" class="compact-select hidden" aria-hidden="true" tabindex="-1">
                         <option value="">Connected zones…</option>
                     </select>
-                    <button type="button" id="btn-travel-zone" class="btn-secondary btn-compact" title="Travel to selected Sacred Valley zone">Go</button>
+                    <button type="button" id="btn-travel-zone" class="btn-secondary btn-compact hidden" aria-hidden="true" tabindex="-1" title="Travel to selected Sacred Valley zone">Go</button>
                 </div>
             </div>
 

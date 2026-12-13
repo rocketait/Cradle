@@ -615,13 +615,23 @@ public class SacredValleyFactionsTests
         Assert.True(byZone.ContainsKey(SacredValleyZoneCatalog.Ids.Kazan));
         Assert.True(byZone.ContainsKey(SacredValleyZoneCatalog.Ids.Floor));
 
-        // Li south gate approach extended past village road; Kazan Venture road north of adit.
+        // Li south gate approach + continuous corridor tips (~5 chunks).
         Assert.Contains(byZone[SacredValleyZoneCatalog.Ids.Li], t =>
             t.TileX == 0 && t.TileY == -18 && t.TileType == WorldTileTypes.StoneFloor);
+        Assert.Contains(byZone[SacredValleyZoneCatalog.Ids.Li], t =>
+            t.TileX == 0 && t.TileY == -SacredValleyPathNetworkCatalog.CorridorReach &&
+            t.TileType == WorldTileTypes.StoneFloor);
         Assert.Contains(byZone[SacredValleyZoneCatalog.Ids.Kazan], t =>
             t.TileX == 0 && t.TileY == 14 && t.TileType == WorldTileTypes.StoneFloor);
+        Assert.Contains(byZone[SacredValleyZoneCatalog.Ids.Kazan], t =>
+            t.TileX == SacredValleyPathNetworkCatalog.CorridorReach && t.TileY == 0 &&
+            t.TileType == WorldTileTypes.StoneFloor);
         Assert.Contains(byZone[SacredValleyZoneCatalog.Ids.Floor], t =>
-            t.TileX == 0 && t.TileY == 10 && t.TileType == WorldTileTypes.StoneFloor);
+            t.TileX == 0 && t.TileY == SacredValleyPathNetworkCatalog.CorridorReach &&
+            t.TileType == WorldTileTypes.StoneFloor);
+        Assert.Contains(byZone[SacredValleyZoneCatalog.Ids.Wei], t =>
+            t.TileX == 0 && t.TileY == -SacredValleyPathNetworkCatalog.CorridorReach &&
+            t.TileType == WorldTileTypes.StoneFloor);
 
         Assert.Contains(SacredValleyPathNetworkCatalog.Signs, s =>
             s.ZoneId == SacredValleyZoneCatalog.Ids.Li && s.TileX == 2 && s.TileY == -15);
@@ -650,9 +660,141 @@ public class SacredValleyFactionsTests
         Assert.NotNull(serpent);
         Assert.False(serpent!.CanBeTamed);
 
-        // Wei path tiles stay sparse vs village forest (net care).
+        // Wei path tiles stay corridor-thin vs village forest (net care — 1-wide spokes only).
         var weiPath = byZone[SacredValleyZoneCatalog.Ids.Wei];
         var weiVillage = SacredValleyZoneCatalog.BuildWeiVillage();
-        Assert.True(weiPath.Count < weiVillage.Count / 4);
+        Assert.True(weiPath.Count < weiVillage.Count / 2);
+        Assert.True(SacredValleyPathNetworkCatalog.Handoffs.Count >= 6);
+        Assert.True(SacredValleyPathNetworkCatalog.TryFindHandoff(
+            SacredValleyZoneCatalog.Ids.Wei,
+            0.4f,
+            -SacredValleyPathNetworkCatalog.CorridorReach + 0.2f,
+            out var weiHandoff));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, weiHandoff.ToZoneId);
+    }
+
+    [Fact]
+    public void ContinuousCorridors_WalkingTipHandsOffToConnectedZone()
+    {
+        var map = new WorldMap();
+        var tiles = SacredValleyPathNetworkCatalog.BuildAllTiles()
+            .Concat(SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Wei))
+            .Concat(SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Floor))
+            .Concat(SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Li))
+            .Concat(SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Kazan))
+            .ToArray();
+        map.LoadTiles(tiles);
+
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        var coreId = Guid.NewGuid();
+        var character = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "RoadWalker",
+            ZoneId = SacredValleyZoneCatalog.Ids.Wei,
+            ClanId = AffiliationCatalog.Ids.Wei,
+            CoreAspect = AuraAspects.Pure,
+            ResonanceSeed = 3,
+            // Start two tiles inland of the tip so walking south is required.
+            X = 0.4f,
+            Y = -SacredValleyPathNetworkCatalog.CorridorReach + 2.5f,
+            ActiveCoreId = coreId,
+            Cores =
+            [
+                new PlayerCore
+                {
+                    Id = coreId,
+                    CoreIndex = 0,
+                    Name = "Primary Core",
+                    AspectCompositionJson = CoreAspectMix.SingleAspectJson(AuraAspects.Pure),
+                    MadraCurrent = 50f,
+                    MadraMax = 100f
+                }
+            ]
+        };
+
+        engine.EnterWorld("conn-road", character);
+        Assert.True(engine.SetPlayerInput("conn-road", new MovementInput(0f, -1f)));
+        string? zoneAfterWalk = null;
+        float arriveY = 0f;
+        for (var i = 0; i < 40; i++)
+        {
+            engine.StepOnce();
+            if (engine.TryGetCharacterState("conn-road", out var mid) &&
+                mid is not null &&
+                !string.Equals(mid.ZoneId, SacredValleyZoneCatalog.Ids.Wei, StringComparison.OrdinalIgnoreCase))
+            {
+                zoneAfterWalk = mid.ZoneId;
+                arriveY = mid.Y;
+                engine.SetPlayerInput("conn-road", MovementInput.Zero);
+                break;
+            }
+        }
+
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, zoneAfterWalk);
+        Assert.True(arriveY > SacredValleyPathNetworkCatalog.CorridorReach - 5f);
+
+        // Li south tip → Floor (place inland of tip, walk south).
+        Assert.True(engine.TryTravelToZone(
+            "conn-road",
+            SacredValleyZoneCatalog.Ids.Li,
+            out _,
+            requireConnection: true,
+            arriveX: 0.4f,
+            arriveY: -SacredValleyPathNetworkCatalog.CorridorReach + 2.5f));
+        engine.SetPlayerInput("conn-road", MovementInput.Zero);
+        for (var i = 0; i < 30; i++)
+        {
+            engine.StepOnce();
+        }
+
+        Assert.True(engine.SetPlayerInput("conn-road", new MovementInput(0f, -1f)));
+        string? zoneAfterLi = null;
+        for (var i = 0; i < 40; i++)
+        {
+            engine.StepOnce();
+            if (engine.TryGetCharacterState("conn-road", out var mid) &&
+                mid is not null &&
+                !string.Equals(mid.ZoneId, SacredValleyZoneCatalog.Ids.Li, StringComparison.OrdinalIgnoreCase))
+            {
+                zoneAfterLi = mid.ZoneId;
+                engine.SetPlayerInput("conn-road", MovementInput.Zero);
+                break;
+            }
+        }
+
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, zoneAfterLi);
+
+        // Kazan east tip → Floor.
+        Assert.True(engine.TryTravelToZone(
+            "conn-road",
+            SacredValleyZoneCatalog.Ids.Kazan,
+            out _,
+            requireConnection: true,
+            arriveX: SacredValleyPathNetworkCatalog.CorridorReach - 2.5f,
+            arriveY: 0.3f));
+        engine.SetPlayerInput("conn-road", MovementInput.Zero);
+        for (var i = 0; i < 30; i++)
+        {
+            engine.StepOnce();
+        }
+
+        Assert.True(engine.SetPlayerInput("conn-road", new MovementInput(1f, 0f)));
+        string? zoneAfterKazan = null;
+        for (var i = 0; i < 40; i++)
+        {
+            engine.StepOnce();
+            if (engine.TryGetCharacterState("conn-road", out var mid) &&
+                mid is not null &&
+                !string.Equals(mid.ZoneId, SacredValleyZoneCatalog.Ids.Kazan, StringComparison.OrdinalIgnoreCase))
+            {
+                zoneAfterKazan = mid.ZoneId;
+                engine.SetPlayerInput("conn-road", MovementInput.Zero);
+                break;
+            }
+        }
+
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, zoneAfterKazan);
     }
 }
