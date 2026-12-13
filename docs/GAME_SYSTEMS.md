@@ -19,6 +19,13 @@ Instead of resetting density to `0` at each advancement stage, `CoreDensity` is 
 
 Because `CoreDensity` is continuous, **Vital Aura density comparison**, **affinity-shift resistance**, and **combat damage scaling** all compute directly from `CoreDensity` without stage-switch boilerplate.
 
+### Madra density pool & cast scaling (`MadraDensityRules.cs`)
+- **Effective pool** = displayed Madra × `CoreDensityScale.ToDensityRating` (Foundation ~0.60 → Copper ~1.25 → …). Display `MadraMax` is unchanged.
+- **Cast spend** = authored cost × intensity ÷ pool factor → Foundation ~1–2 Striker casts from a full bar; denser cores pay less of the visible bar.
+- **Duration / range** interpolate a stage table (Forger ~1s Foundation → ~16s Copper anchor → ~60s Jade); Enforcer/Ruler/Phantom Hands and Striker range use the same helpers.
+- **Large Rulers** (authored cost ≥ 18 or power ≥ 1.05) hard-gate until Copper density.
+- Damage stays on `CombatRules.ComputeDensityDamageMultiplier`. Deep dive: [MADRA_DENSITY.md](MADRA_DENSITY.md).
+
 ### Madra Fullness, Overcharge, Negative Deficit & Core Expansion
 - Each `PlayerCore` tracks both **current `Madra`** and **`MadraMax`**, plus **`CoreDensity`**.
 - **Overcharge (No Decay):** Players can cycle past `100%` MadraMax (overcharging). Overcharge persists (does **not** decay away) and stretches `MadraMax`.
@@ -81,7 +88,7 @@ Each core selects its active cycling technique inside the Character Paper Doll w
 
 Accessible via the **Cycling / Techniques toggle** inside the Character Paper Doll (`TechniqueCatalog.cs`, `TechniquePathAnalyzer.cs`, `TechniqueWeaver.cs`, `TechniqueEffectCatalog.cs`).
 
-**Deep dive (effects, fields, haulers, Flip, Condensed Stone, admin split):** [SACRED_ARTS_EFFECTS.md](SACRED_ARTS_EFFECTS.md).
+**Deep dive (effects, fields, haulers, Flip, Condensed Stone, admin split):** [SACRED_ARTS_EFFECTS.md](SACRED_ARTS_EFFECTS.md). **Cast cost / duration / range by density:** [MADRA_DENSITY.md](MADRA_DENSITY.md).
 
 - **4 Sacred Arts Pillars:**
   1. **Striker** — Paths extend down limbs (beams, blasts, flames, slashes). **Life** heals self (with overheal fragility), withers living foes, and nurtures living flora; weak vs non-living matter.
@@ -101,12 +108,21 @@ Accessible via the **Cycling / Techniques toggle** inside the Character Paper Do
 ## 4. 3D World, Rolling Terrain, Vital Aura & Inspect
 
 ### Sacred Valley zones, day/night & NPC homes
-- **Zones** (`SacredValleyZoneCatalog`): clan/school territories, border skirmish connectors, and the **Seven-Year Festival** grounds beside Wei — a circular white Orus-wood arena with clan seating, a four-school viewing box, and an open gathering plaza (not the half-year Spiritual Origin test). Always open year-round.
+Deep dive (extend clans/zones/teachers safely): [SACRED_VALLEY.md](SACRED_VALLEY.md).
+
+- **Zones** (`SacredValleyZoneCatalog`): clan/school territories, border skirmish connectors, and the **Seven-Year Festival** grounds beside Wei — a circular white Orus-wood arena with clan seating, a four-school viewing box, and an open gathering plaza (not the half-year Spiritual Origin test). Always open year-round. Travel via connection graph (`TravelToZone`).
 - **Starts:** Wei / Li / Kazan at create (Wei recommended & weighted if rolled); core stays Pure. Schools join mid-game. One primary faction only; `FactionReputationJson` tracks standing for return/switch (join quest or rep ≥ 25).
 - **Difficulty:** clan hearts safest; borders and school peaks scale hostile HP/damage up (`GetDangerMultiplier`).
-- **Teaching:** most techniques/Paths via lesson/join quests; some fee or found-book unlock (`UnlockedTeachIdsJson`) before `LearnFromNpc`.
+- **Teaching:** most techniques/Paths via lesson/join quests; some fee or found-book unlock (`UnlockedTeachIdsJson`) before `LearnFromNpc`. Discovery lists: `DiscoveredTechniqueIdsJson` / `DiscoveredCyclingIdsJson`.
 - **Day/night:** `TickEngine` advances `WorldTimeOfDayHours` (~20 real minutes per in-game day). Snapshots surface the clock on the player HUD (night tint); admins can set time under NPC tools.
 - **NPC schedules:** civilians Teach/work by day and **Sleep at `HomeX/Y`** at night (walk home before resting). Guards keep night patrol; vermin stay hostile.
+
+### Runes, soulsmithing & companions
+Deep dive: [RUNE_SOULSMITH_COMPANIONS.md](RUNE_SOULSMITH_COMPANIONS.md).
+
+- **Runes (U):** flat page practice (`RuneCatalog` / `TryPracticeRune`); high resonance discovers glyphs + `inscribe-rune-*` recipes; `DiscoveredRuneIdsJson`.
+- **Soulsmithing:** forms + dead matter + gems + Linking Rune → forge tools/prosthetics/hound core; prosthetic slots quest-unlocked (`body-slot-prosthetic-*`).
+- **Taming:** only flagged sacred beasts (`SacredBeastCatalog.CanBeTamed`). Wind Fox: near-defeat treat **or** 3 kindness gifts → `TamedWindFox` PackAnimal; Stone Lizard not tameable. Construct hound + fox share companion follow / combat harry.
 
 ### 3D `(X, Y, Z)` Geometry (`WorldMap.cs` + `WorldTile.cs`)
 - World structures are stored at `(ZoneId, TileX, TileY, Z)` where `Z` snaps to **0.25-unit** increments.
