@@ -15,6 +15,10 @@ public sealed record CharacterStateSnapshot(
     float Z,
     float Health,
     float MaxHealth,
+    float Hunger,
+    float MaxHunger,
+    float Thirst,
+    float MaxThirst,
     string CoreAspect,
     string? AttunementAspect,
     float AttunementProgress,
@@ -40,5 +44,6 @@ public sealed record CharacterStateSnapshot(
     IReadOnlyList<PlayerTechnique> Techniques,
     IReadOnlyList<PlayerSkill> Skills,
     string DiscoveredRecipesJson,
+    string QuestProgressJson,
     DateTime LastSeenAt,
     int NextVersion);

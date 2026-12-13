@@ -718,6 +718,63 @@ export interface WorldEntitySnapshot {
     maxHealth?: number;
 }
 
+export interface WorldNpcSnapshot {
+    npcId: string;
+    templateId: string;
+    name: string;
+    role: string;
+    zoneId: string;
+    x: number;
+    y: number;
+    z: number;
+    facingX: number;
+    facingY: number;
+    chunkX: number;
+    chunkY: number;
+    health: number;
+    maxHealth: number;
+    currentDuty: string;
+    isHostile: boolean;
+    canTalk: boolean;
+    offersShop: boolean;
+    iconGlyph: string;
+    colorHex: string;
+    isAlive: boolean;
+}
+
+export interface QuestLogEntrySnapshot {
+    questId: string;
+    title: string;
+    description: string;
+    kind: string;
+    status: string;
+    progress: number;
+    requiredCount: number;
+    giverName?: string | null;
+}
+
+export interface ShopOfferSnapshot {
+    itemDefinitionId: string;
+    itemName: string;
+    buyPriceScales: number;
+    sellPriceScales: number;
+    stockRemaining: number;
+}
+
+export interface NpcInteractResult {
+    success: boolean;
+    message: string;
+    npcId?: string | null;
+    npcName?: string | null;
+    role?: string | null;
+    offersShop?: boolean;
+    shopId?: string | null;
+    availableQuests?: QuestLogEntrySnapshot[] | null;
+    activeQuests?: QuestLogEntrySnapshot[] | null;
+    shopOffers?: ShopOfferSnapshot[] | null;
+    questLog?: QuestLogEntrySnapshot[] | null;
+}
+
 export interface WorldStateSnapshot {
     serverTick: number;
     zoneId: string;
@@ -735,6 +792,7 @@ export interface WorldStateSnapshot {
     terrainVertices?: TerrainVertexSnapshot[] | null;
     damageEvents?: DamageEventSnapshot[] | null;
     worldContainers?: WorldContainerSnapshot[] | null;
+    npcs?: WorldNpcSnapshot[] | null;
 }
 
 export interface WorldEntityView {

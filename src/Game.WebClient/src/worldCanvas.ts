@@ -14,6 +14,7 @@ import {
     WorldContainerSnapshot,
     WorldEntityView,
     WorldFieldEffectSnapshot,
+    WorldNpcSnapshot,
     WorldStateSnapshot,
     WorldTileSnapshot
 } from "./models.js";
@@ -141,8 +142,9 @@ export interface WorldHudElements {
 }
 
 interface InspectedTarget {
-    kind: "entity" | "construct" | "ruler" | "container" | "tile";
+    kind: "entity" | "npc" | "construct" | "ruler" | "container" | "tile";
     entityId?: string;
+    npcId?: string;
     constructId?: string;
     rulerZoneId?: string;
     containerId?: string;
@@ -213,6 +215,8 @@ export class WorldCanvasRenderer {
     private rulerZones: RulerZoneSnapshot[] = [];
     private worldFields: WorldFieldEffectSnapshot[] = [];
     private worldContainers: WorldContainerSnapshot[] = [];
+    private npcs: WorldNpcSnapshot[] = [];
+    private onTalkToNpc: ((npcId: string) => void) | null = null;
     private onOpenInventoryContainer: ((containerId: string) => void) | null = null;
     private onOpenCraftStation: ((station: { containerId: string; containerType: string; name: string }) => void) | null = null;
     private onPickupWorldItem: ((containerId: string) => Promise<void>) | null = null;
@@ -320,6 +324,10 @@ export class WorldCanvasRenderer {
         if (!isAdmin && this.buildModeKind === "admin") {
             this.setBuildMode(false);
         }
+    }
+
+    public setTalkToNpcHandler(handler: (npcId: string) => void): void {
+        this.onTalkToNpc = handler;
     }
 
     public setOpenInventoryHandler(handler: (containerId: string) => void): void {
@@ -635,6 +643,7 @@ export class WorldCanvasRenderer {
         this.worldTiles = snapshot.worldTiles ?? [];
         this.damageEvents = snapshot.damageEvents ?? [];
         this.worldContainers = snapshot.worldContainers ?? [];
+        this.npcs = snapshot.npcs ?? [];
         this.syncTerrainOverrides(snapshot.terrainVertices);
 
         const seenIds = new Set<string>();
@@ -1338,6 +1347,37 @@ export class WorldCanvasRenderer {
             return;
         }
 
+        // 1.25 NPCs (villagers, guards, vermin)
+        let bestNpc: WorldNpcSnapshot | null = null;
+        let bestNpcDist = 28;
+        for (const npc of this.npcs) {
+            if (!npc.isAlive) {
+                continue;
+            }
+            const nTerrainZ = this.getTerrainHeight(npc.x, npc.y);
+            if (!isWorldObjectVisible(npc.z, nTerrainZ, selfZ, selfTerrainZ, this.upperLayerVisibility)) {
+                continue;
+            }
+            const nx = this.worldToScreenX(npc.x, w);
+            const ny = this.worldToScreenY(npc.y, h, npc.z);
+            const d = Math.hypot(sx - nx, sy - ny);
+            if (d <= bestNpcDist) {
+                bestNpcDist = d;
+                bestNpc = npc;
+            }
+        }
+        if (bestNpc) {
+            this.inspectedTarget = {
+                kind: "npc",
+                npcId: bestNpc.npcId,
+                tileX: Math.floor(bestNpc.x),
+                tileY: Math.floor(bestNpc.y),
+                focusZ: bestNpc.z
+            };
+            this.renderInspectCard(true);
+            return;
+        }
+
         // 1.5 Check World Storage Containers (Chests, Carts, Pack Animals, ground drops)
         for (const wc of this.worldContainers) {
             const wcZ = wc.z ?? 0;
@@ -1538,6 +1578,54 @@ export class WorldCanvasRenderer {
 
             this.hud.inspectBody.innerHTML = "";
             this.hud.inspectBody.appendChild(this.buildKvGrid(rows));
+            return;
+        }
+
+        if (target.kind === "npc" && target.npcId) {
+            const npc = this.npcs.find((n) => n.npcId === target.npcId);
+            if (!npc || !npc.isAlive) {
+                this.clearInspectSelection();
+                return;
+            }
+            target.tileX = Math.floor(npc.x);
+            target.tileY = Math.floor(npc.y);
+            target.focusZ = npc.z;
+            const dist = localPlayer
+                ? Math.hypot(npc.x - localPlayer.renderX, npc.y - localPlayer.renderY)
+                : 0;
+            const key = `npc:${npc.npcId}:${npc.currentDuty}:${npc.health}:${npc.canTalk}:${npc.offersShop}`;
+            if (!force && key === this.lastInspectRenderKey) {
+                return;
+            }
+            this.lastInspectRenderKey = key;
+
+            this.hud.inspectCard.classList.remove("hidden");
+            this.hud.inspectTitle.textContent = npc.name;
+            this.hud.inspectBadge.textContent = npc.role;
+            this.hud.inspectBadge.className = npc.isHostile ? "badge badge-danger" : "badge badge-ok";
+
+            const rows: [string, string][] = [
+                ["Type", "NPC"],
+                ["Duty", npc.currentDuty],
+                ["Health", `${Math.round(npc.health)} / ${Math.round(npc.maxHealth)}`],
+                ["Distance", `${dist.toFixed(1)} units`]
+            ];
+            if (npc.offersShop) {
+                rows.push(["Trade", "Shop open"]);
+            }
+
+            this.hud.inspectBody.innerHTML = "";
+            this.hud.inspectBody.appendChild(this.buildKvGrid(rows));
+
+            if (npc.canTalk && this.onTalkToNpc) {
+                const talkBtn = document.createElement("button");
+                talkBtn.type = "button";
+                talkBtn.className = "btn-primary btn-compact";
+                talkBtn.textContent = npc.offersShop ? "Talk / Shop" : "Talk";
+                talkBtn.style.marginTop = "0.55rem";
+                talkBtn.addEventListener("click", () => this.onTalkToNpc!(npc.npcId));
+                this.hud.inspectBody.appendChild(talkBtn);
+            }
             return;
         }
 
@@ -2631,6 +2719,27 @@ export class WorldCanvasRenderer {
                         }
                     });
                 }
+            }
+
+            for (const npc of this.npcs) {
+                if (!npc.isAlive || Math.abs(Math.round(npc.z * 4) / 4 - layerZ) > 0.01) {
+                    continue;
+                }
+                const nTerrainZ = this.getTerrainHeight(npc.x, npc.y);
+                if (!isWorldObjectVisible(npc.z, nTerrainZ, selfZ, selfTerrainZ, upperStoryAlpha)) {
+                    continue;
+                }
+                const isOutdoorHill = isOutdoorSurfaceFlush(npc.z, nTerrainZ, selfZ, selfTerrainZ);
+                drawables.push({
+                    sortY: npc.y + 0.015,
+                    sortX: npc.x,
+                    draw: () => {
+                        ctx.save();
+                        ctx.globalAlpha = (isOutdoorHill || !isAbove) ? 1.0 : upperStoryAlpha;
+                        this.drawNpc(ctx, w, h, npc);
+                        ctx.restore();
+                    }
+                });
             }
 
             drawables.sort((a, b) => a.sortY - b.sortY || a.sortX - b.sortX);
@@ -3893,6 +4002,49 @@ export class WorldCanvasRenderer {
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
         ctx.fillText("Origin (0, 0)", ox, oy + 20);
+        ctx.restore();
+    }
+
+    private drawNpc(
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        npc: WorldNpcSnapshot
+    ): void {
+        const sx = this.worldToScreenX(npc.x, width);
+        const sy = this.worldToScreenY(npc.y, height, npc.z);
+        const radius = npc.isHostile ? 11 : 13;
+
+        ctx.save();
+        ctx.fillStyle = npc.colorHex || "#fbbf24";
+        ctx.strokeStyle = npc.isHostile ? "rgba(248, 113, 113, 0.95)" : "rgba(226, 232, 240, 0.85)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(sx, sy - 4, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#0f172a";
+        ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(npc.iconGlyph || "☺", sx, sy - 4);
+
+        ctx.fillStyle = "rgba(248, 250, 252, 0.92)";
+        ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+        ctx.textBaseline = "top";
+        ctx.fillText(npc.name, sx, sy + radius + 2);
+
+        if (npc.maxHealth > 0 && npc.health < npc.maxHealth) {
+            const ratio = Math.max(0, Math.min(1, npc.health / npc.maxHealth));
+            const barW = 28;
+            const barX = sx - barW / 2;
+            const barY = sy - radius - 12;
+            ctx.fillStyle = "rgba(15, 23, 42, 0.75)";
+            ctx.fillRect(barX, barY, barW, 4);
+            ctx.fillStyle = npc.isHostile ? "#f87171" : "#4ade80";
+            ctx.fillRect(barX, barY, barW * ratio, 4);
+        }
         ctx.restore();
     }
 

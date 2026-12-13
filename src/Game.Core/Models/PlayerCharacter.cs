@@ -191,6 +191,11 @@ public sealed class PlayerCharacter
     public string DiscoveredRecipesJson { get; set; } = "[]";
 
     /// <summary>
+    /// JSON array of quest progress rows (<see cref="PlayerQuestProgress"/>). Invisible quests stay Hidden until discovered.
+    /// </summary>
+    public string QuestProgressJson { get; set; } = "[]";
+
+    /// <summary>
     /// Ensures this character has at least one <see cref="PlayerCore"/> and returns the currently active core.
     /// </summary>
     public PlayerCore EnsureActiveCore()
@@ -316,6 +321,7 @@ public sealed class PlayerCharacter
         Techniques = Techniques.Select(t => t.Clone()).ToList(),
         Skills = Skills.Select(s => s.Clone()).ToList(),
         DiscoveredRecipesJson = DiscoveredRecipesJson,
+        QuestProgressJson = QuestProgressJson,
         Version = Version,
         CreatedAt = CreatedAt,
         LastSeenAt = LastSeenAt

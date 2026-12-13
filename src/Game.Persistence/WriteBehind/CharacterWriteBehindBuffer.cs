@@ -125,6 +125,10 @@ public sealed class CharacterWriteBehindBuffer
                 Z: cachedCopy.Z,
                 Health: cachedCopy.Health,
                 MaxHealth: cachedCopy.MaxHealth,
+                Hunger: cachedCopy.Hunger,
+                MaxHunger: cachedCopy.MaxHunger,
+                Thirst: cachedCopy.Thirst,
+                MaxThirst: cachedCopy.MaxThirst,
                 CoreAspect: cachedCopy.CoreAspect,
                 AttunementAspect: cachedCopy.AttunementAspect,
                 AttunementProgress: cachedCopy.AttunementProgress,
@@ -150,6 +154,7 @@ public sealed class CharacterWriteBehindBuffer
                 Techniques: cachedCopy.Techniques.Select(t => t.Clone()).ToArray(),
                 Skills: cachedCopy.Skills.Select(s => s.Clone()).ToArray(),
                 DiscoveredRecipesJson: cachedCopy.DiscoveredRecipesJson ?? "[]",
+                QuestProgressJson: cachedCopy.QuestProgressJson ?? "[]",
                 LastSeenAt: cachedCopy.LastSeenAt,
                 NextVersion: nextVersion);
 
@@ -291,9 +296,16 @@ public sealed class CharacterWriteBehindBuffer
                 entity.ActiveCoreId = snapshot.ActiveCoreId;
                 entity.CoreSplitRetentionRatio = snapshot.CoreSplitRetentionRatio;
                 entity.CoreSwitchStrainCost = snapshot.CoreSwitchStrainCost;
+                entity.Hunger = snapshot.Hunger;
+                entity.MaxHunger = snapshot.MaxHunger;
+                entity.Thirst = snapshot.Thirst;
+                entity.MaxThirst = snapshot.MaxThirst;
                 entity.DiscoveredRecipesJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredRecipesJson)
                     ? "[]"
                     : snapshot.DiscoveredRecipesJson;
+                entity.QuestProgressJson = string.IsNullOrWhiteSpace(snapshot.QuestProgressJson)
+                    ? "[]"
+                    : snapshot.QuestProgressJson;
                 entity.LastSeenAt = snapshot.LastSeenAt;
                 entity.Version = snapshot.NextVersion;
 

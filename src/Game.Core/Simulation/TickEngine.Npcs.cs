@@ -1,0 +1,885 @@
+using Game.Core.Models;
+using Game.Core.Spatial;
+
+namespace Game.Core.Simulation;
+
+/// <summary>
+/// NPC duties, quests (including anti-wiki invisible), citizen-home guards, and shop trading.
+/// </summary>
+public sealed partial class TickEngine
+{
+    public const float NpcInteractReach = 3.2f;
+    public const float NpcRespawnSeconds = 45f;
+    private const float WorldDaySeconds = 1200f; // 20 min real ≈ 1 in-game day for readable schedules
+
+    private readonly Dictionary<Guid, NpcActor> _npcs = new();
+    private readonly Dictionary<Guid, float> _vandalismByCharacter = new();
+    private readonly Dictionary<string, Dictionary<string, int>> _shopStock = new(StringComparer.OrdinalIgnoreCase);
+    private float _worldTimeOfDayHours = 9f; // start mid-morning
+
+    private void InitializeStarterNpcsLocked()
+    {
+        if (_npcs.Count > 0)
+        {
+            return;
+        }
+
+        foreach (var def in NpcCatalog.BuildStarterValleyNpcs())
+        {
+            _npcs[def.Id] = NpcCatalog.CreateActor(def);
+        }
+
+        foreach (var shop in ShopCatalog.AllShops)
+        {
+            var stock = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var line in shop.Stock)
+            {
+                stock[line.ItemDefinitionId] = line.StockQuantity;
+            }
+
+            _shopStock[shop.Id] = stock;
+        }
+    }
+
+    /// <summary>Test/admin helper: replace the live NPC roster.</summary>
+    public void LoadNpcs(IEnumerable<NpcDefinition> definitions)
+    {
+        ArgumentNullException.ThrowIfNull(definitions);
+        lock (_simLock)
+        {
+            _npcs.Clear();
+            foreach (var def in definitions)
+            {
+                _npcs[def.Id] = NpcCatalog.CreateActor(def);
+            }
+        }
+    }
+
+    public IReadOnlyList<WorldNpcSnapshot> GetNpcSnapshots()
+    {
+        lock (_simLock)
+        {
+            return _npcs.Values.Select(n => n.ToSnapshot()).ToArray();
+        }
+    }
+
+    public float GetWorldTimeOfDayHours()
+    {
+        lock (_simLock)
+        {
+            return _worldTimeOfDayHours;
+        }
+    }
+
+    public void SetWorldTimeOfDayHours(float hours)
+    {
+        lock (_simLock)
+        {
+            var h = hours % 24f;
+            if (h < 0f)
+            {
+                h += 24f;
+            }
+
+            _worldTimeOfDayHours = h;
+            RefreshNpcDutiesLocked();
+        }
+    }
+
+    private void StepNpcsLocked(float dt)
+    {
+        InitializeStarterNpcsLocked();
+
+        _worldTimeOfDayHours = (_worldTimeOfDayHours + (dt / WorldDaySeconds) * 24f) % 24f;
+        if (_worldTimeOfDayHours < 0f)
+        {
+            _worldTimeOfDayHours += 24f;
+        }
+
+        // Decay vandalism scores.
+        if (_vandalismByCharacter.Count > 0)
+        {
+            foreach (var id in _vandalismByCharacter.Keys.ToArray())
+            {
+                var next = GuardRules.DecayScore(_vandalismByCharacter[id], dt);
+                if (next <= 0.05f)
+                {
+                    _vandalismByCharacter.Remove(id);
+                }
+                else
+                {
+                    _vandalismByCharacter[id] = next;
+                }
+            }
+        }
+
+        RefreshNpcDutiesLocked();
+
+        foreach (var npc in _npcs.Values)
+        {
+            if (npc.RespawnSecondsRemaining > 0f)
+            {
+                npc.RespawnSecondsRemaining = MathF.Max(0f, npc.RespawnSecondsRemaining - dt);
+                if (npc.RespawnSecondsRemaining <= 0f)
+                {
+                    npc.Health = npc.MaxHealth;
+                    npc.X = npc.HomeX;
+                    npc.Y = npc.HomeY;
+                    npc.Z = npc.HomeZ;
+                    npc.AggroCharacterId = null;
+                }
+
+                continue;
+            }
+
+            if (npc.AttackCooldownRemaining > 0f)
+            {
+                npc.AttackCooldownRemaining = MathF.Max(0f, npc.AttackCooldownRemaining - dt);
+            }
+
+            if (npc.AggroCharacterId is Guid aggroId)
+            {
+                StepGuardAggroLocked(npc, aggroId, dt);
+                continue;
+            }
+
+            if (string.Equals(npc.Role, NpcRoles.Vermin, StringComparison.OrdinalIgnoreCase) &&
+                npc.IsHostile)
+            {
+                StepHostileVerminLocked(npc, dt);
+                continue;
+            }
+
+            NpcDutyRules.StepTowardTarget(npc, dt);
+        }
+    }
+
+    private void RefreshNpcDutiesLocked()
+    {
+        foreach (var npc in _npcs.Values)
+        {
+            if (npc.AggroCharacterId.HasValue || npc.RespawnSecondsRemaining > 0f)
+            {
+                continue;
+            }
+
+            var entry = NpcDutyRules.ResolveScheduleEntry(npc.Schedule, _worldTimeOfDayHours);
+            if (entry is not null)
+            {
+                NpcDutyRules.ApplyDutyTargets(npc, entry);
+            }
+        }
+    }
+
+    private void StepGuardAggroLocked(NpcActor npc, Guid aggroCharacterId, float dt)
+    {
+        SimulatedPlayer? target = null;
+        foreach (var player in _players.Values)
+        {
+            if (player.Character.Id == aggroCharacterId)
+            {
+                target = player;
+                break;
+            }
+        }
+
+        if (target is null ||
+            target.RespawnSecondsRemaining > 0f ||
+            !string.Equals(target.Character.ZoneId, npc.ZoneId, StringComparison.OrdinalIgnoreCase))
+        {
+            npc.AggroCharacterId = null;
+            return;
+        }
+
+        if (!GuardRules.ShouldAggro(GetVandalismScoreLocked(aggroCharacterId)))
+        {
+            npc.AggroCharacterId = null;
+            return;
+        }
+
+        npc.CurrentDuty = NpcDutyKinds.Patrol;
+        npc.TargetX = target.Character.X;
+        npc.TargetY = target.Character.Y;
+        npc.TargetZ = target.Character.Z;
+        NpcDutyRules.StepTowardTarget(npc, dt, GuardRules.GuardChaseSpeed);
+
+        var dx = target.Character.X - npc.X;
+        var dy = target.Character.Y - npc.Y;
+        var dist = MathF.Sqrt(dx * dx + dy * dy);
+        if (dist <= GuardRules.GuardAttackRange && npc.AttackCooldownRemaining <= 0f)
+        {
+            ApplyDamageToPlayerLocked(
+                target,
+                AuraAspects.Force,
+                GuardRules.GuardAttackDamage,
+                casterCoreDensity: 40f,
+                powerMultiplier: 1f,
+                aspectPotency: 1f,
+                DateTime.UtcNow);
+            npc.AttackCooldownRemaining = GuardRules.GuardAttackCooldown;
+        }
+    }
+
+    private void StepHostileVerminLocked(NpcActor npc, float dt)
+    {
+        // Idle wander near home; bite if a player gets too close.
+        SimulatedPlayer? nearest = null;
+        var best = 4.5f;
+        foreach (var player in _players.Values)
+        {
+            if (player.RespawnSecondsRemaining > 0f ||
+                !string.Equals(player.Character.ZoneId, npc.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(player.Character.Z - npc.Z) > 0.9f)
+            {
+                continue;
+            }
+
+            var dx = player.Character.X - npc.X;
+            var dy = player.Character.Y - npc.Y;
+            var dist = MathF.Sqrt(dx * dx + dy * dy);
+            if (dist < best)
+            {
+                best = dist;
+                nearest = player;
+            }
+        }
+
+        if (nearest is not null && best < 3.5f)
+        {
+            npc.TargetX = nearest.Character.X;
+            npc.TargetY = nearest.Character.Y;
+            npc.TargetZ = nearest.Character.Z;
+            NpcDutyRules.StepTowardTarget(npc, dt, 1.8f);
+            if (best <= 1.2f && npc.AttackCooldownRemaining <= 0f)
+            {
+                ApplyDamageToPlayerLocked(
+                    nearest,
+                    AuraAspects.Force,
+                    baseDamage: 6f,
+                    casterCoreDensity: 10f,
+                    powerMultiplier: 1f,
+                    aspectPotency: 1f,
+                    DateTime.UtcNow);
+                npc.AttackCooldownRemaining = 1.4f;
+            }
+        }
+        else
+        {
+            npc.TargetX = npc.HomeX;
+            npc.TargetY = npc.HomeY;
+            npc.TargetZ = npc.HomeZ;
+            NpcDutyRules.StepTowardTarget(npc, dt, 0.9f);
+        }
+    }
+
+    private float GetVandalismScoreLocked(Guid characterId) =>
+        _vandalismByCharacter.TryGetValue(characterId, out var score) ? score : 0f;
+
+    private void RegisterHomeVandalismLocked(SimulatedPlayer? striker, WorldTile tile, bool destroyed)
+    {
+        if (striker is null)
+        {
+            return;
+        }
+
+        if (!GuardRules.IsInsideHome(
+                NpcCatalog.SacredPavilionHome,
+                tile.ZoneId,
+                tile.TileX + 0.5f,
+                tile.TileY + 0.5f,
+                tile.Z))
+        {
+            return;
+        }
+
+        // Only structure tiles count as vandalism (not outdoor flora props).
+        if (!IsStructureTile(tile.TileType))
+        {
+            return;
+        }
+
+        var id = striker.Character.Id;
+        var next = GuardRules.ApplyStructureDamage(GetVandalismScoreLocked(id), destroyed);
+        _vandalismByCharacter[id] = next;
+
+        if (!GuardRules.ShouldAggro(next))
+        {
+            return;
+        }
+
+        foreach (var npc in _npcs.Values)
+        {
+            if (!string.Equals(npc.Role, NpcRoles.Guard, StringComparison.OrdinalIgnoreCase) ||
+                npc.RespawnSecondsRemaining > 0f ||
+                !string.Equals(npc.ZoneId, tile.ZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            npc.AggroCharacterId = id;
+        }
+    }
+
+    private static bool IsStructureTile(string tileType) =>
+        tileType is WorldTileTypes.StoneWall or WorldTileTypes.WoodWall or WorldTileTypes.StoneFloor
+            or WorldTileTypes.WoodFloor or WorldTileTypes.Railing
+            or WorldTileTypes.StairsNorth or WorldTileTypes.StairsSouth
+            or WorldTileTypes.StairsEast or WorldTileTypes.StairsWest;
+
+    private void ApplyDamageToNpcsAlongRayLocked(
+        SimulatedPlayer caster,
+        PlayerCore casterCore,
+        string attackAspect,
+        float baseDamage,
+        float powerMultiplier,
+        float aspectPotency,
+        float dirX,
+        float dirY,
+        float clippedRange,
+        DateTime now,
+        string? physicalDamageType)
+    {
+        var ch = caster.Character;
+        foreach (var npc in _npcs.Values)
+        {
+            if (npc.RespawnSecondsRemaining > 0f ||
+                npc.Health <= 0.05f ||
+                !string.Equals(npc.ZoneId, ch.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(npc.Z - ch.Z) > 0.85f)
+            {
+                continue;
+            }
+
+            var toX = npc.X - ch.X;
+            var toY = npc.Y - ch.Y;
+            var proj = toX * dirX + toY * dirY;
+            if (proj < 0.1f || proj > clippedRange + 0.35f)
+            {
+                continue;
+            }
+
+            var perpX = toX - dirX * proj;
+            var perpY = toY - dirY * proj;
+            if (perpX * perpX + perpY * perpY <= 0.65f * 0.65f)
+            {
+                ApplyDamageToNpcLocked(
+                    npc,
+                    caster,
+                    attackAspect,
+                    baseDamage,
+                    casterCore.CoreDensity,
+                    powerMultiplier,
+                    aspectPotency,
+                    now,
+                    physicalDamageType);
+            }
+        }
+    }
+
+    private void ApplyDamageToNpcsInAreaLocked(
+        Guid? casterCharacterId,
+        string zoneId,
+        float centerX,
+        float centerY,
+        float centerZ,
+        float radius,
+        string attackAspect,
+        float baseDamage,
+        float casterCoreDensity,
+        float powerMultiplier,
+        float aspectPotency,
+        DateTime now,
+        string? physicalDamageType,
+        SimulatedPlayer? caster)
+    {
+        foreach (var npc in _npcs.Values)
+        {
+            if (npc.RespawnSecondsRemaining > 0f ||
+                npc.Health <= 0.05f ||
+                !string.Equals(npc.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase) ||
+                MathF.Abs(npc.Z - centerZ) > 0.95f)
+            {
+                continue;
+            }
+
+            var dx = npc.X - centerX;
+            var dy = npc.Y - centerY;
+            if (dx * dx + dy * dy > radius * radius)
+            {
+                continue;
+            }
+
+            ApplyDamageToNpcLocked(
+                npc,
+                caster,
+                attackAspect,
+                baseDamage,
+                casterCoreDensity,
+                powerMultiplier,
+                aspectPotency,
+                now,
+                physicalDamageType);
+        }
+    }
+
+    private void ApplyDamageToNpcLocked(
+        NpcActor npc,
+        SimulatedPlayer? caster,
+        string attackAspect,
+        float baseDamage,
+        float casterCoreDensity,
+        float powerMultiplier,
+        float aspectPotency,
+        DateTime now,
+        string? physicalDamageType)
+    {
+        var (damage, effTag) = CombatRules.ComputeDamage(
+            baseDamage,
+            casterCoreDensity,
+            powerMultiplier,
+            aspectPotency,
+            attackAspect,
+            DamageTargetMaterial.Player,
+            tuning: _tuning,
+            physicalDamageType: physicalDamageType);
+
+        npc.Health = MathF.Max(0f, npc.Health - damage);
+        EmitDamageEventLocked(npc.ZoneId, npc.X, npc.Y, npc.Z + 0.4f, damage, attackAspect, "Npc", effTag);
+
+        // Attacking a guard or citizen sparks light vandalism / hostility.
+        if (caster is not null &&
+            (string.Equals(npc.Role, NpcRoles.Guard, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(npc.Role, NpcRoles.Villager, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(npc.Role, NpcRoles.Farmer, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(npc.Role, NpcRoles.Crafter, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(npc.Role, NpcRoles.Merchant, StringComparison.OrdinalIgnoreCase)))
+        {
+            var id = caster.Character.Id;
+            _vandalismByCharacter[id] = GetVandalismScoreLocked(id) + GuardRules.DamagePoints;
+            foreach (var guard in _npcs.Values)
+            {
+                if (string.Equals(guard.Role, NpcRoles.Guard, StringComparison.OrdinalIgnoreCase) &&
+                    guard.RespawnSecondsRemaining <= 0f)
+                {
+                    guard.AggroCharacterId = id;
+                }
+            }
+        }
+
+        if (npc.Health > 0.05f)
+        {
+            return;
+        }
+
+        npc.Health = 0f;
+        npc.RespawnSecondsRemaining = NpcRespawnSeconds;
+        npc.AggroCharacterId = null;
+
+        if (caster is not null &&
+            QuestRules.TryRegisterKill(caster.Character, npc.TemplateId, out var celebration))
+        {
+            caster.IsDirtyForPersistence = true;
+            if (!string.IsNullOrWhiteSpace(celebration))
+            {
+                EnqueueCelebrationLocked(caster, "Quest", "Quest Progress", celebration!);
+            }
+        }
+    }
+
+    private List<WorldNpcSnapshot> GetVisibleNpcsLocked(SimulatedPlayer viewer, int perceptionRadius)
+    {
+        InitializeStarterNpcsLocked();
+        var list = new List<WorldNpcSnapshot>();
+        foreach (var npc in _npcs.Values)
+        {
+            if (!string.Equals(npc.ZoneId, viewer.Character.ZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!npc.Chunk.IsWithinNeighborhood(viewer.CurrentChunk, perceptionRadius))
+            {
+                continue;
+            }
+
+            list.Add(npc.ToSnapshot());
+        }
+
+        return list;
+    }
+
+    public NpcInteractResult TalkToNpc(string connectionId, Guid npcId)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return new NpcInteractResult(false, "No active character session.");
+            }
+
+            InitializeStarterNpcsLocked();
+            if (!_npcs.TryGetValue(npcId, out var npc) ||
+                npc.RespawnSecondsRemaining > 0f ||
+                !npc.CanTalk)
+            {
+                return new NpcInteractResult(false, "Nobody answers.");
+            }
+
+            if (!string.Equals(npc.ZoneId, player.Character.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+                !IsWithinNpcReach(player.Character, npc))
+            {
+                return new NpcInteractResult(false, "Too far to talk.");
+            }
+
+            var available = new List<QuestLogEntrySnapshot>();
+            var active = new List<QuestLogEntrySnapshot>();
+            foreach (var questId in npc.OfferedQuestIds)
+            {
+                var def = QuestCatalog.Get(questId);
+                if (def is null || def.IsInvisible)
+                {
+                    continue; // Never advertise invisible quests.
+                }
+
+                var rows = QuestCatalog.ParseProgress(player.Character.QuestProgressJson);
+                var row = rows.FirstOrDefault(r =>
+                    string.Equals(r.QuestId, questId, StringComparison.OrdinalIgnoreCase));
+                var status = row?.Status ?? QuestStatuses.Available;
+                var progress = row?.Progress ?? 0;
+                var snap = new QuestLogEntrySnapshot(
+                    questId,
+                    def.Title,
+                    def.Description,
+                    def.Kind,
+                    status,
+                    progress,
+                    def.RequiredCount,
+                    npc.Name);
+
+                if (string.Equals(status, QuestStatuses.Active, StringComparison.OrdinalIgnoreCase))
+                {
+                    active.Add(snap);
+                }
+                else if (!string.Equals(status, QuestStatuses.Completed, StringComparison.OrdinalIgnoreCase))
+                {
+                    available.Add(snap);
+                }
+            }
+
+            IReadOnlyList<ShopOfferSnapshot>? offers = null;
+            if (npc.OffersShop && !string.IsNullOrWhiteSpace(npc.ShopId) &&
+                ShopCatalog.Get(npc.ShopId) is { } shop)
+            {
+                EnsureShopStockLocked(shop);
+                offers = ShopRules.BuildOffers(
+                    shop,
+                    id => _itemCatalog.TryGetValue(id, out var def) ? def.Name : id,
+                    _shopStock[shop.Id]);
+            }
+
+            return new NpcInteractResult(
+                Success: true,
+                Message: npc.Greeting,
+                NpcId: npc.Id,
+                NpcName: npc.Name,
+                Role: npc.Role,
+                OffersShop: npc.OffersShop,
+                ShopId: npc.ShopId,
+                AvailableQuests: available,
+                ActiveQuests: active,
+                ShopOffers: offers,
+                QuestLog: QuestRules.BuildVisibleQuestLog(
+                    player.Character,
+                    templateId => _npcs.Values.FirstOrDefault(n =>
+                        string.Equals(n.TemplateId, templateId, StringComparison.OrdinalIgnoreCase))?.Name));
+        }
+    }
+
+    public NpcInteractResult AcceptNpcQuest(string connectionId, Guid npcId, string questId)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return new NpcInteractResult(false, "No active character session.");
+            }
+
+            InitializeStarterNpcsLocked();
+            if (!_npcs.TryGetValue(npcId, out var npc) || !IsWithinNpcReach(player.Character, npc))
+            {
+                return new NpcInteractResult(false, "Too far.");
+            }
+
+            if (!npc.OfferedQuestIds.Any(q => string.Equals(q, questId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return new NpcInteractResult(false, "They are not offering that.");
+            }
+
+            if (!QuestRules.TryAccept(player.Character, questId, out var message, out _))
+            {
+                return new NpcInteractResult(false, message, npc.Id, npc.Name, npc.Role);
+            }
+
+            player.IsDirtyForPersistence = true;
+            return new NpcInteractResult(true, message, npc.Id, npc.Name, npc.Role);
+        }
+    }
+
+    public NpcInteractResult TurnInNpcQuest(string connectionId, Guid npcId, string questId)
+    {
+        lock (_simLock)
+        {
+            return TurnInNpcQuestLocked(connectionId, npcId, questId);
+        }
+    }
+
+    private NpcInteractResult TurnInNpcQuestLocked(string connectionId, Guid npcId, string questId)
+    {
+        if (!_players.TryGetValue(connectionId, out var player))
+        {
+            return new NpcInteractResult(false, "No active character session.");
+        }
+
+        InitializeStarterNpcsLocked();
+        if (!_npcs.TryGetValue(npcId, out var npc) || !IsWithinNpcReach(player.Character, npc))
+        {
+            return new NpcInteractResult(false, "Too far.");
+        }
+
+        var def = QuestCatalog.Get(questId);
+        if (def is null)
+        {
+            return new NpcInteractResult(false, "Unknown quest.");
+        }
+
+        // Invisible turn-ins allowed at the silent giver even though never offered in UI.
+        var isOffered = npc.OfferedQuestIds.Any(q =>
+            string.Equals(q, questId, StringComparison.OrdinalIgnoreCase));
+        var isInvisibleHere = def.IsInvisible &&
+            string.Equals(def.GiverNpcTemplateId, npc.TemplateId, StringComparison.OrdinalIgnoreCase);
+        if (!isOffered && !isInvisibleHere)
+        {
+            return new NpcInteractResult(false, "They cannot settle that task.");
+        }
+
+        var inv = InventoryForLocked(player);
+        bool Spend(string itemId, int qty) => inv.TrySpend(itemId, qty).Success;
+        bool GrantItem(string itemId, int qty) =>
+            inv.TryDeposit(itemId, qty, player.Character.X, player.Character.Y, player.Character.Z).Success;
+        bool GrantScales(int qty) =>
+            inv.TryDeposit(ShopCatalog.CurrencyItemId, qty, player.Character.X, player.Character.Y, player.Character.Z).Success;
+
+        string message;
+        var ok = false;
+        var newlyDiscovered = false;
+        if (string.Equals(def.Kind, QuestKinds.Kill, StringComparison.OrdinalIgnoreCase))
+        {
+            ok = QuestRules.TryCompleteKillQuest(player.Character, def, GrantItem, GrantScales, out message);
+        }
+        else
+        {
+            ok = QuestRules.TryDeliver(
+                player.Character,
+                def,
+                Spend,
+                GrantItem,
+                GrantScales,
+                out message,
+                out newlyDiscovered);
+        }
+
+        if (!ok)
+        {
+            return new NpcInteractResult(false, message, npc.Id, npc.Name, npc.Role);
+        }
+
+        player.IsDirtyForPersistence = true;
+        if (newlyDiscovered || def.IsInvisible)
+        {
+            EnqueueCelebrationLocked(player, "Quest", def.Title, message);
+        }
+        else
+        {
+            EnqueueCelebrationLocked(player, "Quest", "Quest Complete", message);
+        }
+
+        return new NpcInteractResult(true, message, npc.Id, npc.Name, npc.Role);
+    }
+
+    /// <summary>
+    /// Silent gift path for invisible deliver quests (and optional visible deliver turn-in without quest id).
+    /// </summary>
+    public NpcInteractResult OfferGiftToNpc(string connectionId, Guid npcId, string itemDefinitionId, int quantity)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return new NpcInteractResult(false, "No active character session.");
+            }
+
+            InitializeStarterNpcsLocked();
+            if (!_npcs.TryGetValue(npcId, out var npc) || !IsWithinNpcReach(player.Character, npc))
+            {
+                return new NpcInteractResult(false, "Too far.");
+            }
+
+            // Prefer matching an invisible deliver quest at this giver.
+            foreach (var def in QuestCatalog.GetOfferedByTemplate(npc.TemplateId))
+            {
+                if (!def.IsInvisible ||
+                    !string.Equals(def.DeliverItemDefinitionId, itemDefinitionId, StringComparison.OrdinalIgnoreCase) ||
+                    quantity < def.RequiredCount)
+                {
+                    continue;
+                }
+
+                return TurnInNpcQuestLocked(connectionId, npcId, def.Id);
+            }
+
+            return new NpcInteractResult(false, $"{npc.Name} has no use for that right now.");
+        }
+    }
+
+    public InventoryActionResult ShopBuy(string connectionId, Guid npcId, string itemDefinitionId, int quantity)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return new InventoryActionResult(false, "No active character session.", null);
+            }
+
+            InitializeStarterNpcsLocked();
+            if (!_npcs.TryGetValue(npcId, out var npc) ||
+                !npc.OffersShop ||
+                string.IsNullOrWhiteSpace(npc.ShopId) ||
+                !IsWithinNpcReach(player.Character, npc))
+            {
+                return new InventoryActionResult(false, "No shop here.", BuildInventorySnapshotLocked(player));
+            }
+
+            var shop = ShopCatalog.Get(npc.ShopId);
+            if (shop is null)
+            {
+                return new InventoryActionResult(false, "Shop missing.", BuildInventorySnapshotLocked(player));
+            }
+
+            EnsureShopStockLocked(shop);
+            var inv = InventoryForLocked(player);
+            var ok = ShopRules.TryBuy(
+                shop,
+                itemDefinitionId,
+                quantity,
+                _shopStock[shop.Id],
+                (id, qty) => inv.TrySpend(id, qty).Success,
+                (id, qty) => inv.TryDeposit(id, qty, player.Character.X, player.Character.Y, player.Character.Z).Success,
+                out var message);
+
+            if (ok)
+            {
+                player.IsDirtyForPersistence = true;
+            }
+
+            return new InventoryActionResult(ok, message, BuildInventorySnapshotLocked(player));
+        }
+    }
+
+    public InventoryActionResult ShopSell(string connectionId, Guid npcId, string itemDefinitionId, int quantity)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return new InventoryActionResult(false, "No active character session.", null);
+            }
+
+            InitializeStarterNpcsLocked();
+            if (!_npcs.TryGetValue(npcId, out var npc) ||
+                !npc.OffersShop ||
+                string.IsNullOrWhiteSpace(npc.ShopId) ||
+                !IsWithinNpcReach(player.Character, npc))
+            {
+                return new InventoryActionResult(false, "No shop here.", BuildInventorySnapshotLocked(player));
+            }
+
+            var shop = ShopCatalog.Get(npc.ShopId);
+            if (shop is null)
+            {
+                return new InventoryActionResult(false, "Shop missing.", BuildInventorySnapshotLocked(player));
+            }
+
+            EnsureShopStockLocked(shop);
+            var inv = InventoryForLocked(player);
+            var ok = ShopRules.TrySell(
+                shop,
+                itemDefinitionId,
+                quantity,
+                _shopStock[shop.Id],
+                (id, qty) => inv.TrySpend(id, qty).Success,
+                (id, qty) => inv.TryDeposit(id, qty, player.Character.X, player.Character.Y, player.Character.Z).Success,
+                out var message);
+
+            if (ok)
+            {
+                player.IsDirtyForPersistence = true;
+            }
+
+            return new InventoryActionResult(ok, message, BuildInventorySnapshotLocked(player));
+        }
+    }
+
+    public IReadOnlyList<QuestLogEntrySnapshot> GetQuestLog(string connectionId)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return Array.Empty<QuestLogEntrySnapshot>();
+            }
+
+            InitializeStarterNpcsLocked();
+            return QuestRules.BuildVisibleQuestLog(
+                player.Character,
+                templateId => _npcs.Values.FirstOrDefault(n =>
+                    string.Equals(n.TemplateId, templateId, StringComparison.OrdinalIgnoreCase))?.Name);
+        }
+    }
+
+    public float GetVandalismScoreForTests(Guid characterId)
+    {
+        lock (_simLock)
+        {
+            return GetVandalismScoreLocked(characterId);
+        }
+    }
+
+    private void EnsureShopStockLocked(ShopDefinition shop)
+    {
+        if (_shopStock.ContainsKey(shop.Id))
+        {
+            return;
+        }
+
+        var stock = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in shop.Stock)
+        {
+            stock[line.ItemDefinitionId] = line.StockQuantity;
+        }
+
+        _shopStock[shop.Id] = stock;
+    }
+
+    private static bool IsWithinNpcReach(PlayerCharacter ch, NpcActor npc)
+    {
+        if (!string.Equals(ch.ZoneId, npc.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+            MathF.Abs(ch.Z - npc.Z) > 1.25f)
+        {
+            return false;
+        }
+
+        var dx = ch.X - npc.X;
+        var dy = ch.Y - npc.Y;
+        return dx * dx + dy * dy <= NpcInteractReach * NpcInteractReach;
+    }
+}

@@ -184,6 +184,7 @@
                 <button type="button" id="btn-open-inventory" class="btn-secondary" title="Open Multi-Container Inventory (I)">Bag (I)</button>
                 <button type="button" id="btn-open-skills" class="btn-secondary" title="Open trade skills tree (K)">Skills (K)</button>
                 <button type="button" id="btn-open-craft" class="btn-secondary" title="Open mundane craft book (R)">Craft (R)</button>
+                <button type="button" id="btn-open-quests" class="btn-secondary" title="Open quest log (J)">Quests (J)</button>
                 <button type="button" id="btn-open-character" class="btn-primary">Character (C)</button>
                 <button type="button" id="world-leave-btn" class="btn-danger">Leave World</button>
             </div>
@@ -657,6 +658,45 @@
                 </div>
                 <p id="craft-feedback" class="feedback"></p>
                 <div id="craft-list" class="craft-list"></div>
+            </div>
+        </div>
+
+        <!-- NPC talk / shop / quests -->
+        <div id="npc-modal" class="char-modal craft-modal hidden" role="dialog" aria-modal="true" aria-labelledby="npc-modal-title">
+            <div class="char-modal-card craft-modal-card">
+                <div class="char-modal-header">
+                    <div class="char-modal-title-group">
+                        <h2 id="npc-modal-title">NPC</h2>
+                        <span id="npc-modal-role" class="badge badge-muted">Villager</span>
+                    </div>
+                    <div class="char-modal-header-actions">
+                        <button type="button" id="btn-close-npc" class="btn-secondary btn-compact">Close</button>
+                    </div>
+                </div>
+                <p id="npc-greeting" class="feedback"></p>
+                <div id="npc-quest-section" class="craft-list"></div>
+                <div id="npc-shop-section" class="craft-list"></div>
+                <div id="npc-gift-section" class="craft-list hidden">
+                    <button type="button" id="btn-npc-gift-wood" class="btn-secondary btn-compact">Offer 5× Cut Wood</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Visible quest log (anti-wiki: hidden quests omitted) -->
+        <div id="quest-modal" class="char-modal craft-modal hidden" role="dialog" aria-modal="true" aria-labelledby="quest-modal-title">
+            <div class="char-modal-card craft-modal-card">
+                <div class="char-modal-header">
+                    <div class="char-modal-title-group">
+                        <h2 id="quest-modal-title">Quests</h2>
+                        <span class="badge badge-muted">Known tasks only</span>
+                    </div>
+                    <div class="char-modal-header-actions">
+                        <button type="button" id="btn-refresh-quests" class="btn-secondary btn-compact">Refresh</button>
+                        <button type="button" id="btn-close-quests" class="btn-secondary btn-compact">Close</button>
+                    </div>
+                </div>
+                <p id="quest-feedback" class="feedback"></p>
+                <div id="quest-list" class="craft-list"></div>
             </div>
         </div>
 
