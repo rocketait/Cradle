@@ -2499,29 +2499,26 @@ public sealed partial class TickEngine
                 var dueForTileDrip = hasPendingTiles
                     && (player.LastTileDripTick <= 0 || tick - player.LastTileDripTick >= dripInterval);
 
-                // Hot state on cadence; tile drips on a separate (often slower) cadence so Low/Mid don't saturate Ping.
+                // Hot and tile drips are independent messages: hot stays lean (no tile bytes),
+                // drips carry stream slices. Both may fire on the same sim tick.
                 if (!dueForHotState && !dueForTileDrip)
                 {
                     continue;
                 }
 
-                WorldStateSnapshot snap;
                 if (dueForHotState)
                 {
-                    snap = BuildSnapshotLocked(player, tick, forceStaticGeometry: false, netSendStride: stride);
+                    var hot = BuildSnapshotLocked(player, tick, forceStaticGeometry: false, netSendStride: stride);
                     player.LastNetSendTick = tick;
-                    if (snap.TileStream is not null)
-                    {
-                        player.LastTileDripTick = tick;
-                    }
-                }
-                else
-                {
-                    snap = BuildTileDripSnapshotLocked(player, tick);
-                    player.LastTileDripTick = tick;
+                    results.Add((player.Session.ConnectionId, hot));
                 }
 
-                results.Add((player.Session.ConnectionId, snap));
+                if (dueForTileDrip && player.PendingTileChunks.Count > 0)
+                {
+                    var drip = BuildTileDripSnapshotLocked(player, tick);
+                    player.LastTileDripTick = tick;
+                    results.Add((player.Session.ConnectionId, drip));
+                }
             }
 
             return results;
@@ -5501,8 +5498,9 @@ public sealed partial class TickEngine
         WorldTileStreamInfo? tileStream = null;
         if (viewer.PendingTileChunks.Count > 0 && !neighborhoodChanged && !forceStaticGeometry)
         {
-            // Finish the current generation before starting another full stream.
-            (visibleTiles, tileStream) = DequeueTileChunkLocked(viewer);
+            // Tick-driven hot packets never dequeue tile slices — drips own the bytes.
+            // Still allow tiny dirty patches (flora/combat) alongside an in-flight stream.
+            visibleTiles = TakeTilePatchesForViewerLocked(viewer, ruleSet.PerceptionChunkRadius);
         }
         else if (wantFullTileStream)
         {
@@ -5529,10 +5527,7 @@ public sealed partial class TickEngine
             viewer.LastStaticGeometryVersion = _worldGeometryVersion;
             viewer.LastStaticGeometryTick = tick;
             viewer.LastTilePatchEpoch = _tilePatchEpoch;
-            // Never attach the first tile slice to a fat hot open (SelfCore/NPCs/entities) —
-            // open with stream header only; drips carry the tiles.
-            // Hub force-replies keep the first slice attached so build/break feel immediate;
-            // tick-driven opens stay header-only so SelfCore/NPCs don't share the wire with tiles.
+            // Tick-driven opens are header-only; hub force keeps the first slice for immediacy.
             (visibleTiles, tileStream) = BeginTileStreamLocked(
                 viewer,
                 allTiles,
@@ -5560,11 +5555,10 @@ public sealed partial class TickEngine
         var visibleNpcs = GetVisibleNpcsLocked(viewer, ruleSet.PerceptionChunkRadius);
         var npcFingerprint = FingerprintNpcs(visibleNpcs);
         IReadOnlyList<WorldNpcSnapshot>? npcPayload;
-        // While a hot packet is also carrying tile-stream slices, drop NPCs for this send —
-        // fingerprint stays stale so the next hot-only packet delivers them.
-        var deferNpcsForTileSlice = tileStream is not null
-            && visibleTiles is { Count: > 0 };
-        if (deferNpcsForTileSlice)
+        // Any stream header / in-flight neighborhood stream: keep NPCs off hot packets
+        // (was ~5KB of the fat opens). Fingerprint stays stale until the next hot-only send.
+        var deferNpcsForStream = tileStream is not null || viewer.PendingTileChunks.Count > 0;
+        if (deferNpcsForStream && !forceStaticGeometry)
         {
             npcPayload = null;
         }

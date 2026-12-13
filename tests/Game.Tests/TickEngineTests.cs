@@ -287,37 +287,40 @@ public sealed class TickEngineTests
         Assert.Empty(first.WorldTiles!);
         Assert.NotNull(first.SelfCore); // hot state on the opening header
 
+        // Opening header must not pack the NPC list (that was the ~5KB fat open).
+        Assert.True(first.Npcs is null || first.Npcs.Count == 0);
+
         var collected = 0;
         var generation = first.TileStream.Generation;
         var maxTiles = ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.High);
-        // Drain remaining slices — High drips every sim tick.
+        // Drain remaining slices — drips are separate messages from hot packets.
         for (var i = 0; i < 80 && collected < first.TileStream.Total; i++)
         {
             engine.StepOnce();
             var batch = engine.BuildWorldSnapshotsForAllPlayers();
-            if (batch.Count == 0)
+            foreach (var (_, snap) in batch)
             {
-                continue;
+                if (snap.TileStream is null || snap.WorldTiles is null || snap.WorldTiles.Count == 0)
+                {
+                    continue;
+                }
+
+                if (snap.TileStream.Generation != generation)
+                {
+                    // Finished gen1; a throttled flora restream may start afterward.
+                    i = 80;
+                    break;
+                }
+
+                Assert.True(snap.WorldTiles.Count <= maxTiles);
+                Assert.False(snap.TileStream.Replace);
+                // Drips must carry live TOD (not default 0) — exact hour drifts as StepOnce advances the clock.
+                Assert.InRange(snap.WorldTimeOfDayHours, 14f, 16f);
+                // Pure drips stay entity-empty (hot packets are separate).
+                Assert.Empty(snap.Entities);
+
+                collected += snap.WorldTiles.Count;
             }
-
-            var snap = batch.Single().Snapshot;
-            if (snap.TileStream is null || snap.WorldTiles is null || snap.WorldTiles.Count == 0)
-            {
-                continue;
-            }
-
-            if (snap.TileStream.Generation != generation)
-            {
-                // Finished gen1; a throttled flora restream may start afterward.
-                break;
-            }
-
-            Assert.True(snap.WorldTiles.Count <= maxTiles);
-            Assert.False(snap.TileStream.Replace);
-            // Drips must carry live TOD (not default 0) — exact hour drifts as StepOnce advances the clock.
-            Assert.InRange(snap.WorldTimeOfDayHours, 14f, 16f);
-
-            collected += snap.WorldTiles.Count;
         }
 
         Assert.Equal(first.TileStream.Total, collected);
@@ -633,6 +636,7 @@ public sealed class TickEngineTests
 
         Assert.Equal(ClientNetQuality.Low, engine.SetNetQuality("conn-q", "low"));
         Assert.Equal(8, ClientNetQualityBudgets.ActiveSendHz(ClientNetQuality.Low));
+        Assert.Equal(6, ClientNetQualityBudgets.IdleSendHz(ClientNetQuality.Low));
         Assert.Equal(24, ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.Low));
         Assert.True(
             TickEngine.ResolveNetSendStride(20, idle: false, ClientNetQuality.Low)
@@ -640,8 +644,14 @@ public sealed class TickEngineTests
 
         Assert.Equal(ClientNetQuality.High, engine.SetNetQuality("conn-q", "HIGH"));
         Assert.Equal(40, ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.High));
+        Assert.Equal(10, ClientNetQualityBudgets.IdleSendHz(ClientNetQuality.High));
         Assert.Equal(10, ClientNetQualityBudgets.ActiveSendHz(ClientNetQuality.Mid));
+        Assert.Equal(8, ClientNetQualityBudgets.IdleSendHz(ClientNetQuality.Mid));
         Assert.Equal(32, ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.Mid));
+        // Idle no longer falls back to stride-4 gaps on High (was the smoothness killer).
+        Assert.Equal(
+            TickEngine.ResolveNetSendStride(20, idle: true, ClientNetQuality.High),
+            TickEngine.ResolveNetSendStride(20, idle: false, ClientNetQuality.High));
     }
 
     [Fact]
