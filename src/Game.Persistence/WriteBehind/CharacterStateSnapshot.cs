@@ -43,6 +43,8 @@ public sealed record CharacterStateSnapshot(
     IReadOnlyList<PlayerCore> Cores,
     IReadOnlyList<PlayerTechnique> Techniques,
     IReadOnlyList<PlayerSkill> Skills,
+    string ClanId,
+    string? SchoolId,
     string DiscoveredRecipesJson,
     string DiscoveredTechniqueIdsJson,
     string DiscoveredCyclingIdsJson,

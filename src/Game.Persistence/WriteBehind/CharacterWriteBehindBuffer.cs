@@ -153,6 +153,8 @@ public sealed class CharacterWriteBehindBuffer
                 Cores: cachedCopy.Cores.Select(c => c.Clone()).ToArray(),
                 Techniques: cachedCopy.Techniques.Select(t => t.Clone()).ToArray(),
                 Skills: cachedCopy.Skills.Select(s => s.Clone()).ToArray(),
+                ClanId: string.IsNullOrWhiteSpace(cachedCopy.ClanId) ? "clanless" : cachedCopy.ClanId,
+                SchoolId: cachedCopy.SchoolId,
                 DiscoveredRecipesJson: cachedCopy.DiscoveredRecipesJson ?? "[]",
                 DiscoveredTechniqueIdsJson: cachedCopy.DiscoveredTechniqueIdsJson ?? "[]",
                 DiscoveredCyclingIdsJson: cachedCopy.DiscoveredCyclingIdsJson ?? "[]",
@@ -304,6 +306,8 @@ public sealed class CharacterWriteBehindBuffer
                 entity.MaxHunger = snapshot.MaxHunger;
                 entity.Thirst = snapshot.Thirst;
                 entity.MaxThirst = snapshot.MaxThirst;
+                entity.ClanId = string.IsNullOrWhiteSpace(snapshot.ClanId) ? "clanless" : snapshot.ClanId;
+                entity.SchoolId = snapshot.SchoolId;
                 entity.DiscoveredRecipesJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredRecipesJson)
                     ? "[]"
                     : snapshot.DiscoveredRecipesJson;
