@@ -197,6 +197,38 @@ public sealed class TickEngineTests
     }
 
     [Fact]
+    public void BuildWorldSnapshotsForAllPlayers_OmitsUnchangedStaticGeometry()
+    {
+        var map = new WorldMap();
+        map.SetTile("StartingValley_Center", 0, 0, 0f, WorldTileTypes.Tree);
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        engine.EnterWorld("conn-geo", new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Geo",
+            ZoneId = "StartingValley_Center",
+            X = 0.5f,
+            Y = 0.5f
+        });
+
+        engine.StepOnce();
+        var first = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
+        Assert.NotNull(first.WorldTiles);
+        Assert.Contains(first.WorldTiles!, t => t.TileType == WorldTileTypes.Tree);
+
+        engine.StepOnce();
+        var second = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
+        Assert.Null(second.WorldTiles);
+        Assert.Null(second.TerrainVertices);
+
+        // Hub/action path still forces a full geometry payload.
+        var forced = engine.BuildWorldSnapshotForConnection("conn-geo");
+        Assert.NotNull(forced!.WorldTiles);
+        Assert.Contains(forced.WorldTiles!, t => t.TileType == WorldTileTypes.Tree);
+    }
+
+    [Fact]
     public void SensoryGating_StripsVitalAuraForFoundation_AndIncludesForCopper()
     {
         var engine = new TickEngine(tickRatePerSecond: 30);

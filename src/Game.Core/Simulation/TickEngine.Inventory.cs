@@ -3655,6 +3655,7 @@ public sealed partial class TickEngine
         if (placed is not null)
         {
             _dirtyUpsertedTiles.Add(placed);
+            _worldGeometryVersion++;
             if (WorldTileTypes.IsAuraFlora(pending.PlantTileType))
             {
                 SyncAuraFloraSourcesLocked();
@@ -3748,6 +3749,10 @@ public sealed partial class TickEngine
         foreach (var v in sculpt.Upserted)
         {
             _dirtyTerrainVertices.Add(v);
+        }
+        if (sculpt.Upserted.Count > 0)
+        {
+            _worldGeometryVersion++;
         }
 
         var dirtGained = Math.Max(1, pending.BaseDirtGain);
@@ -3849,6 +3854,7 @@ public sealed partial class TickEngine
         }
 
         _dirtyDeletedTiles.Add((pending.ZoneId, pending.TargetX, pending.TargetY, pending.TargetZ));
+        _worldGeometryVersion++;
         var drops = ResourceDropRules.GetDrops(
             tileType,
             pending.TargetX,
@@ -4442,6 +4448,7 @@ public sealed partial class TickEngine
         }
 
         _dirtyUpsertedTiles.Add(repairedTile);
+        _worldGeometryVersion++;
         var spend = inv.TrySpend(materialId, 1);
         if (!spend.Success)
         {
@@ -5244,6 +5251,10 @@ public sealed partial class TickEngine
         {
             _dirtyTerrainVertices.Add(v);
         }
+        if (sculpt.Upserted.Count > 0)
+        {
+            _worldGeometryVersion++;
+        }
 
         foreach (var other in _players.Values)
         {
@@ -5342,6 +5353,7 @@ public sealed partial class TickEngine
 
         GrantSkillXpLocked(player, buildKind);
         _dirtyUpsertedTiles.Add(placedTile);
+        _worldGeometryVersion++;
         ch.LastSeenAt = DateTime.UtcNow;
         player.IsDirtyForPersistence = true;
         player.ItemActionCooldownRemaining = MathF.Max(player.ItemActionCooldownRemaining, 0.45f);
