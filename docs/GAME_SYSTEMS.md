@@ -114,7 +114,8 @@ Deep dive (extend clans/zones/teachers safely): [SACRED_VALLEY.md](SACRED_VALLEY
 - **Starts:** Wei / Li / Kazan at create (Wei recommended & weighted if rolled); core stays Pure. Schools join mid-game. One primary faction only; `FactionReputationJson` tracks standing for return/switch (join quest or rep ≥ 25).
 - **Difficulty:** clan hearts safest; borders and school peaks scale hostile HP/damage up (`GetDangerMultiplier`).
 - **Teaching:** most techniques/Paths via lesson/join quests; some fee or found-book unlock (`UnlockedTeachIdsJson`) before `LearnFromNpc`. Discovery lists: `DiscoveredTechniqueIdsJson` / `DiscoveredCyclingIdsJson`.
-- **Day/night:** `TickEngine` advances `WorldTimeOfDayHours` (~20 real minutes per in-game day). Snapshots surface the clock on the player HUD (night tint); admins can set time under NPC tools.
+- **Day/night:** `TickEngine` advances `WorldTimeOfDayHours` (~20 real minutes per in-game day). Snapshots surface the clock on the player HUD (night tint); admins can set time under NPC tools. Tile-only TileStream drips must still carry authentic TOD (missing values historically snapped the client to night).
+- **World-state networking & net logs:** Per-connection High/Mid/Low budgets, capped TileStream, keep-until-replace apply, dirty tile patches (no full Wei restream on flora/combat/build), and HUD **Log** dumps under `logs/net-client/`. Deep dive for bandwidth/Ping diagnosis: [NETWORKING_AND_NETLOGS.md](NETWORKING_AND_NETLOGS.md).
 - **NPC schedules:** civilians Teach/work by day and **Sleep at `HomeX/Y`** at night (walk home before resting). Guards keep night patrol; vermin stay hostile.
 
 ### Runes, soulsmithing & companions
