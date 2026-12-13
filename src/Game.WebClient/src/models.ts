@@ -147,6 +147,8 @@ export interface ServerStatusSnapshot {
     activePlayerCount: number;
     serverUptimeSeconds: number;
     databaseConnected: boolean;
+    /** Target ReceiveWorldState rate while active (idle may be lower). */
+    worldStateSendHz?: number;
 }
 
 export interface ServerSettingsDto {
@@ -901,6 +903,8 @@ export interface WorldStateSnapshot {
     worldContainers?: WorldContainerSnapshot[] | null;
     npcs?: WorldNpcSnapshot[] | null;
     worldTimeOfDayHours?: number;
+    /** Sim ticks since prior broadcast for this client; used for packet-loss math. */
+    netSendStride?: number;
 }
 
 export interface WorldEntityView {

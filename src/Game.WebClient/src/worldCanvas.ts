@@ -661,7 +661,10 @@ export class WorldCanvasRenderer {
         }
         this.damageEvents = snapshot.damageEvents ?? [];
         this.worldContainers = snapshot.worldContainers ?? [];
-        this.npcs = snapshot.npcs ?? [];
+        // null/omitted npcs = unchanged (server skips identical NPC fingerprints).
+        if (Array.isArray(snapshot.npcs)) {
+            this.npcs = snapshot.npcs;
+        }
         // null/omitted terrainVertices = unchanged; [] clears sculpt overrides for this neighborhood.
         if (Array.isArray(snapshot.terrainVertices)) {
             this.syncTerrainOverrides(snapshot.terrainVertices);

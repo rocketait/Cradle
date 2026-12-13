@@ -116,7 +116,7 @@ function resetWorldNetCounters(): void {
     netStats.tickGaps = [];
 }
 
-function recordWorldSnapshotArrival(serverTick: number): void {
+function recordWorldSnapshotArrival(serverTick: number, netSendStride = 1): void {
     const now = performance.now();
     netStats.lastWorldStateAt = now;
     netStats.lastStatusAt = now;
@@ -125,10 +125,13 @@ function recordWorldSnapshotArrival(serverTick: number): void {
         const delta = serverTick - netStats.lastWorldTick;
         // Ignore delta <= 0 (duplicate immediate reply snapshots on same tick) and huge jumps after reconnect.
         if (delta >= 1 && delta <= 120) {
+            const stride = Math.max(1, Math.round(netSendStride) || 1);
+            // Intentional 10 Hz / idle 5 Hz broadcasts advance ServerTick by `stride` — not packet loss.
+            const steps = Math.max(1, Math.round(delta / stride));
             netStats.tickGaps.push({
                 atMs: now,
-                expected: delta,
-                missed: delta - 1
+                expected: steps,
+                missed: Math.max(0, steps - 1)
             });
         }
     }
@@ -2056,7 +2059,7 @@ async function startSignalR(): Promise<boolean> {
     });
 
     hubConnection.on<WorldStateSnapshot>("ReceiveWorldState", (snapshot) => {
-        recordWorldSnapshotArrival(snapshot.serverTick);
+        recordWorldSnapshotArrival(snapshot.serverTick, snapshot.netSendStride ?? 1);
         worldCanvas.applyWorldSnapshot(snapshot);
         const selfEntity = snapshot.entities.find((e) => e.characterId === snapshot.selfCharacterId);
         characterWindow.applyCoreSnapshot(snapshot.selfCore, selfEntity?.stage);

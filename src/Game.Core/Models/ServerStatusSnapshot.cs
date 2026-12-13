@@ -8,4 +8,6 @@ public sealed record ServerStatusSnapshot(
     int TickRate,
     int ActivePlayerCount,
     double ServerUptimeSeconds,
-    bool DatabaseConnected);
+    bool DatabaseConnected,
+    /// <summary>Target world-state broadcast rate while the player is actively moving/fighting (~10).</summary>
+    int WorldStateSendHz = 10);
