@@ -138,7 +138,7 @@ Deep dive: [RUNE_SOULSMITH_COMPANIONS.md](RUNE_SOULSMITH_COMPANIONS.md).
 - **In-World Inspect & Admin Builder:**
   - **Inspect mode** works for both normal players (item/tile/entity summary + direct **Pick Up** button on ground items) and Admins (exact `Z` height, tile durability, aura cell density/amount, coordinates).
   - Admins get live in-world **Build Brush** (with explicit Stop Building toggle) and **Terrain Sculpt Brush** (`Raise`, `Lower`, `Flatten`, `Reset`).
-  - **Admin console split:** `/admin` = server tuning / world tools; `/admin/players` = accounts, characters, live sessions (see [SACRED_ARTS_EFFECTS.md](SACRED_ARTS_EFFECTS.md) §7).
+  - **Admin console split:** `/admin` = server tuning / world tools; `/admin/players` = accounts, characters, live sessions; `/admin/npcs` = NPC/monster tools (see [SACRED_ARTS_EFFECTS.md](SACRED_ARTS_EFFECTS.md) §7).
 
 ---
 

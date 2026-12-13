@@ -90,6 +90,7 @@
                 <nav class="admin-subnav" aria-label="Admin pages">
                     <a href="/admin" class="btn-link btn-secondary admin-subnav-active">Server Settings</a>
                     <a href="/admin/players" class="btn-link btn-secondary">Accounts &amp; Players</a>
+                    <a href="/admin/npcs" class="btn-link btn-secondary">NPCs &amp; Monsters</a>
                 </nav>
                 <button type="button" id="admin-refresh-all-btn" class="btn-secondary">Refresh All</button>
                 <a href="/" class="btn-link btn-secondary">Open Player Client</a>
@@ -542,43 +543,21 @@
 
         <section class="panel admin-panel-full">
             <div class="panel-header-row">
-                <h2>NPC &amp; Monster Tools</h2>
-                <div class="char-modal-header-actions">
-                    <button type="button" id="admin-npc-refresh-btn" class="btn-secondary btn-compact">Refresh</button>
-                    <button type="button" id="admin-npc-reset-btn" class="btn-danger-outline btn-compact">Reset Defaults</button>
-                </div>
-            </div>
-            <p class="tuning-hint">
-                Live catalogs for shops/prices, monster AI, loot/XP/health, guard radius, and village eat/sleep windows.
-                Changes apply immediately to the running simulation (climb-first; invisible quests stay anti-wiki).
-            </p>
-            <p id="admin-npc-message" class="feedback"></p>
-            <p class="tuning-hint">World time: <strong id="admin-npc-world-time">--</strong>h
-                <input id="admin-npc-world-time-input" type="number" inputmode="decimal" min="0" max="23.99" step="any" value="9" style="width:4.5rem;margin:0 0.25rem;" title="In-game hour 0–24" />
-                <button type="button" id="admin-npc-world-time-save" class="btn-secondary btn-compact">Set Time</button>
-                · Guard vandalism threshold
-                <input id="admin-guard-threshold" type="number" inputmode="decimal" min="1" max="500" step="any" value="55" style="width:5rem;margin:0 0.35rem;" />
-                <button type="button" id="admin-guard-threshold-save" class="btn-secondary btn-compact">Save</button>
-            </p>
-
-            <div class="panel-header-row" style="margin-top:0.75rem;">
-                <h3>Templates</h3>
-            </div>
-            <div id="admin-npc-template-list" class="craft-list"></div>
-
-            <div class="panel-header-row" style="margin-top:1rem;">
-                <h3>Shops &amp; Prices</h3>
-            </div>
-            <div id="admin-npc-shop-list" class="craft-list"></div>
-        </section>
-
-        <section class="panel admin-panel-full">
-            <div class="panel-header-row">
                 <h2>Accounts, Characters &amp; Live Sessions</h2>
             </div>
             <p class="tuning-hint">
                 Player/account tools (stage, cores, density, affinity mix, HP/Madra, grants, live sessions) moved to the
                 dedicated <a href="/admin/players">Accounts &amp; Players</a> page so this console stays focused on server-wide settings.
+            </p>
+        </section>
+
+        <section class="panel admin-panel-full">
+            <div class="panel-header-row">
+                <h2>NPCs &amp; Monsters</h2>
+            </div>
+            <p class="tuning-hint">
+                NPC/monster tools (templates, AI, loot/XP, shops, guard threshold, world time, eat/sleep windows) moved to the
+                dedicated <a href="/admin/npcs">NPCs &amp; Monsters</a> page so this console stays focused on server-wide settings.
             </p>
         </section>
     </main>
