@@ -3686,6 +3686,18 @@ body.build-mode-active .hud-inspect-card {
     -webkit-overflow-scrolling: touch;
 }
 
+.rune-canvas {
+    width: 100%;
+    max-width: 20rem;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    border: 1px solid var(--border, #2a3544);
+    border-radius: 0.5rem;
+    touch-action: none;
+    align-self: center;
+    background: #0f1419;
+}
+
 .craft-card {
     border: 1px solid var(--border, #2a3544);
     border-radius: 0.65rem;

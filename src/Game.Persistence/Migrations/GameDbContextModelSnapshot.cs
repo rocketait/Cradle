@@ -303,6 +303,13 @@ namespace Game.Persistence.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
 
+                    b.Property<string>("DiscoveredRuneIdsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)")
+                        .HasDefaultValue("[]");
+
                     b.Property<string>("QuestProgressJson")
                         .IsRequired()
                         .HasMaxLength(4000)

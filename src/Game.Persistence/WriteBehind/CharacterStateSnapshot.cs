@@ -47,6 +47,7 @@ public sealed record CharacterStateSnapshot(
     string? SchoolId,
     string DiscoveredRecipesJson,
     string DiscoveredTechniqueIdsJson,
+    string DiscoveredRuneIdsJson,
     string DiscoveredCyclingIdsJson,
     string QuestProgressJson,
     string FactionReputationJson,

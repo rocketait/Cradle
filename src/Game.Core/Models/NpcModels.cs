@@ -15,6 +15,8 @@ public static class NpcRoles
     public const string CrafterTeacher = "CrafterTeacher";
     /// <summary>Teaches Path affiliation, techniques, and cycling methods.</summary>
     public const string SacredArtsTeacher = "SacredArtsTeacher";
+    /// <summary>Sacred beast — hostile wildlife; some templates can be tamed into companions.</summary>
+    public const string SacredBeast = "SacredBeast";
 }
 
 /// <summary>Duty kinds resolved from schedule hour-of-day.</summary>

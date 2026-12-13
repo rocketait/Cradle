@@ -1022,6 +1022,11 @@ public sealed partial class TickEngine
                 return TryBeginPlantSeedLocked(player, container, item, def, out result, out modifiedContainer);
             }
 
+            if (SoulsmithCatalog.IsCompanionCoreItem(def.Id))
+            {
+                return TryAwakenCompanionCoreLocked(player, container, item, def, out result, out modifiedContainer);
+            }
+
             var needRestore = SurvivalNeedsRules.RestoreForItem(def.Id);
             if (def.HealHealth <= 0f && def.RestoreMadra <= 0f && needRestore is null)
             {
@@ -1925,6 +1930,17 @@ public sealed partial class TickEngine
             if (slot is null)
             {
                 result = new InventoryActionResult(false, $"{def.Name} cannot be equipped.", BuildInventorySnapshotLocked(player));
+                return false;
+            }
+
+            if ((string.Equals(slot, EquipSlots.ProstheticArm, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(slot, EquipSlots.ProstheticEye, StringComparison.OrdinalIgnoreCase)) &&
+                !SoulsmithCatalog.HasProstheticSlotUnlocked(ch, slot))
+            {
+                result = new InventoryActionResult(
+                    false,
+                    $"{def.Name} needs a quest-unlocked body slot before it can be worn.",
+                    BuildInventorySnapshotLocked(player));
                 return false;
             }
 

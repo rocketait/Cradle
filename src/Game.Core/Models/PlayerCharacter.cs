@@ -221,6 +221,11 @@ public sealed class PlayerCharacter
     public string DiscoveredTechniqueIdsJson { get; set; } = "[]";
 
     /// <summary>
+    /// JSON array of rune catalog ids learned via the flat Runes page / teaches (starter keep-away is always known).
+    /// </summary>
+    public string DiscoveredRuneIdsJson { get; set; } = "[]";
+
+    /// <summary>
     /// JSON array of cycling technique ids taught by NPCs. <c>Balanced</c> is always available.
     /// </summary>
     public string DiscoveredCyclingIdsJson { get; set; } = "[]";
@@ -361,6 +366,7 @@ public sealed class PlayerCharacter
         Skills = Skills.Select(s => s.Clone()).ToList(),
         DiscoveredRecipesJson = DiscoveredRecipesJson,
         DiscoveredTechniqueIdsJson = DiscoveredTechniqueIdsJson,
+        DiscoveredRuneIdsJson = DiscoveredRuneIdsJson,
         DiscoveredCyclingIdsJson = DiscoveredCyclingIdsJson,
         QuestProgressJson = QuestProgressJson,
         Version = Version,

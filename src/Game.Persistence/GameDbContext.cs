@@ -114,6 +114,11 @@ public sealed class GameDbContext : DbContext
                 .IsRequired()
                 .HasMaxLength(4000);
 
+            entity.Property(c => c.DiscoveredRuneIdsJson)
+                .IsRequired()
+                .HasMaxLength(4000)
+                .HasDefaultValue("[]");
+
             entity.Property(c => c.DiscoveredCyclingIdsJson)
                 .IsRequired()
                 .HasMaxLength(4000);

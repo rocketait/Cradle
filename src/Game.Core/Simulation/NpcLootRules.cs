@@ -23,6 +23,11 @@ public static class NpcLootRules
             return BuildVerminDrops(npc.Id);
         }
 
+        if (string.Equals(npc.Role, NpcRoles.SacredBeast, StringComparison.OrdinalIgnoreCase))
+        {
+            return BuildSacredBeastDrops(npc);
+        }
+
         if (string.Equals(npc.Role, NpcRoles.Guard, StringComparison.OrdinalIgnoreCase))
         {
             // Light scavenged scales — guards are tough, not loot pinatas.
@@ -51,6 +56,59 @@ public static class NpcLootRules
         if (roll < 12)
         {
             drops.Add(new KillDrop(ResourceDropRules.AnimalHideId, 1));
+        }
+
+        // Rare soulsmith scraps — climb-first, not a pinata.
+        if (roll < 8)
+        {
+            drops.Add(new KillDrop(SoulsmithCatalog.RemnantBoneId, 1));
+        }
+
+        if (roll < 4)
+        {
+            drops.Add(new KillDrop(SoulsmithCatalog.FormFireStrikerId, 1));
+        }
+
+        return drops;
+    }
+
+    private static IReadOnlyList<KillDrop> BuildSacredBeastDrops(NpcActor npc)
+    {
+        var roll = StableRoll(npc.Id);
+        var drops = new List<KillDrop>(4)
+        {
+            new(ResourceDropRules.RawMeatId, 1),
+            new(SoulsmithCatalog.RemnantBoneId, 1)
+        };
+
+        if (roll < 40)
+        {
+            drops.Add(new KillDrop(SoulsmithCatalog.SpiritIronShardId, 1));
+        }
+
+        if (string.Equals(npc.TemplateId, SacredBeastCatalog.WindFoxTemplate, StringComparison.OrdinalIgnoreCase))
+        {
+            if (roll < 55)
+            {
+                drops.Add(new KillDrop(SoulsmithCatalog.FormWindEnforcerId, 1));
+            }
+
+            if (roll < 25)
+            {
+                drops.Add(new KillDrop(SoulsmithCatalog.MadraGemWindId, 1));
+            }
+        }
+        else if (string.Equals(npc.TemplateId, SacredBeastCatalog.StoneLizardTemplate, StringComparison.OrdinalIgnoreCase))
+        {
+            if (roll < 55)
+            {
+                drops.Add(new KillDrop(SoulsmithCatalog.FormEarthForgerId, 1));
+            }
+
+            if (roll < 25)
+            {
+                drops.Add(new KillDrop(SoulsmithCatalog.MadraGemEarthId, 1));
+            }
         }
 
         return drops;

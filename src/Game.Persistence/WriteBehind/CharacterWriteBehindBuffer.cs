@@ -157,6 +157,7 @@ public sealed class CharacterWriteBehindBuffer
                 SchoolId: cachedCopy.SchoolId,
                 DiscoveredRecipesJson: cachedCopy.DiscoveredRecipesJson ?? "[]",
                 DiscoveredTechniqueIdsJson: cachedCopy.DiscoveredTechniqueIdsJson ?? "[]",
+                DiscoveredRuneIdsJson: cachedCopy.DiscoveredRuneIdsJson ?? "[]",
                 DiscoveredCyclingIdsJson: cachedCopy.DiscoveredCyclingIdsJson ?? "[]",
                 QuestProgressJson: cachedCopy.QuestProgressJson ?? "[]",
                 FactionReputationJson: cachedCopy.FactionReputationJson ?? "{}",
@@ -314,6 +315,9 @@ public sealed class CharacterWriteBehindBuffer
                 entity.DiscoveredTechniqueIdsJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredTechniqueIdsJson)
                     ? "[]"
                     : snapshot.DiscoveredTechniqueIdsJson;
+                entity.DiscoveredRuneIdsJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredRuneIdsJson)
+                    ? "[]"
+                    : snapshot.DiscoveredRuneIdsJson;
                 entity.DiscoveredCyclingIdsJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredCyclingIdsJson)
                     ? "[]"
                     : snapshot.DiscoveredCyclingIdsJson;

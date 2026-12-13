@@ -43,6 +43,8 @@ public static class SkillActionKinds
     public const string CraftFood = "craft-food";
     public const string CraftPotion = "craft-potion";
     public const string CraftCloth = "craft-cloth";
+    public const string CraftRune = "craft-rune";
+    public const string CraftSoulsmith = "craft-soulsmith";
     public const string SetTrap = "set-trap";
     public const string RideMount = "ride-mount";
     public const string CastTechnique = "cast-technique";

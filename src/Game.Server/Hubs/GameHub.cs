@@ -381,6 +381,23 @@ public sealed class GameHub : Hub
         return result;
     }
 
+    /// <summary>Flat Runes book (known glyphs for the no-paper-doll draw page).</summary>
+    public RuneBookSnapshot GetRuneBook() =>
+        _tickEngine.BuildRuneBook(Context.ConnectionId);
+
+    /// <summary>Practice-draw a rune path; high resonance discovers the glyph and craft recipe.</summary>
+    public object PracticeRune(string runeId, IReadOnlyList<PathPoint> pathPoints)
+    {
+        var ok = _tickEngine.TryPracticeRune(
+            Context.ConnectionId,
+            runeId,
+            pathPoints ?? Array.Empty<PathPoint>(),
+            out var message,
+            out var score,
+            out var discovered);
+        return new { success = ok, message, score, discovered };
+    }
+
     /// <summary>
     /// Transfers items between two accessible containers (enforcing bulk, weight, slot, availability,
     /// and Soulspace privacy rules) and persists modified containers immediately to SQL.

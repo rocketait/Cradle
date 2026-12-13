@@ -14,6 +14,7 @@ public sealed partial class TickEngine
 
     private readonly Dictionary<Guid, NpcActor> _npcs = new();
     private readonly Dictionary<Guid, float> _vandalismByCharacter = new();
+    private readonly Dictionary<(Guid NpcId, Guid CharacterId), int> _beastKindness = new();
     private readonly Dictionary<string, Dictionary<string, int>> _shopStock = new(StringComparer.OrdinalIgnoreCase);
     private readonly NpcAdminCatalog _npcAdmin = NpcAdminCatalog.CreateDefault();
     private readonly Random _npcLootRng = new(44021);
@@ -40,6 +41,14 @@ public sealed partial class TickEngine
             var actor = NpcCatalog.CreateActor(def);
             // Teachers/villagers sleep at Home; daytime Teach/work posts use schedule waypoints.
             EnsureNightHomeSleepLocked(actor);
+            ApplyZoneDangerToNpcLocked(actor);
+            _npcAdmin.ApplyToActor(actor);
+            _npcs[def.Id] = actor;
+        }
+
+        foreach (var def in SacredBeastCatalog.BuildStarterBeasts())
+        {
+            var actor = NpcCatalog.CreateActor(def);
             ApplyZoneDangerToNpcLocked(actor);
             _npcAdmin.ApplyToActor(actor);
             _npcs[def.Id] = actor;
@@ -322,6 +331,7 @@ public sealed partial class TickEngine
     {
         if (actor.IsHostile ||
             string.Equals(actor.Role, NpcRoles.Vermin, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(actor.Role, NpcRoles.SacredBeast, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(actor.Role, NpcRoles.Guard, StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -398,11 +408,14 @@ public sealed partial class TickEngine
         }
 
         var isVermin = string.Equals(npc.Role, NpcRoles.Vermin, StringComparison.OrdinalIgnoreCase);
+        var isBeast = string.Equals(npc.Role, NpcRoles.SacredBeast, StringComparison.OrdinalIgnoreCase);
         var chaseSpeed = isGuard
             ? GuardRules.GuardChaseSpeed
-            : isVermin
-                ? GuardRules.VerminChaseSpeed
-                : GuardRules.VerminChaseSpeed;
+            : isBeast
+                ? GuardRules.VerminChaseSpeed * 1.05f
+                : isVermin
+                    ? GuardRules.VerminChaseSpeed
+                    : GuardRules.VerminChaseSpeed;
         var standoff = isGuard
             ? GuardRules.GuardStandoffDistance
             : GuardRules.VerminStandoffDistance;
@@ -1429,8 +1442,99 @@ public sealed partial class TickEngine
                 return TurnInNpcQuestLocked(connectionId, npcId, def.Id);
             }
 
+            if (SacredBeastCatalog.IsSacredBeastRole(npc.Role))
+            {
+                return TryTameSacredBeastLocked(player, npc, itemDefinitionId, quantity);
+            }
+
             return new NpcInteractResult(false, $"{npc.Name} has no use for that right now.");
         }
+    }
+
+    private NpcInteractResult TryTameSacredBeastLocked(
+        SimulatedPlayer player,
+        NpcActor npc,
+        string itemDefinitionId,
+        int quantity)
+    {
+        var spec = SacredBeastCatalog.GetByTemplate(npc.TemplateId);
+        if (spec is null)
+        {
+            return new NpcInteractResult(false, $"{npc.Name} cannot be approached that way.", npc.Id, npc.Name, npc.Role);
+        }
+
+        if (npc.RespawnSecondsRemaining > 0f || npc.Health <= 0.05f)
+        {
+            return new NpcInteractResult(false, $"{npc.Name} is not present.", npc.Id, npc.Name, npc.Role);
+        }
+
+        var key = (npc.Id, player.Character.Id);
+        _beastKindness.TryGetValue(key, out var kindness);
+
+        if (!SacredBeastCatalog.TryEvaluateTame(spec, npc, itemDefinitionId, kindness, out var failReason))
+        {
+            // Kindness path: still consume a preferred gift to build trust when it matches.
+            if (string.Equals(itemDefinitionId, spec.PreferredGiftItemId, StringComparison.OrdinalIgnoreCase) &&
+                quantity >= 1 &&
+                spec.CanBeTamed)
+            {
+                var inv = InventoryForLocked(player);
+                if (!inv.Has(itemDefinitionId, 1) || !inv.TrySpend(itemDefinitionId, 1).Success)
+                {
+                    return new NpcInteractResult(false, "You lack that gift.", npc.Id, npc.Name, npc.Role);
+                }
+
+                kindness += 1;
+                _beastKindness[key] = kindness;
+                player.IsDirtyForPersistence = true;
+                npc.AggroCharacterId = null; // gift calms briefly
+                return new NpcInteractResult(
+                    true,
+                    $"{npc.Name} takes the offering ({kindness}/{spec.KindnessGiftsRequired} kindness). {failReason}",
+                    npc.Id,
+                    npc.Name,
+                    npc.Role);
+            }
+
+            return new NpcInteractResult(false, failReason, npc.Id, npc.Name, npc.Role);
+        }
+
+        var spendInv = InventoryForLocked(player);
+        if (!spendInv.Has(itemDefinitionId, 1) || !spendInv.TrySpend(itemDefinitionId, 1).Success)
+        {
+            return new NpcInteractResult(false, "You lack that gift.", npc.Id, npc.Name, npc.Role);
+        }
+
+        var companion = SoulsmithCatalog.CreateSoulConstructCompanion(
+            player.Character.Id,
+            npc.ZoneId,
+            npc.X,
+            npc.Y,
+            npc.Z,
+            haulerProfile: spec.CompanionHaulerProfile!,
+            name: $"{npc.Name} (Tamed)");
+        _worldContainers[companion.Id] = companion;
+        _dirtyContainerIds.Add(companion.Id);
+
+        // Despawn beast into companion; respawn timer keeps wildlife scarce.
+        npc.Health = 0f;
+        npc.RespawnSecondsRemaining = NpcRespawnSeconds * 2f;
+        npc.AggroCharacterId = null;
+        _beastKindness.Remove(key);
+        player.IsDirtyForPersistence = true;
+
+        EnqueueCelebrationLocked(
+            player,
+            "Companion",
+            "Beast Tamed",
+            $"{npc.Name} walks with you now.");
+
+        return new NpcInteractResult(
+            true,
+            $"Tamed {npc.Name} — it will follow and fight beside you.",
+            npc.Id,
+            npc.Name,
+            npc.Role);
     }
 
     public InventoryActionResult ShopBuy(string connectionId, Guid npcId, string itemDefinitionId, int quantity)

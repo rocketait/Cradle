@@ -14,9 +14,18 @@ public static class InventoryRules
 
     /// <summary>
     /// Starter SQL item definitions seeded once on a brand-new database (<c>dbo.ItemDefinitions</c>).
-    /// Covers Tiny/Small (Pockets), Medium (Backpack/Soulspace), and Large/Huge (Hands/Cart/Chest) items.
+    /// Covers Tiny/Small (Pockets), Medium (Backpack/Soulspace), and Large/Huge (Hands/Cart/Chest) items,
+    /// plus rune / soulsmith MVP catalogs.
     /// </summary>
-    public static IReadOnlyList<ItemDefinition> BuildStarterItemDefinitions() =>
+    public static IReadOnlyList<ItemDefinition> BuildStarterItemDefinitions()
+    {
+        var items = new List<ItemDefinition>(BuildCoreStarterItemDefinitions());
+        items.AddRange(RuneCatalog.BuildItemDefinitions());
+        items.AddRange(SoulsmithCatalog.BuildItemDefinitions());
+        return items;
+    }
+
+    private static IReadOnlyList<ItemDefinition> BuildCoreStarterItemDefinitions() =>
     [
         // --- Tiny & Small (ideal for Pockets!) ---
         new ItemDefinition

@@ -524,6 +524,7 @@ public sealed partial class TickEngine
 
             StepActiveEffects(dt);
             StepFollowingContainersLocked(dt);
+            StepCompanionCombatLocked(dt);
             StepExpiringHaulersLocked(now);
             StepNpcsLocked(dt);
             ResolveEntityCollisionsLocked();

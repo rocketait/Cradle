@@ -1129,7 +1129,225 @@ public static class CraftRecipeCatalog
             AllowsHandCraft: false,
             SoftGateSkillLevel: 5f,
             DefaultCastSeconds: 4.4f,
-            SortOrder: 77)
+            SortOrder: 77),
+
+        // --- Rune crafting (flat plate inscription; workbench preferred, hand OK) ---
+        new(
+            Id: "combine-blank-rune-plate",
+            Name: "Cut Blank Rune Plate",
+            Description: "Saw a thin slate for madra inscription.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftRune,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.RoughStoneId, 1),
+                new CraftIngredient(ResourceDropRules.PlantFiberId, 1)
+            ],
+            Outputs: [new CraftIngredient(RuneCatalog.BlankRunePlateId, 1)],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.2f,
+            SortOrder: 200),
+
+        new(
+            Id: "inscribe-rune-keep-away",
+            Name: "Inscribe Keep-Away Sigil",
+            Description: "Flow madra through the starter keep-away stroke onto a blank plate.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftRune,
+            Inputs:
+            [
+                new CraftIngredient(RuneCatalog.BlankRunePlateId, 1)
+            ],
+            Outputs: [new CraftIngredient(RuneCatalog.InscribedKeepAwayId, 1)],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 2.5f,
+            SortOrder: 201),
+
+        new(
+            Id: "inscribe-rune-straighten",
+            Name: "Inscribe Straighten Mark",
+            Description: "Hidden until you practice the straighten stroke on the Runes page.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftRune,
+            Inputs:
+            [
+                new CraftIngredient(RuneCatalog.BlankRunePlateId, 1)
+            ],
+            Outputs: [new CraftIngredient(RuneCatalog.InscribedStraightenId, 1)],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 2f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 2.8f,
+            SortOrder: 202),
+
+        new(
+            Id: "inscribe-rune-linking",
+            Name: "Inscribe Linking Seal",
+            Description: "Soulsmith clasp. Discover via Runes practice or a teacher.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftRune,
+            Inputs:
+            [
+                new CraftIngredient(RuneCatalog.BlankRunePlateId, 1)
+            ],
+            Outputs: [new CraftIngredient(RuneCatalog.InscribedLinkingId, 1)],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 3f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 3.2f,
+            SortOrder: 203),
+
+        // --- Soulsmithing (forge; hidden discovery) ---
+        new(
+            Id: "soulforge-emberform-cleaver",
+            Name: "Bind Emberform Cleaver",
+            Description: "Link Fire Striker form + Fire gem + remnant matter with a Linking Rune.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftSoulsmith,
+            Inputs:
+            [
+                new CraftIngredient(SoulsmithCatalog.FormFireStrikerId, 1),
+                new CraftIngredient(SoulsmithCatalog.MadraGemFireId, 1),
+                new CraftIngredient(SoulsmithCatalog.RemnantBoneId, 1),
+                new CraftIngredient(SoulsmithCatalog.SpiritIronShardId, 1),
+                new CraftIngredient(RuneCatalog.InscribedLinkingId, 1)
+            ],
+            Outputs: [new CraftIngredient(SoulsmithCatalog.EmberformCleaverId, 1)],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 3f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 5f,
+            SortOrder: 210),
+
+        new(
+            Id: "soulforge-gale-step-boots",
+            Name: "Bind Gale-Step Boots",
+            Description: "Wind Enforcer form into boots — technique memory without personal weave.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftSoulsmith,
+            Inputs:
+            [
+                new CraftIngredient(SoulsmithCatalog.FormWindEnforcerId, 1),
+                new CraftIngredient(SoulsmithCatalog.MadraGemWindId, 1),
+                new CraftIngredient(ResourceDropRules.AnimalHideId, 2),
+                new CraftIngredient(RuneCatalog.InscribedLinkingId, 1)
+            ],
+            Outputs: [new CraftIngredient(SoulsmithCatalog.GaleStepBootsId, 1)],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 4f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 5.2f,
+            SortOrder: 211),
+
+        new(
+            Id: "soulforge-stonebulwark-orb",
+            Name: "Bind Stonebulwark Orb",
+            Description: "Earth Forger form + Earth gem into a defensive soulseed.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftSoulsmith,
+            Inputs:
+            [
+                new CraftIngredient(SoulsmithCatalog.FormEarthForgerId, 1),
+                new CraftIngredient(SoulsmithCatalog.MadraGemEarthId, 1),
+                new CraftIngredient(SoulsmithCatalog.SpiritIronShardId, 1),
+                new CraftIngredient(RuneCatalog.InscribedLinkingId, 1)
+            ],
+            Outputs: [new CraftIngredient(SoulsmithCatalog.StonebulwarkShieldId, 1)],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 4f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 5.2f,
+            SortOrder: 212),
+
+        new(
+            Id: "soulforge-iron-arm",
+            Name: "Forge Iron Remnant Arm",
+            Description: "Prosthetic arm for a quest-unlocked body slot. Improve later via soulsmithing.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftSoulsmith,
+            Inputs:
+            [
+                new CraftIngredient(SoulsmithCatalog.SpiritIronShardId, 3),
+                new CraftIngredient(SoulsmithCatalog.RemnantBoneId, 2),
+                new CraftIngredient(SoulsmithCatalog.MadraGemPureId, 1),
+                new CraftIngredient(RuneCatalog.InscribedLinkingId, 1)
+            ],
+            Outputs: [new CraftIngredient(SoulsmithCatalog.ProstheticIronArmId, 1)],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 5f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 6f,
+            SortOrder: 220),
+
+        new(
+            Id: "soulforge-copper-eye",
+            Name: "Forge Copper Sight Eye",
+            Description: "Prosthetic eye for a quest-unlocked body slot.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftSoulsmith,
+            Inputs:
+            [
+                new CraftIngredient(ScrapMetalId, 2),
+                new CraftIngredient(SoulsmithCatalog.MadraGemPureId, 1),
+                new CraftIngredient(RuneCatalog.InscribedLinkingId, 1)
+            ],
+            Outputs: [new CraftIngredient(SoulsmithCatalog.ProstheticCopperEyeId, 1)],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 5f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 5.5f,
+            SortOrder: 221),
+
+        new(
+            Id: "soulforge-hound-core",
+            Name: "Awaken Soulforged Hound Core",
+            Description: "Construct companion core — Use to summon a hound that carries and attacks beside you.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftSoulsmith,
+            Inputs:
+            [
+                new CraftIngredient(SoulsmithCatalog.RemnantBoneId, 2),
+                new CraftIngredient(SoulsmithCatalog.SpiritIronShardId, 2),
+                new CraftIngredient(SoulsmithCatalog.MadraGemFireId, 1),
+                new CraftIngredient(RuneCatalog.InscribedLinkingId, 1),
+                new CraftIngredient(ResourceDropRules.RawMeatId, 1)
+            ],
+            Outputs: [new CraftIngredient(SoulsmithCatalog.SoulforgedHoundCoreId, 1)],
+            RequiredStationKind: CraftStationKinds.Forge,
+            AllowsHandCraft: false,
+            SoftGateSkillLevel: 4f,
+            RequiresDiscovery: true,
+            DefaultCastSeconds: 5.5f,
+            SortOrder: 230),
+
+        new(
+            Id: "combine-beast-treat",
+            Name: "Wrap Beast Treat",
+            Description: "Dried meat with a whisper of Life Madra — sacred beasts may accept this gift.",
+            Kind: CraftRecipeKinds.Combine,
+            SkillActionKind: SkillActionKinds.CraftFood,
+            Inputs:
+            [
+                new CraftIngredient(ResourceDropRules.RawMeatId, 1),
+                new CraftIngredient(FloraCatalog.HerbLeafId, 1)
+            ],
+            Outputs: [new CraftIngredient(SacredBeastCatalog.BeastTreatId, 1)],
+            RequiredStationKind: CraftStationKinds.Workbench,
+            AllowsHandCraft: true,
+            SoftGateSkillLevel: 1f,
+            DefaultCastSeconds: 1.8f,
+            SortOrder: 240)
     ];
 
     private static readonly System.Text.Json.JsonSerializerOptions DiscoveryJsonOptions = new()

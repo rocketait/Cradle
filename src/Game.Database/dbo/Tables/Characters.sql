@@ -42,6 +42,7 @@ CREATE TABLE [dbo].[Characters]
     [CoreSwitchStrainCost]      REAL NOT NULL CONSTRAINT [DF_Characters_CoreSwitchStrainCost] DEFAULT (14),
     [DiscoveredRecipesJson] NVARCHAR(4000) NOT NULL CONSTRAINT [DF_Characters_DiscoveredRecipesJson] DEFAULT (N'[]'),
     [DiscoveredTechniqueIdsJson] NVARCHAR(4000) NOT NULL CONSTRAINT [DF_Characters_DiscoveredTechniqueIdsJson] DEFAULT (N'[]'),
+    [DiscoveredRuneIdsJson] NVARCHAR(4000) NOT NULL CONSTRAINT [DF_Characters_DiscoveredRuneIdsJson] DEFAULT (N'[]'),
     [DiscoveredCyclingIdsJson] NVARCHAR(4000) NOT NULL CONSTRAINT [DF_Characters_DiscoveredCyclingIdsJson] DEFAULT (N'[]'),
     [QuestProgressJson] NVARCHAR(4000) NOT NULL CONSTRAINT [DF_Characters_QuestProgressJson] DEFAULT (N'[]'),
     [Version]       INT              NOT NULL,

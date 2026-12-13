@@ -28,6 +28,7 @@ import {
     QuestLogEntrySnapshot,
     TechniqueBlueprint,
     TechniquePathAnalysis,
+    RuneBookSnapshot,
     WorldStateSnapshot
 } from "./models.js";
 import { CharacterPaperDollWindow } from "./characterWindow.js";
@@ -35,6 +36,7 @@ import { EquipmentPanel } from "./equipmentPanel.js";
 import { InventoryWindow } from "./inventoryWindow.js";
 import { SkillsWindow } from "./skillsWindow.js";
 import { CraftWindow } from "./craftWindow.js";
+import { RuneWindow } from "./runeWindow.js";
 import { WorldCanvasRenderer } from "./worldCanvas.js";
 
 type ClientScreen = "login" | "character-select" | "character-create" | "world";
@@ -1173,8 +1175,34 @@ async function craftRecipe(recipeId: string): Promise<InventoryActionResult> {
     }
 }
 
+async function fetchRuneBook(): Promise<RuneBookSnapshot | null> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return null;
+    }
+    try {
+        return await hubConnection.invoke<RuneBookSnapshot | null>("GetRuneBook");
+    } catch {
+        return null;
+    }
+}
+
+async function practiceRune(
+    runeId: string,
+    points: { x: number; y: number }[]
+): Promise<{ success: boolean; message: string; score: number; discovered: boolean }> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", score: 0, discovered: false };
+    }
+    try {
+        return await hubConnection.invoke("PracticeRune", runeId, points);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, score: 0, discovered: false };
+    }
+}
+
 const openSkillsButton = byId<HTMLButtonElement>("btn-open-skills");
 const openCraftButton = byId<HTMLButtonElement>("btn-open-craft");
+const openRunesButton = byId<HTMLButtonElement>("btn-open-runes");
 const openQuestsButton = byId<HTMLButtonElement>("btn-open-quests");
 const npcModal = byId<HTMLElement>("npc-modal");
 const npcModalTitle = byId<HTMLElement>("npc-modal-title");
@@ -1483,7 +1511,37 @@ const craftWindow = new CraftWindow(
         craftRecipe,
         onOpenChanged: (isOpen) =>
             worldCanvas.setInputPaused(
-                isOpen || characterWindow.opened || inventoryWindow.opened || skillsWindow.opened
+                isOpen ||
+                    characterWindow.opened ||
+                    inventoryWindow.opened ||
+                    skillsWindow.opened ||
+                    runeWindow.opened
+            )
+    }
+);
+
+const runeWindow = new RuneWindow(
+    {
+        modal: byId<HTMLElement>("rune-modal"),
+        closeButton: byId<HTMLButtonElement>("btn-close-runes"),
+        refreshButton: byId<HTMLButtonElement>("btn-refresh-runes"),
+        listRoot: byId<HTMLElement>("rune-list"),
+        canvas: byId<HTMLCanvasElement>("rune-canvas"),
+        feedback: byId<HTMLParagraphElement>("rune-feedback"),
+        practiceButton: byId<HTMLButtonElement>("btn-practice-rune"),
+        clearButton: byId<HTMLButtonElement>("btn-clear-rune"),
+        selectedLabel: byId<HTMLElement>("rune-selected-label")
+    },
+    {
+        fetchRuneBook,
+        practiceRune,
+        onOpenChanged: (isOpen) =>
+            worldCanvas.setInputPaused(
+                isOpen ||
+                    characterWindow.opened ||
+                    inventoryWindow.opened ||
+                    skillsWindow.opened ||
+                    craftWindow.opened
             )
     }
 );
@@ -2149,9 +2207,30 @@ openCraftButton.addEventListener("click", () => {
     if (skillsWindow.opened) {
         skillsWindow.close();
     }
+    if (runeWindow.opened) {
+        runeWindow.close();
+    }
     closeNpcModal();
     closeQuestModal();
     craftWindow.toggle();
+});
+
+openRunesButton.addEventListener("click", () => {
+    if (characterWindow.opened) {
+        characterWindow.close();
+    }
+    if (inventoryWindow.opened) {
+        inventoryWindow.close();
+    }
+    if (skillsWindow.opened) {
+        skillsWindow.close();
+    }
+    if (craftWindow.opened) {
+        craftWindow.close();
+    }
+    closeNpcModal();
+    closeQuestModal();
+    runeWindow.toggle();
 });
 
 retryConnectionButton.addEventListener("click", () => {
@@ -2169,7 +2248,15 @@ window.addEventListener("keydown", (event) => {
             return;
         }
     }
-    if (event.key === "Escape" && (inventoryWindow.opened || skillsWindow.opened || craftWindow.opened || npcModalOpen || questModalOpen)) {
+    if (
+        event.key === "Escape" &&
+        (inventoryWindow.opened ||
+            skillsWindow.opened ||
+            craftWindow.opened ||
+            runeWindow.opened ||
+            npcModalOpen ||
+            questModalOpen)
+    ) {
         event.preventDefault();
         if (npcModalOpen) {
             closeNpcModal();
@@ -2186,9 +2273,12 @@ window.addEventListener("keydown", (event) => {
         if (craftWindow.opened) {
             craftWindow.close();
         }
+        if (runeWindow.opened) {
+            runeWindow.close();
+        }
         return;
     }
-    if (characterWindow.opened || skillsWindow.opened || craftWindow.opened) {
+    if (characterWindow.opened || skillsWindow.opened || craftWindow.opened || runeWindow.opened) {
         if (skillsWindow.opened && event.key.toLowerCase() === "k" && !event.repeat) {
             event.preventDefault();
             skillsWindow.close();
@@ -2196,6 +2286,10 @@ window.addEventListener("keydown", (event) => {
         if (craftWindow.opened && event.key.toLowerCase() === "r" && !event.repeat) {
             event.preventDefault();
             craftWindow.close();
+        }
+        if (runeWindow.opened && event.key.toLowerCase() === "u" && !event.repeat) {
+            event.preventDefault();
+            runeWindow.close();
         }
         if (characterWindow.opened) {
             return;
@@ -2250,7 +2344,25 @@ window.addEventListener("keydown", (event) => {
         if (skillsWindow.opened) {
             skillsWindow.close();
         }
+        if (runeWindow.opened) {
+            runeWindow.close();
+        }
         craftWindow.toggle();
+    } else if (key === "u" && !event.repeat) {
+        event.preventDefault();
+        if (characterWindow.opened) {
+            characterWindow.close();
+        }
+        if (inventoryWindow.opened) {
+            inventoryWindow.close();
+        }
+        if (skillsWindow.opened) {
+            skillsWindow.close();
+        }
+        if (craftWindow.opened) {
+            craftWindow.close();
+        }
+        runeWindow.toggle();
     }
 });
 

@@ -252,6 +252,22 @@ export interface CraftBookSnapshot {
     isAdminView?: boolean;
 }
 
+export interface RuneCardSnapshot {
+    id: string;
+    name: string;
+    role: string;
+    description: string;
+    inscribedItemId: string;
+    canonicalPointsJson: string;
+    softGateSkillLevel: number;
+    isKnown: boolean;
+}
+
+export interface RuneBookSnapshot {
+    runes: RuneCardSnapshot[];
+    isAdminView?: boolean;
+}
+
 export interface CelebrationNotice {
     kind: string;
     title: string;
