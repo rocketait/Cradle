@@ -102,6 +102,7 @@ Hot packets carry small `WorldTiles` arrays **without** `TileStream`. Client `ap
 ### 2.5 Other bandwidth mitigations already landed
 
 - Unchanged NPC fingerprints → `npcs` omitted (`null`).
+- **NPC hot deltas:** full `npcs` catalog only on presence change / first hot after TileStream / forced geometry. Same neighborhood → `npcDelta` + compact `npcMotions` (pose/vitals only) for NPCs whose quantized fingerprint moved (~0.25u / ~1 HP). Stops ~5KB full-list spikes when one walker moves.
 - Passive geometry restream throttle (30 s floor).
 - Client O(slice) upsert via key→index map (avoid `Array.from` rebuild of ~1100 tiles per drip).
 

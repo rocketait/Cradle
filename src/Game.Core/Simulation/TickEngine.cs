@@ -5554,30 +5554,75 @@ public sealed partial class TickEngine
         var visibleWorldContainers = GetVisibleWorldContainersLocked(viewer, ruleSet.PerceptionChunkRadius);
         var visibleNpcs = GetVisibleNpcsLocked(viewer, ruleSet.PerceptionChunkRadius);
         var npcFingerprint = FingerprintNpcs(visibleNpcs);
-        IReadOnlyList<WorldNpcSnapshot>? npcPayload;
+        IReadOnlyList<WorldNpcSnapshot>? npcPayload = null;
+        IReadOnlyList<WorldNpcMotionSnapshot>? npcMotions = null;
+        var npcDelta = false;
         // Any stream header / in-flight neighborhood stream: keep NPCs off hot packets
         // (was ~5KB of the fat opens). Fingerprint stays stale until the next hot-only send.
         var deferNpcsForStream = tileStream is not null || viewer.PendingTileChunks.Count > 0;
         if (deferNpcsForStream && !forceStaticGeometry)
         {
-            npcPayload = null;
+            // omit — fingerprints unchanged so the first hot-only packet still ships a full catalog
         }
         else if (visibleNpcs.Count == 0)
         {
             // Empty array clears client NPC list; null means "unchanged".
             npcPayload = Array.Empty<WorldNpcSnapshot>();
             viewer.LastNpcFingerprint = npcFingerprint;
+            viewer.LastNpcPresenceFingerprint = FingerprintNpcPresence(visibleNpcs);
+            viewer.LastNpcItemFingerprints.Clear();
         }
         else if (!forceStaticGeometry
                  && viewer.LastNpcFingerprint == npcFingerprint
                  && viewer.LastNetSendTick > 0)
         {
-            npcPayload = null;
+            // omit — identical quantized pose/vitals set
         }
         else
         {
-            npcPayload = visibleNpcs;
-            viewer.LastNpcFingerprint = npcFingerprint;
+            var presenceFp = FingerprintNpcPresence(visibleNpcs);
+            var needFullReplace = forceStaticGeometry
+                                  || viewer.LastNetSendTick <= 0
+                                  || viewer.LastNpcPresenceFingerprint != presenceFp
+                                  || viewer.LastNpcItemFingerprints.Count == 0;
+
+            if (needFullReplace)
+            {
+                npcPayload = visibleNpcs;
+                viewer.LastNpcPresenceFingerprint = presenceFp;
+                viewer.LastNpcFingerprint = npcFingerprint;
+                viewer.LastNpcItemFingerprints.Clear();
+                for (var i = 0; i < visibleNpcs.Count; i++)
+                {
+                    var n = visibleNpcs[i];
+                    viewer.LastNpcItemFingerprints[n.NpcId] = FingerprintNpcItem(n);
+                }
+            }
+            else
+            {
+                // Same neighborhood membership — ship only NPCs whose quantized pose/vitals changed.
+                List<WorldNpcMotionSnapshot>? motions = null;
+                for (var i = 0; i < visibleNpcs.Count; i++)
+                {
+                    var n = visibleNpcs[i];
+                    var itemFp = FingerprintNpcItem(n);
+                    if (viewer.LastNpcItemFingerprints.TryGetValue(n.NpcId, out var prev) && prev == itemFp)
+                    {
+                        continue;
+                    }
+
+                    motions ??= new List<WorldNpcMotionSnapshot>(4);
+                    motions.Add(ToNpcMotion(n));
+                    viewer.LastNpcItemFingerprints[n.NpcId] = itemFp;
+                }
+
+                viewer.LastNpcFingerprint = npcFingerprint;
+                if (motions is { Count: > 0 })
+                {
+                    npcDelta = true;
+                    npcMotions = motions;
+                }
+            }
         }
 
         var raw = new WorldStateSnapshot(
@@ -5600,7 +5645,9 @@ public sealed partial class TickEngine
             Npcs: npcPayload,
             WorldTimeOfDayHours: MathF.Round(_worldTimeOfDayHours, 2),
             NetSendStride: Math.Max(1, netSendStride),
-            TileStream: tileStream);
+            TileStream: tileStream,
+            NpcDelta: npcDelta,
+            NpcMotions: npcMotions);
 
         return ruleSet.FilterSnapshot(raw);
     }
@@ -5788,25 +5835,67 @@ public sealed partial class TickEngine
                 Replace: replace));
     }
 
-    private static long FingerprintNpcs(IReadOnlyList<WorldNpcSnapshot> npcs)
+    /// <summary>0.25-world-unit buckets — ignore AI micro-wobble so hot packets stay quiet.</summary>
+    private static int QuantizeNpcCoord(float value) => (int)MathF.Round(value * 4f);
+
+    private static int QuantizeNpcFacing(float value) => (int)MathF.Round(value * 5f);
+
+    private static long FingerprintNpcItem(WorldNpcSnapshot n)
     {
         long hash = 17;
+        hash = hash * 31 + n.NpcId.GetHashCode();
+        hash = hash * 31 + QuantizeNpcCoord(n.X);
+        hash = hash * 31 + QuantizeNpcCoord(n.Y);
+        hash = hash * 31 + QuantizeNpcCoord(n.Z);
+        hash = hash * 31 + QuantizeNpcFacing(n.FacingX);
+        hash = hash * 31 + QuantizeNpcFacing(n.FacingY);
+        hash = hash * 31 + (int)MathF.Round(n.Health);
+        hash = hash * 31 + (n.CurrentDuty?.GetHashCode() ?? 0);
+        hash = hash * 31 + (n.IsAlive ? 1 : 0);
+        hash = hash * 31 + (n.IsHostile ? 1 : 0);
+        hash = hash * 31 + (n.CanTalk ? 1 : 0);
+        return hash;
+    }
+
+    private static long FingerprintNpcPresence(IReadOnlyList<WorldNpcSnapshot> npcs)
+    {
+        long hash = 17;
+        // Order-independent: xor id hashes so list order never forces a full replace.
         for (var i = 0; i < npcs.Count; i++)
         {
-            var n = npcs[i];
-            hash = hash * 31 + n.NpcId.GetHashCode();
-            hash = hash * 31 + BitConverter.SingleToInt32Bits(n.X);
-            hash = hash * 31 + BitConverter.SingleToInt32Bits(n.Y);
-            hash = hash * 31 + BitConverter.SingleToInt32Bits(n.Z);
-            hash = hash * 31 + BitConverter.SingleToInt32Bits(n.Health);
-            hash = hash * 31 + (n.CurrentDuty?.GetHashCode() ?? 0);
-            hash = hash * 31 + (n.IsAlive ? 1 : 0);
-            hash = hash * 31 + (n.IsHostile ? 1 : 0);
+            hash ^= npcs[i].NpcId.GetHashCode();
         }
 
         hash = hash * 31 + npcs.Count;
         return hash;
     }
+
+    private static long FingerprintNpcs(IReadOnlyList<WorldNpcSnapshot> npcs)
+    {
+        long hash = 17;
+        for (var i = 0; i < npcs.Count; i++)
+        {
+            hash = hash * 31 + FingerprintNpcItem(npcs[i]);
+        }
+
+        hash = hash * 31 + npcs.Count;
+        return hash;
+    }
+
+    private static WorldNpcMotionSnapshot ToNpcMotion(WorldNpcSnapshot n) => new(
+        NpcId: n.NpcId,
+        X: n.X,
+        Y: n.Y,
+        Z: n.Z,
+        FacingX: n.FacingX,
+        FacingY: n.FacingY,
+        ChunkX: n.ChunkX,
+        ChunkY: n.ChunkY,
+        Health: n.Health,
+        CurrentDuty: n.CurrentDuty,
+        IsHostile: n.IsHostile,
+        CanTalk: n.CanTalk,
+        IsAlive: n.IsAlive);
 
     /// <summary>
     /// Coarse SelfCore fingerprint — omit the fat HUD blob when madra/action/flags are unchanged.
@@ -5915,6 +6004,8 @@ public sealed partial class TickEngine
         public long LastTilePatchEpoch { get; set; }
         public ClientNetQuality NetQuality { get; set; } = ClientNetQuality.Mid;
         public long LastNpcFingerprint { get; set; } = long.MinValue;
+        public long LastNpcPresenceFingerprint { get; set; } = long.MinValue;
+        public Dictionary<Guid, long> LastNpcItemFingerprints { get; } = new();
         public long LastSelfCoreFingerprint { get; set; } = long.MinValue;
         public Queue<WorldTileSnapshot[]> PendingTileChunks { get; } = new();
         public long TileStreamGeneration { get; set; }

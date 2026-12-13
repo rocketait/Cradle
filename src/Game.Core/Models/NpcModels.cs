@@ -195,6 +195,25 @@ public sealed record WorldNpcSnapshot(
     string ColorHex,
     bool IsAlive);
 
+/// <summary>
+/// Compact pose/vitals patch for an NPC the client already has from a prior full <see cref="WorldNpcSnapshot"/>.
+/// Used on hot packets so a single walker does not re-ship the whole neighborhood catalog (~5KB).
+/// </summary>
+public sealed record WorldNpcMotionSnapshot(
+    Guid NpcId,
+    float X,
+    float Y,
+    float Z,
+    float FacingX,
+    float FacingY,
+    int ChunkX,
+    int ChunkY,
+    float Health,
+    string CurrentDuty,
+    bool IsHostile,
+    bool CanTalk,
+    bool IsAlive);
+
 /// <summary>One authored quest definition (catalog).</summary>
 public sealed record QuestDefinition(
     string Id,
