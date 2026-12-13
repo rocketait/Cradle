@@ -174,7 +174,15 @@ const FRIENDLY_TILE_NAMES: Record<string, string> = {
     Boulder: "Boulder"
 };
 
-export type InputChangeCallback = (moveX: number, moveY: number) => void;
+export type InputChangeCallback = (
+    moveX: number,
+    moveY: number,
+    facingX?: number,
+    facingY?: number
+) => void;
+
+/** Radians per second for keyboard A/D tank-turn. */
+const KEYBOARD_TURN_RATE = 2.75;
 export type CoreActionCallback = (action: "None" | "Cycle" | "Focus") => void;
 export type BreakthroughCallback = () => void;
 export type CastTechniqueCallback = (techniqueId: string) => Promise<CoreOperationResult>;
@@ -267,7 +275,13 @@ export class WorldCanvasRenderer {
 
     private lastSentMoveX = 0;
     private lastSentMoveY = 0;
+    private lastSentFacingX = 0;
+    private lastSentFacingY = 1;
+    private lastSentHasFacing = false;
     private lastInputSentAt = 0;
+    /** Keyboard tank-controls facing (radians). Synced from local player when not turning. */
+    private keyboardFacingAngle = Math.PI / 2;
+    private keyboardFacingReady = false;
 
     private resizeObserver: ResizeObserver | null = null;
     private rafId: number | null = null;
@@ -532,9 +546,10 @@ export class WorldCanvasRenderer {
         }
 
         if (this.isMounted) {
-            if (this.lastSentMoveX !== 0 || this.lastSentMoveY !== 0) {
+            if (this.lastSentMoveX !== 0 || this.lastSentMoveY !== 0 || this.lastSentHasFacing) {
                 this.lastSentMoveX = 0;
                 this.lastSentMoveY = 0;
+                this.lastSentHasFacing = false;
                 this.onInputChanged(0, 0);
             }
             if (this.lastSentCoreAction !== "None") {
@@ -671,6 +686,9 @@ export class WorldCanvasRenderer {
                 existing.targetZ = incomingZ;
                 existing.facingX = incoming.facingX;
                 existing.facingY = incoming.facingY;
+                if (isLocal) {
+                    this.syncLocalKeyboardFacing(existing);
+                }
                 existing.chunkX = incoming.chunkX;
                 existing.chunkY = incoming.chunkY;
                 existing.activeAction = incoming.activeAction;
@@ -704,6 +722,9 @@ export class WorldCanvasRenderer {
                     maxHealth: incoming.maxHealth ?? 100,
                     isLocal
                 });
+                if (isLocal) {
+                    this.syncLocalKeyboardFacing(this.entities.get(incoming.characterId)!);
+                }
             }
 
             if (isLocal && incoming.stage !== this.lastRenderedStage) {
@@ -1336,6 +1357,7 @@ export class WorldCanvasRenderer {
         }
 
         if (bestEntity) {
+            this.faceTowardWorldPoint(bestEntity.renderX, bestEntity.renderY);
             this.inspectedTarget = {
                 kind: "entity",
                 entityId: bestEntity.id,
@@ -1367,6 +1389,7 @@ export class WorldCanvasRenderer {
             }
         }
         if (bestNpc) {
+            this.faceTowardWorldPoint(bestNpc.x, bestNpc.y);
             this.inspectedTarget = {
                 kind: "npc",
                 npcId: bestNpc.npcId,
@@ -1388,6 +1411,7 @@ export class WorldCanvasRenderer {
             const cx = this.worldToScreenX(wc.x, w);
             const cy = this.worldToScreenY(wc.y, h, wcZ);
             if (Math.hypot(sx - cx, sy - cy) <= 28) {
+                this.faceTowardWorldPoint(wc.x, wc.y);
                 this.inspectedTarget = {
                     kind: "container",
                     containerId: wc.containerId,
@@ -1410,6 +1434,7 @@ export class WorldCanvasRenderer {
             const cx = this.worldToScreenX(c.x, w);
             const cy = this.worldToScreenY(c.y, h, cZ);
             if (Math.hypot(sx - cx, sy - cy) <= Math.max(22, c.radius * PIXELS_PER_UNIT * 0.55)) {
+                this.faceTowardWorldPoint(c.x, c.y);
                 this.inspectedTarget = {
                     kind: "construct",
                     constructId: c.constructId,
@@ -1448,6 +1473,7 @@ export class WorldCanvasRenderer {
             const ty = this.worldToScreenY(tile.tileY, h, worldZ);
             const topPad = this.tileClickTopPad(tile.tileType);
             if (sx >= tx && sx <= tx + s && sy >= ty - topPad && sy <= ty + s) {
+                this.faceTowardWorldPoint(tile.tileX + 0.5, tile.tileY + 0.5);
                 this.inspectedTarget = {
                     kind: "tile",
                     tileX: tile.tileX,
@@ -1465,6 +1491,7 @@ export class WorldCanvasRenderer {
             const rx = this.worldToScreenX(rz.centerX, w);
             const ry = this.worldToScreenY(rz.centerY, h, rz.centerZ ?? 0);
             if (Math.hypot(sx - rx, sy - ry) <= Math.max(26, rz.radius * PIXELS_PER_UNIT * 0.45)) {
+                this.faceTowardWorldPoint(rz.centerX, rz.centerY);
                 this.inspectedTarget = {
                     kind: "ruler",
                     rulerZoneId: rz.zoneEffectId,
@@ -1489,6 +1516,7 @@ export class WorldCanvasRenderer {
         const tileX = Math.floor(worldX);
         const tileY = Math.floor(worldY);
         const groundZ = this.getTerrainHeight(tileX + 0.5, tileY + 0.5);
+        this.faceTowardWorldPoint(worldX, worldY);
         this.inspectedTarget = {
             kind: "tile",
             tileX,
@@ -1496,6 +1524,42 @@ export class WorldCanvasRenderer {
             focusZ: groundZ
         };
         this.renderInspectCard(true);
+    }
+
+    /** Soft face-toward on world click/inspect so aim updates without forcing a move. */
+    private faceTowardWorldPoint(worldX: number, worldY: number): void {
+        if (this.inputPaused) {
+            return;
+        }
+
+        const local = this.getLocalPlayer();
+        if (!local) {
+            return;
+        }
+
+        const dx = worldX - local.renderX;
+        const dy = worldY - local.renderY;
+        const len = Math.hypot(dx, dy);
+        if (len < 0.08) {
+            return;
+        }
+
+        const fx = dx / len;
+        const fy = dy / len;
+        this.keyboardFacingAngle = Math.atan2(fy, fx);
+        this.keyboardFacingReady = true;
+        local.facingX = fx;
+        local.facingY = fy;
+
+        const qfx = Math.round(fx * 20) / 20;
+        const qfy = Math.round(fy * 20) / 20;
+        const qx = this.lastSentMoveX;
+        const qy = this.lastSentMoveY;
+        this.lastSentFacingX = qfx;
+        this.lastSentFacingY = qfy;
+        this.lastSentHasFacing = true;
+        this.lastInputSentAt = performance.now();
+        this.onInputChanged(qx, qy, qfx, qfy);
     }
 
     private findAuraCellAt(worldX: number, worldY: number, worldZ: number): VitalAuraCell | null {
@@ -2184,49 +2248,137 @@ export class WorldCanvasRenderer {
             return;
         }
 
+        const turnLeft = this.pressedKeys.has("a") || this.pressedKeys.has("arrowleft");
+        const turnRight = this.pressedKeys.has("d") || this.pressedKeys.has("arrowright");
+        const forward =
+            (this.pressedKeys.has("w") || this.pressedKeys.has("arrowup") ? 1 : 0) -
+            (this.pressedKeys.has("s") || this.pressedKeys.has("arrowdown") ? 1 : 0);
+        const keyboardActive = turnLeft || turnRight || forward !== 0;
+
         let moveX = 0;
         let moveY = 0;
+        let facingX: number | undefined;
+        let facingY: number | undefined;
 
-        if (this.pressedKeys.has("w") || this.pressedKeys.has("arrowup")) {
-            moveY -= 1;
-        }
-        if (this.pressedKeys.has("s") || this.pressedKeys.has("arrowdown")) {
-            moveY += 1;
-        }
-        if (this.pressedKeys.has("a") || this.pressedKeys.has("arrowleft")) {
-            moveX -= 1;
-        }
-        if (this.pressedKeys.has("d") || this.pressedKeys.has("arrowright")) {
-            moveX += 1;
+        if (keyboardActive) {
+            // Tank controls: A/D rotate facing, W/S walk along facing (no strafe).
+            this.ensureKeyboardFacing();
+            const fx = Math.cos(this.keyboardFacingAngle);
+            const fy = Math.sin(this.keyboardFacingAngle);
+            facingX = fx;
+            facingY = fy;
+            if (forward !== 0) {
+                moveX = fx * forward;
+                moveY = fy * forward;
+            }
+
+            // Local predictive facing so aim feels instant while A/D turning.
+            const local = this.getLocalPlayer();
+            if (local) {
+                local.facingX = fx;
+                local.facingY = fy;
+            }
+        } else {
+            moveX = this.touchMoveX;
+            moveY = this.touchMoveY;
         }
 
         if (moveX !== 0 || moveY !== 0) {
             const len = Math.hypot(moveX, moveY);
             moveX /= len;
             moveY /= len;
-        } else {
-            moveX = this.touchMoveX;
-            moveY = this.touchMoveY;
         }
 
         const qx = Math.round(moveX * 20) / 20;
         const qy = Math.round(moveY * 20) / 20;
+        const qfx =
+            facingX !== undefined ? Math.round(facingX * 20) / 20 : this.lastSentFacingX;
+        const qfy =
+            facingY !== undefined ? Math.round(facingY * 20) / 20 : this.lastSentFacingY;
+        const hasFacing = facingX !== undefined && facingY !== undefined;
 
-        const changed = qx !== this.lastSentMoveX || qy !== this.lastSentMoveY;
+        const changed =
+            qx !== this.lastSentMoveX ||
+            qy !== this.lastSentMoveY ||
+            hasFacing !== this.lastSentHasFacing ||
+            (hasFacing && (qfx !== this.lastSentFacingX || qfy !== this.lastSentFacingY));
         if (!changed) {
             return;
         }
 
         const now = performance.now();
-        const isStopping = qx === 0 && qy === 0;
+        const isStopping = qx === 0 && qy === 0 && !hasFacing;
         if (!force && !isStopping && now - this.lastInputSentAt < INPUT_SEND_MIN_INTERVAL_MS) {
             return;
         }
 
         this.lastSentMoveX = qx;
         this.lastSentMoveY = qy;
+        this.lastSentFacingX = qfx;
+        this.lastSentFacingY = qfy;
+        this.lastSentHasFacing = hasFacing;
         this.lastInputSentAt = now;
-        this.onInputChanged(qx, qy);
+        this.onInputChanged(qx, qy, hasFacing ? qfx : undefined, hasFacing ? qfy : undefined);
+    }
+
+    private ensureKeyboardFacing(): void {
+        if (this.keyboardFacingReady) {
+            return;
+        }
+
+        const local = this.getLocalPlayer();
+        if (local) {
+            this.keyboardFacingAngle = Math.atan2(local.facingY, local.facingX);
+            this.keyboardFacingReady = true;
+        }
+    }
+
+    /** Keep tank-control facing aligned with the server unless the player is mid A/D turn. */
+    private syncLocalKeyboardFacing(local: WorldEntityView): void {
+        const turning =
+            this.pressedKeys.has("a") ||
+            this.pressedKeys.has("d") ||
+            this.pressedKeys.has("arrowleft") ||
+            this.pressedKeys.has("arrowright");
+        if (turning) {
+            const fx = Math.cos(this.keyboardFacingAngle);
+            const fy = Math.sin(this.keyboardFacingAngle);
+            local.facingX = fx;
+            local.facingY = fy;
+            return;
+        }
+
+        this.keyboardFacingAngle = Math.atan2(local.facingY, local.facingX);
+        this.keyboardFacingReady = true;
+    }
+
+    private stepKeyboardTurning(dt: number): void {
+        if (this.inputPaused) {
+            return;
+        }
+
+        const turnLeft = this.pressedKeys.has("a") || this.pressedKeys.has("arrowleft");
+        const turnRight = this.pressedKeys.has("d") || this.pressedKeys.has("arrowright");
+        if (!turnLeft && !turnRight) {
+            return;
+        }
+
+        this.ensureKeyboardFacing();
+        const dir = (turnRight ? 1 : 0) - (turnLeft ? 1 : 0);
+        if (dir === 0) {
+            return;
+        }
+
+        this.keyboardFacingAngle += dir * KEYBOARD_TURN_RATE * dt;
+        // Keep angle bounded for numeric stability.
+        if (this.keyboardFacingAngle > Math.PI || this.keyboardFacingAngle < -Math.PI) {
+            this.keyboardFacingAngle = Math.atan2(
+                Math.sin(this.keyboardFacingAngle),
+                Math.cos(this.keyboardFacingAngle)
+            );
+        }
+
+        this.emitCombinedInput(false);
     }
 
     private isMovementKey(key: string): boolean {
@@ -2247,6 +2399,7 @@ export class WorldCanvasRenderer {
         this.lastFrameTime = now;
         this.animTime += dt;
 
+        this.stepKeyboardTurning(dt);
         this.interpolateEntities(dt);
         this.drawFrame();
         this.renderActionTimer();
@@ -2478,9 +2631,15 @@ export class WorldCanvasRenderer {
                 }
 
                 // Only cut away tiles that are true upper stories elevated above the ground (or surface when underground).
-                // Ground-level structures built on top of a Z=+2 hill stay 100% solid and visible!
+                // Ground-level structures / hillside flora stay solid — never vanish when approaching a slope.
                 if (hideCutawayUpperStories && (isUnderground || isElevatedAboveGround)) {
-                    continue;
+                    const outdoorFlushNatural =
+                        !isUnderground &&
+                        this.isNaturalProp(tile.tileType) &&
+                        Math.abs(worldZ - tileGroundZ) <= 0.35;
+                    if (!outdoorFlushNatural) {
+                        continue;
+                    }
                 }
 
                 if (tile.tileType === "StoneWall" || tile.tileType === "WoodWall") {
@@ -4014,6 +4173,9 @@ export class WorldCanvasRenderer {
         const sx = this.worldToScreenX(npc.x, width);
         const sy = this.worldToScreenY(npc.y, height, npc.z);
         const radius = npc.isHostile ? 11 : 13;
+        const faceX = npc.facingX ?? 0;
+        const faceY = npc.facingY ?? 1;
+        const faceLen = Math.hypot(faceX, faceY) || 1;
 
         ctx.save();
         ctx.fillStyle = npc.colorHex || "#fbbf24";
@@ -4022,6 +4184,15 @@ export class WorldCanvasRenderer {
         ctx.beginPath();
         ctx.arc(sx, sy - 4, radius, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
+
+        // Facing tick so combat standoff reads clearly (NPCs hold distance while looking at the player).
+        ctx.strokeStyle = npc.isHostile ? "rgba(254, 202, 202, 0.9)" : "rgba(226, 232, 240, 0.75)";
+        ctx.lineWidth = 2;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 4);
+        ctx.lineTo(sx + (faceX / faceLen) * (radius + 6), sy - 4 + (faceY / faceLen) * (radius + 6));
         ctx.stroke();
 
         ctx.fillStyle = "#0f172a";
@@ -4132,14 +4303,51 @@ export class WorldCanvasRenderer {
         ctx.arc(sx, sy, radius * 2.1, 0, Math.PI * 2);
         ctx.fill();
 
-        const tipX = sx + entity.facingX * (radius + 7);
-        const tipY = sy + entity.facingY * (radius + 7);
-        ctx.strokeStyle = "#e6edf3";
-        ctx.lineWidth = 2.5;
+        // Weapon stick — swings when a melee Swing/Thrust/Smash effect is owned by this entity.
+        const baseAngle = Math.atan2(entity.facingY, entity.facingX);
+        const swingFx = this.activeEffects.find(
+            (fx) =>
+                fx.ownerCharacterId === entity.id &&
+                (fx.style === "Swing" || fx.style === "Thrust" || fx.style === "Smash" || fx.style === "Slash") &&
+                fx.range <= 3.5
+        );
+        let stickAngle = baseAngle;
+        let stickLen = radius + 7;
+        if (swingFx) {
+            const t = Math.min(1, Math.max(0, swingFx.progress));
+            if (swingFx.style === "Thrust") {
+                // Jab: extend forward then retract.
+                const jab = t < 0.45 ? t / 0.45 : Math.max(0, 1 - (t - 0.45) / 0.55);
+                stickLen = radius + 7 + jab * 16;
+                stickAngle = baseAngle;
+            } else if (swingFx.style === "Smash") {
+                // Overhead smash: raise then slam.
+                const raise = t < 0.35 ? -0.9 * (t / 0.35) : -0.9 + 1.3 * Math.min(1, (t - 0.35) / 0.4);
+                stickAngle = baseAngle + raise;
+                stickLen = radius + 10;
+            } else {
+                // Arc swing across facing cone.
+                const sweep = -0.95 + 1.9 * Math.min(1, t / 0.55);
+                stickAngle = baseAngle + sweep;
+                stickLen = radius + 12;
+            }
+        }
+
+        const tipX = sx + Math.cos(stickAngle) * stickLen;
+        const tipY = sy + Math.sin(stickAngle) * stickLen;
+        ctx.strokeStyle = swingFx ? "#f8fafc" : "#e6edf3";
+        ctx.lineWidth = swingFx ? 3.4 : 2.5;
+        ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(sx, sy);
         ctx.lineTo(tipX, tipY);
         ctx.stroke();
+        if (swingFx) {
+            ctx.fillStyle = "rgba(248, 250, 252, 0.95)";
+            ctx.beginPath();
+            ctx.arc(tipX, tipY, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+        }
 
         ctx.fillStyle = entity.isBurned ? "#ef4444" : entity.isLocal ? "#38bdf8" : "#22c55e";
         ctx.strokeStyle = "#e6edf3";
@@ -4399,23 +4607,57 @@ export class WorldCanvasRenderer {
                     ctx.arc(px, py, 3.5 * fade + 1, 0, Math.PI * 2);
                     ctx.fill();
                 }
-            } else if (fx.style === "Slash") {
-                // Fast-moving razor crescent arc
-                const dist = 20 + rangePx * t;
-                const arcRadius = 30 + t * 20;
+            } else if (fx.style === "Slash" || fx.style === "Swing") {
+                // Fast-moving razor crescent / melee weapon arc
+                const dist = fx.style === "Swing" ? 14 + rangePx * Math.min(1, t * 1.35) : 20 + rangePx * t;
+                const arcRadius = fx.style === "Swing" ? 22 + t * 16 : 30 + t * 20;
+                const sweep = fx.style === "Swing" ? 1.05 : 0.75;
 
                 ctx.strokeStyle = `rgba(${rgb}, ${(0.45 * fade).toFixed(2)})`;
-                ctx.lineWidth = 10 * fade + 2;
+                ctx.lineWidth = (fx.style === "Swing" ? 8 : 10) * fade + 2;
                 ctx.lineCap = "round";
                 ctx.beginPath();
-                ctx.arc(dist - arcRadius * 0.5, 0, arcRadius, -0.75, 0.75);
+                ctx.arc(dist - arcRadius * 0.5, 0, arcRadius, -sweep, sweep);
                 ctx.stroke();
 
                 ctx.strokeStyle = `rgba(255, 255, 255, ${(0.95 * fade).toFixed(2)})`;
-                ctx.lineWidth = 3.5;
+                ctx.lineWidth = fx.style === "Swing" ? 2.8 : 3.5;
                 ctx.beginPath();
-                ctx.arc(dist - arcRadius * 0.45, 0, arcRadius, -0.7, 0.7);
+                ctx.arc(dist - arcRadius * 0.45, 0, arcRadius, -sweep * 0.92, sweep * 0.92);
                 ctx.stroke();
+            } else if (fx.style === "Thrust") {
+                // Melee jab — sharp forward spear of motion
+                const length = 12 + rangePx * Math.min(1, t * 2.4);
+                ctx.strokeStyle = `rgba(${rgb}, ${(0.5 * fade).toFixed(2)})`;
+                ctx.lineWidth = 7 * fade + 2;
+                ctx.lineCap = "round";
+                ctx.beginPath();
+                ctx.moveTo(10, 0);
+                ctx.lineTo(length, 0);
+                ctx.stroke();
+                ctx.strokeStyle = `rgba(255, 255, 255, ${(0.9 * fade).toFixed(2)})`;
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                ctx.moveTo(12, 0);
+                ctx.lineTo(length, 0);
+                ctx.stroke();
+                ctx.fillStyle = `rgba(255, 255, 255, ${(0.85 * fade).toFixed(2)})`;
+                ctx.beginPath();
+                ctx.arc(length, 0, 3.5 * fade + 1.5, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (fx.style === "Smash") {
+                // Blunt overhead impact — expanding shock disc near the strike point
+                const dist = 10 + rangePx * Math.min(1, 0.55 + t * 0.7);
+                const shockR = 8 + t * 22;
+                ctx.strokeStyle = `rgba(${rgb}, ${(0.55 * fade).toFixed(2)})`;
+                ctx.lineWidth = 5 * fade + 2;
+                ctx.beginPath();
+                ctx.arc(dist, 0, shockR, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.fillStyle = `rgba(${rgb}, ${(0.22 * fade).toFixed(2)})`;
+                ctx.beginPath();
+                ctx.arc(dist, 0, shockR * 0.7, 0, Math.PI * 2);
+                ctx.fill();
             } else if (fx.style === "Blast") {
                 // High-pressure surging projectile orb + expanding shockwave ring
                 const dist = 18 + rangePx * t;
@@ -4923,6 +5165,7 @@ export class WorldCanvasRenderer {
         toast.classList.toggle("celebrate-level", kind.includes("skill"));
         toast.classList.toggle("celebrate-mastery", kind.includes("mastery"));
         toast.classList.toggle("celebrate-breakthrough", kind.includes("breakthrough"));
+        toast.classList.toggle("celebrate-loot", kind.includes("loot"));
         if (this.celebrationToastTimer !== null) {
             window.clearTimeout(this.celebrationToastTimer);
         }
@@ -4930,12 +5173,19 @@ export class WorldCanvasRenderer {
             window.clearTimeout(this.castToastTimer);
             this.castToastTimer = null;
         }
+        // Loot pickups are shorter so harvest spam stays readable.
+        const holdMs = kind.includes("loot") ? 2600 : 4200;
         this.celebrationToastTimer = window.setTimeout(() => {
             toast.classList.add("hidden");
-            toast.classList.remove("celebrate", "celebrate-level", "celebrate-mastery", "celebrate-breakthrough");
+            toast.classList.remove(
+                "celebrate",
+                "celebrate-level",
+                "celebrate-mastery",
+                "celebrate-breakthrough",
+                "celebrate-loot");
             this.celebrationToastTimer = null;
             this.pumpCelebrationQueue();
-        }, 4200);
+        }, holdMs);
     }
 
     private renderActionTimer(): void {

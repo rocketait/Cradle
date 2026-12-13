@@ -15,6 +15,9 @@ public sealed class HillFloraGroundingTests
         Assert.Equal(hillZ, WorldTileTypes.ResolveGroundedPropZ(WorldTileTypes.Tree, 0f, hillZ), 3);
         Assert.Equal(hillZ, WorldTileTypes.ResolveGroundedPropZ(WorldTileTypes.Rock, 0f, hillZ), 3);
         Assert.Equal(hillZ, WorldTileTypes.ResolveGroundedPropZ(WorldTileTypes.Herb, 0f, hillZ), 3);
+        // Legacy quarter-step flats (and AuraTree / sacred flora) also ground onto hills.
+        Assert.Equal(hillZ, WorldTileTypes.ResolveGroundedPropZ(WorldTileTypes.Tree, 0.25f, hillZ), 3);
+        Assert.Equal(hillZ, WorldTileTypes.ResolveGroundedPropZ(WorldTileTypes.AuraTree, 0f, hillZ), 3);
 
         // Flush props already near the surface stay glued to continuous terrain height.
         Assert.Equal(hillZ, WorldTileTypes.ResolveGroundedPropZ(WorldTileTypes.Bush, 1.75f, hillZ), 3);

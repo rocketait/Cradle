@@ -64,4 +64,16 @@ public static class PhysicalDamageTypes
 
         return null;
     }
+
+    /// <summary>
+    /// Maps a physical hit type to a short-lived world VFX style for melee weapon swings.
+    /// </summary>
+    public static string MeleeSwingStyle(string? physicalType) =>
+        NormalizeOrNull(physicalType) switch
+        {
+            Thrust => "Thrust",
+            Pierce => "Thrust",
+            Crush => "Smash",
+            _ => "Swing"
+        };
 }

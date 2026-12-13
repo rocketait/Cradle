@@ -61,6 +61,8 @@ public sealed class NpcAdminCatalog
             NpcAiBehaviors.Aggressive, aggro: 3.5f, fleeRatio: 0.25f,
             loot:
             [
+                // Climb-first vermin scraps — meat is reliable; fiber/scale are chance rolls.
+                new NpcLootEntry(ResourceDropRules.RawMeatId, 1, 1, 1f),
                 new NpcLootEntry(ResourceDropRules.PlantFiberId, 1, 2, 0.55f),
                 new NpcLootEntry("lowgrade-scale", 1, 1, 0.25f)
             ]);

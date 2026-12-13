@@ -19,8 +19,18 @@ public static class GuardRules
 
     public const float GuardChaseSpeed = 2.4f;
     public const float GuardAttackRange = 1.35f;
+    /// <summary>Preferred combat distance — stop closing once inside this ring (keeps guards off the player's feet).</summary>
+    public const float GuardStandoffDistance = 1.05f;
     public const float GuardAttackCooldown = 1.1f;
     public const float GuardAttackDamage = 12f;
+
+    public const float VerminChaseRange = 3.5f;
+    public const float VerminChaseSpeed = 1.8f;
+    public const float VerminAttackRange = 1.2f;
+    /// <summary>Preferred vermin bite distance — stop stacking on the player once in range.</summary>
+    public const float VerminStandoffDistance = 0.95f;
+    public const float VerminAttackCooldown = 1.4f;
+    public const float VerminAttackDamage = 6f;
 
     public static bool IsInsideHome(GuardHomeZone home, string zoneId, float x, float y, float z) =>
         string.Equals(home.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase) &&

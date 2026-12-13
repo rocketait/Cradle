@@ -389,6 +389,10 @@ public sealed class InventoryTests
         Assert.Contains("Slash", slashRes.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(noUpsert);
         Assert.Empty(noRemoved);
+        var slashSnap = engine.BuildWorldSnapshotForConnection("conn-tools")!;
+        Assert.Contains(
+            slashSnap.ActiveEffects ?? [],
+            fx => fx.Style == "Swing" && fx.OwnerCharacterId == player.Id && fx.Range > 0.5f);
 
         // Equipping the shovel swaps the sword (same Weapon slot) back into the Backpack.
         Assert.True(engine.TryEquipItem("conn-tools", backpack.ContainerId, shovel.ItemId, out var equipShovel, out _));

@@ -62,8 +62,16 @@ public static class NpcDutyRules
         npc.TargetZ = entry.WaypointZ;
     }
 
-    /// <summary>Steps the NPC toward its duty waypoint. Returns true when still moving.</summary>
-    public static bool StepTowardTarget(NpcActor npc, float dt, float speed = DefaultMoveSpeed)
+    /// <summary>
+    /// Steps the NPC toward its duty waypoint. Returns true when still moving.
+    /// When <paramref name="stopDistance"/> &gt; 0, the NPC holds that standoff ring and faces the target
+    /// instead of snapping onto it (combat chase). Waypoint arrivals still use <see cref="ArrivalEpsilon"/>.
+    /// </summary>
+    public static bool StepTowardTarget(
+        NpcActor npc,
+        float dt,
+        float speed = DefaultMoveSpeed,
+        float stopDistance = 0f)
     {
         if (npc.RespawnSecondsRemaining > 0f || npc.Health <= 0.05f)
         {
@@ -73,15 +81,42 @@ public static class NpcDutyRules
         var dx = npc.TargetX - npc.X;
         var dy = npc.TargetY - npc.Y;
         var dist = MathF.Sqrt(dx * dx + dy * dy);
-        if (dist <= ArrivalEpsilon)
+        var holdDistance = stopDistance > ArrivalEpsilon ? stopDistance : ArrivalEpsilon;
+        if (dist <= holdDistance)
         {
-            npc.X = npc.TargetX;
-            npc.Y = npc.TargetY;
-            npc.Z = npc.TargetZ;
+            if (dist > 0.0001f)
+            {
+                npc.FacingX = dx / dist;
+                npc.FacingY = dy / dist;
+            }
+
+            // Only snap onto the waypoint for non-combat arrivals.
+            if (stopDistance <= ArrivalEpsilon)
+            {
+                npc.X = npc.TargetX;
+                npc.Y = npc.TargetY;
+                npc.Z = npc.TargetZ;
+            }
+            else
+            {
+                npc.Z = npc.TargetZ;
+            }
+
             return false;
         }
 
-        var step = MathF.Min(dist, speed * MathF.Max(0f, dt));
+        var step = MathF.Min(dist - (stopDistance > ArrivalEpsilon ? stopDistance : 0f), speed * MathF.Max(0f, dt));
+        if (step <= 0f)
+        {
+            if (dist > 0.0001f)
+            {
+                npc.FacingX = dx / dist;
+                npc.FacingY = dy / dist;
+            }
+
+            return false;
+        }
+
         var nx = dx / dist;
         var ny = dy / dist;
         npc.X += nx * step;

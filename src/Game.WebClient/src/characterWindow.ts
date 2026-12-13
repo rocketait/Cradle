@@ -60,13 +60,13 @@ const PATTERN_GUIDES: Record<string, GuideDefinition> = {
     },
     RavenousDraw: {
         label: "Ravenous Draw (Fast Pull)",
-        baseBpm: 72,
-        targetPressureMin: 0.64,
-        targetPressureMax: 0.90,
+        baseBpm: 84,
+        targetPressureMin: 0.72,
+        targetPressureMax: 0.96,
         targetRadius: 0.82,
         secondaryRadius: 0.34,
-        direction: 1,
-        hint: "72 BPM (0.8s • Fast!) • Pressure 64–90% • Pump Expand ↔ Contract repeatedly to drain external aura rapidly."
+        direction: -1,
+        hint: "84 BPM (0.7s • Frantic!) • Pressure 72–96% • Flip to CCW ↺ • Pump Expand ↔ Contract hard — gulp aura in pulses, don't hold a steady ring."
     },
     StillWater: {
         label: "Still Water (-Strain)",
@@ -79,12 +79,12 @@ const PATTERN_GUIDES: Record<string, GuideDefinition> = {
     },
     AspectImprint: {
         label: "Aspect Imprint (+Shift)",
-        baseBpm: 50,
-        targetPressureMin: 0.48,
-        targetPressureMax: 0.72,
-        targetRadius: 0.86,
+        baseBpm: 28,
+        targetPressureMin: 0.30,
+        targetPressureMax: 0.52,
+        targetRadius: 0.88,
         direction: 1,
-        hint: "50 BPM (1.2s) • Pressure 48–72% • Expand to outer perimeter channels (r ≥ 74%) to soak ambient aura."
+        hint: "28 BPM (2.1s • Slow soak) • Pressure 30–52% • Hold a steady outer orbit (r ≥ 74%) — pumping ruins the imprint."
     },
     RefiningFilter: {
         label: "Refining Filter (Purify)",
@@ -727,6 +727,12 @@ export class CharacterPaperDollWindow {
                 const secPerBeat = (60 / def.baseBpm).toFixed(1);
                 this.els.breathBpmLabel.textContent = `${def.baseBpm} BPM (${secPerBeat}s) • Space`;
                 this.updatePressureGauge(this.renderPressure, def.targetPressureMin, def.targetPressureMax);
+                // Match circulatory spin to the technique's preferred rotation (e.g. Ravenous CCW straw pull).
+                if (this.currentFlowDirection !== def.direction) {
+                    this.currentFlowDirection = def.direction;
+                    this.updateDirectionButton();
+                    this.onSendControl(this.lastSentPressure, def.direction, this.lastSentRadial);
+                }
             }
 
             const targetAspect = isPurifier ? this.els.purifyAspectSelect.value : null;
@@ -1380,9 +1386,25 @@ export class CharacterPaperDollWindow {
         if (!guide) return;
 
         ctx.save();
-        ctx.setLineDash([6, 5]);
-        ctx.strokeStyle = "rgba(250, 204, 21, 0.55)";
-        ctx.lineWidth = 2;
+        const isRavenous = this.activeGuide === "RavenousDraw";
+        const isImprint = this.activeGuide === "AspectImprint";
+
+        if (isRavenous) {
+            // Pulsing dual-ring gulp track — orange/amber, dashed, animated.
+            const pulse = 0.55 + Math.sin(performance.now() * 0.012) * 0.2;
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = `rgba(251, 146, 60, ${pulse.toFixed(2)})`;
+            ctx.lineWidth = 2.4;
+        } else if (isImprint) {
+            // Soft violet soak band on the outer perimeter.
+            ctx.setLineDash([10, 6]);
+            ctx.strokeStyle = "rgba(167, 139, 250, 0.65)";
+            ctx.lineWidth = 3;
+        } else {
+            ctx.setLineDash([6, 5]);
+            ctx.strokeStyle = "rgba(250, 204, 21, 0.55)";
+            ctx.lineWidth = 2;
+        }
 
         const rPx = maxR * guide.targetRadius;
         ctx.beginPath();
@@ -1390,14 +1412,30 @@ export class CharacterPaperDollWindow {
         ctx.stroke();
 
         if (guide.secondaryRadius) {
-            ctx.strokeStyle = "rgba(250, 204, 21, 0.35)";
+            ctx.strokeStyle = isRavenous
+                ? "rgba(251, 146, 60, 0.40)"
+                : "rgba(250, 204, 21, 0.35)";
             ctx.beginPath();
             ctx.arc(cx, cy, maxR * guide.secondaryRadius, 0, Math.PI * 2);
             ctx.stroke();
         }
 
+        if (isImprint) {
+            // Soft filled soak annulus hint between 74% and target.
+            ctx.setLineDash([]);
+            ctx.fillStyle = "rgba(167, 139, 250, 0.08)";
+            ctx.beginPath();
+            ctx.arc(cx, cy, rPx, 0, Math.PI * 2);
+            ctx.arc(cx, cy, maxR * 0.74, 0, Math.PI * 2, true);
+            ctx.fill();
+        }
+
         ctx.setLineDash([]);
-        ctx.fillStyle = "rgba(250, 204, 21, 0.85)";
+        ctx.fillStyle = isRavenous
+            ? "rgba(251, 146, 60, 0.9)"
+            : isImprint
+                ? "rgba(167, 139, 250, 0.9)"
+                : "rgba(250, 204, 21, 0.85)";
         const topY = cy - rPx;
         const dir = guide.direction;
         ctx.beginPath();
@@ -1516,6 +1554,10 @@ export class CharacterPaperDollWindow {
     ): void {
         const flow = this.coreSnapshot?.cyclingFlow;
         const quality = flow?.flowQuality ?? 0;
+        const pattern = flow?.detectedPattern ?? this.activeGuide;
+        const isRavenous = pattern === "RavenousDraw";
+        const isImprint = pattern === "AspectImprint";
+        const streamRgb = isRavenous ? "251, 146, 60" : isImprint ? "167, 139, 250" : aspectRgb;
 
         ctx.save();
 
@@ -1529,8 +1571,10 @@ export class CharacterPaperDollWindow {
                 const x2 = cx + Math.cos(curr.angle) * maxR * curr.radius;
                 const y2 = cy + Math.sin(curr.angle) * maxR * curr.radius;
 
-                ctx.strokeStyle = `rgba(${aspectRgb}, ${(frac * (0.35 + quality * 0.45)).toFixed(2)})`;
-                ctx.lineWidth = 2 + frac * (4 + quality * 4);
+                // Ravenous: jagged radial gulp segments; Imprint: soft wide soak ribbon.
+                const widthBoost = isRavenous ? 2.2 : isImprint ? 3.5 : 0;
+                ctx.strokeStyle = `rgba(${streamRgb}, ${(frac * (0.35 + quality * 0.45)).toFixed(2)})`;
+                ctx.lineWidth = 2 + frac * (4 + quality * 4) + widthBoost;
                 ctx.lineCap = "round";
                 ctx.beginPath();
                 ctx.moveTo(x1, y1);
@@ -1541,16 +1585,28 @@ export class CharacterPaperDollWindow {
 
         const px = cx + Math.cos(this.renderAngle) * maxR * this.renderRadius;
         const py = cy + Math.sin(this.renderAngle) * maxR * this.renderRadius;
-        const nodeR = 6 + quality * 4.5;
+        const nodeR = (isRavenous ? 7.5 : isImprint ? 8.5 : 6) + quality * 4.5;
 
         const orbGlow = ctx.createRadialGradient(px, py, 1, px, py, nodeR * 2.4);
         orbGlow.addColorStop(0, "rgba(255, 255, 255, 0.95)");
-        orbGlow.addColorStop(0.45, `rgba(${aspectRgb}, 0.85)`);
-        orbGlow.addColorStop(1, `rgba(${aspectRgb}, 0)`);
+        orbGlow.addColorStop(0.45, `rgba(${streamRgb}, 0.85)`);
+        orbGlow.addColorStop(1, `rgba(${streamRgb}, 0)`);
         ctx.fillStyle = orbGlow;
         ctx.beginPath();
         ctx.arc(px, py, nodeR * 2.4, 0, Math.PI * 2);
         ctx.fill();
+
+        if (isRavenous) {
+            // Quick inhale sparkles around the gulp node.
+            for (let i = 0; i < 3; i++) {
+                const a = this.renderAngle + (i - 1) * 0.55;
+                const rr = maxR * (this.renderRadius - 0.08 - i * 0.04);
+                ctx.fillStyle = `rgba(254, 215, 170, ${(0.35 + quality * 0.4).toFixed(2)})`;
+                ctx.beginPath();
+                ctx.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, 2.2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
 
         ctx.restore();
     }

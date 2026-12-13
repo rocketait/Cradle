@@ -1477,6 +1477,13 @@ public sealed partial class TickEngine
                         impactY,
                         now,
                         physicalType);
+                    EmitMeleeSwingEffectLocked(
+                        player,
+                        aspect,
+                        physicalType,
+                        dirX,
+                        dirY,
+                        MathF.Max(0.85f, clippedRange));
 
                     // Weapon skill XP (+ parent Fighting via catalog parent share).
                     var weaponBinding = SkillStatCatalog.GetWeaponBinding(physicalType);
@@ -1518,6 +1525,13 @@ public sealed partial class TickEngine
                         now,
                         damageCaster: false,
                         physicalDamageType: physicalType);
+                    EmitMeleeSwingEffectLocked(
+                        player,
+                        aspect,
+                        physicalType,
+                        dirX,
+                        dirY,
+                        MathF.Max(1.1f, radius));
                     var cleaveBinding = SkillStatCatalog.GetWeaponBinding(physicalType);
                     GrantSkillXpLocked(player, cleaveBinding?.SkillActionKind ?? SkillActionKinds.MeleeHit);
                     message = $"{def.Name}: {action.Label} sweeps the area!";
@@ -1541,6 +1555,13 @@ public sealed partial class TickEngine
 
                     var backstabType = PhysicalDamageTypes.FromItemActionId(action.Id)
                                        ?? PhysicalDamageTypes.Thrust;
+                    EmitMeleeSwingEffectLocked(
+                        player,
+                        aspect,
+                        backstabType,
+                        dirX,
+                        dirY,
+                        MathF.Max(0.9f, action.Range));
                     var backstabBinding = SkillStatCatalog.GetWeaponBinding(backstabType);
                     GrantSkillXpLocked(player, backstabBinding?.SkillActionKind ?? SkillActionKinds.MeleeHit);
                     message = backstabMsg;
@@ -4472,6 +4493,7 @@ public sealed partial class TickEngine
             toolId);
         var actionKind = SkillRules.DestructionActionKindForTile(destroyed.TileType);
         var offset = 0;
+        var pickupParts = new List<string>();
         foreach (var drop in drops)
         {
             var qty = drop.Quantity;
@@ -4493,7 +4515,7 @@ public sealed partial class TickEngine
             var y = destroyed.TileY + 0.55f;
             if (striker is not null)
             {
-                InventoryForLocked(striker).TryDeposit(drop.ItemId, qty, x, y, destroyed.Z);
+                DepositAutoLootLocked(striker, drop.ItemId, qty, x, y, destroyed.Z, pickupParts);
             }
             else
             {
@@ -4503,11 +4525,107 @@ public sealed partial class TickEngine
             offset++;
         }
 
-        if (striker is not null && actionKind is not null)
+        if (striker is not null)
         {
-            GrantSkillXpLocked(striker, actionKind);
-            striker.IsDirtyForPersistence = true;
+            EnqueuePickupToastLocked(striker, pickupParts);
+            if (actionKind is not null)
+            {
+                GrantSkillXpLocked(striker, actionKind);
+                striker.IsDirtyForPersistence = true;
+            }
         }
+    }
+
+    /// <summary>
+    /// Kill loot for a defeated NPC: vacuum into the killer's bags (with toast) or pile at the corpse.
+    /// </summary>
+    private void SpawnNpcKillLootLocked(NpcActor npc, SimulatedPlayer? killer)
+    {
+        var drops = NpcLootRules.GetKillDrops(npc);
+        if (drops.Count == 0)
+        {
+            return;
+        }
+
+        var pickupParts = new List<string>();
+        var offset = 0;
+        foreach (var drop in drops)
+        {
+            var qty = drop.Quantity;
+            if (_tuning.LootDropRateMultiplier is > 0f and not 1f)
+            {
+                qty = Math.Max(1, (int)MathF.Round(qty * _tuning.LootDropRateMultiplier));
+            }
+
+            var x = npc.X + 0.2f + offset * 0.3f;
+            var y = npc.Y + 0.15f;
+            if (killer is not null)
+            {
+                DepositAutoLootLocked(killer, drop.ItemId, qty, x, y, npc.Z, pickupParts);
+            }
+            else
+            {
+                SpawnGroundStackLocked(npc.ZoneId, x, y, npc.Z, drop.ItemId, qty);
+            }
+
+            offset++;
+        }
+
+        if (killer is not null)
+        {
+            EnqueuePickupToastLocked(killer, pickupParts);
+            killer.IsDirtyForPersistence = true;
+        }
+    }
+
+    /// <summary>
+    /// Deposit loot into bags/hauler (preferred) or ground; records bagged lines for a pickup toast.
+    /// </summary>
+    private void DepositAutoLootLocked(
+        SimulatedPlayer player,
+        string itemId,
+        int quantity,
+        float dropX,
+        float dropY,
+        float dropZ,
+        List<string> pickupParts)
+    {
+        if (!TryDepositLootLocked(
+                player,
+                itemId,
+                quantity,
+                dropX,
+                dropY,
+                dropZ,
+                out _,
+                out _,
+                out var baggedQuantity,
+                out _))
+        {
+            return;
+        }
+
+        if (baggedQuantity <= 0)
+        {
+            return;
+        }
+
+        var name = _itemCatalog.TryGetValue(itemId, out var def) ? def.Name : itemId;
+        pickupParts.Add($"{baggedQuantity}× {name}");
+    }
+
+    private void EnqueuePickupToastLocked(SimulatedPlayer player, List<string> pickupParts)
+    {
+        if (pickupParts.Count == 0)
+        {
+            return;
+        }
+
+        EnqueueCelebrationLocked(
+            player,
+            "LootPickup",
+            "Picked up",
+            string.Join(", ", pickupParts));
     }
 
     private void SpawnGroundStackLocked(string zoneId, float x, float y, float z, string itemId, int quantity)
@@ -4614,10 +4732,35 @@ public sealed partial class TickEngine
         float dropY,
         float dropZ,
         out InventoryContainer? destination,
-        out string message)
+        out string message) =>
+        TryDepositLootLocked(
+            player,
+            itemId,
+            quantity,
+            dropX,
+            dropY,
+            dropZ,
+            out destination,
+            out message,
+            out _,
+            out _);
+
+    private bool TryDepositLootLocked(
+        SimulatedPlayer player,
+        string itemId,
+        int quantity,
+        float dropX,
+        float dropY,
+        float dropZ,
+        out InventoryContainer? destination,
+        out string message,
+        out int baggedQuantity,
+        out int groundQuantity)
     {
         destination = null;
         message = "";
+        baggedQuantity = 0;
+        groundQuantity = 0;
         if (quantity <= 0 || !_itemCatalog.TryGetValue(itemId, out var def))
         {
             message = "Nothing to deposit.";
@@ -4722,10 +4865,13 @@ public sealed partial class TickEngine
             }
         }
 
+        baggedQuantity = quantity - remaining;
+
         // 3) Overflow ground pile
         if (remaining > 0)
         {
             SpawnGroundStackLocked(ch.ZoneId, dropX, dropY, dropZ, itemId, remaining);
+            groundQuantity = remaining;
             message = destination is null
                 ? $"{quantity}× {def.Name} piled on the ground."
                 : $"Filled {destination.Name}; overflow piled on the ground.";

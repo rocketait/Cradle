@@ -42,6 +42,7 @@ public sealed partial class TickEngine
     private const float StrikerDeficitStrainCost = 42f;       // Negative Madra inflicts far more strain than anything else
     private const float StrikerCooldownSeconds = 0.65f;
     private const float StrikerEffectDurationSeconds = 0.45f;
+    private const float MeleeSwingEffectDurationSeconds = 0.32f;
 
     // Multi-core splitting & rapid-switch constants
     public const int MaxCoresPerCharacter = CoreSplitRules.MaxCoresPerCharacter;
@@ -525,6 +526,7 @@ public sealed partial class TickEngine
             StepFollowingContainersLocked(dt);
             StepExpiringHaulersLocked(now);
             StepNpcsLocked(dt);
+            ResolveEntityCollisionsLocked();
             _auraField.StepRegeneration(dt * _tuning.AuraRegenMultiplier);
         }
 
@@ -634,6 +636,13 @@ public sealed partial class TickEngine
             }
 
             player.Input = sanitized;
+            // Keyboard tank-controls can rotate facing without a move vector.
+            if (sanitized.HasFacing)
+            {
+                player.FacingX = sanitized.FacingX;
+                player.FacingY = sanitized.FacingY;
+            }
+
             return true;
         }
     }
@@ -1264,6 +1273,7 @@ public sealed partial class TickEngine
                     var radius = technique.ForgerShape == ForgerShapes.Shield ? 1.55f : technique.ForgerShape == ForgerShapes.Orb ? 0.95f : 1.15f;
                     var spawnX = ch.X + dirX * 2.2f;
                     var spawnY = ch.Y + dirY * 2.2f;
+                    var spawnZ = ResolveSpellWorldZLocked(ch.ZoneId, spawnX, spawnY, ch.Z);
 
                     var construct = new ActiveForgedConstruct(
                         ConstructId: Guid.NewGuid(),
@@ -1275,7 +1285,7 @@ public sealed partial class TickEngine
                         Shape: technique.ForgerShape,
                         X: spawnX,
                         Y: spawnY,
-                        Z: ch.Z,
+                        Z: spawnZ,
                         DirX: dirX,
                         DirY: dirY,
                         Radius: radius,
@@ -1292,7 +1302,7 @@ public sealed partial class TickEngine
                             ch.ZoneId,
                             spawnX,
                             spawnY,
-                            ch.Z,
+                            spawnZ,
                             radius + 0.35f,
                             castAspect,
                             baseDamage: 8.82f,
@@ -1307,7 +1317,7 @@ public sealed partial class TickEngine
                     if (TechniqueEffectCatalog.CreatesCondensedStone(castAspect, technique.ForgerShape))
                     {
                         var qty = TechniqueEffectCatalog.CondensedStoneQuantity(technique.ForgerShape, power);
-                        InventoryForLocked(player).TryDeposit(ResourceDropRules.CondensedStoneId, qty, spawnX, spawnY, ch.Z);
+                        InventoryForLocked(player).TryDeposit(ResourceDropRules.CondensedStoneId, qty, spawnX, spawnY, spawnZ);
                     }
 
                     _auraField.ReleaseAura(ch.ZoneId, spawnX, spawnY, castAspect, madraCost * 0.30f, castAuraDensity, GetAuraRelativeZ(ch));
@@ -1321,6 +1331,7 @@ public sealed partial class TickEngine
             var rulerAspect = requiredAspect;
             var zoneRadius = MathF.Round(5.5f + Math.Clamp(drawn.Density, 0.4f, 2.5f) * 1.2f * power, 2);
             var isLifeSanctuary = string.Equals(rulerAspect, AuraAspects.Life, StringComparison.OrdinalIgnoreCase);
+            var domainZ = ResolveSpellWorldZLocked(ch.ZoneId, ch.X, ch.Y, ch.Z);
 
                 _rulerZones.Add(new ActiveRulerZone(
                     ZoneEffectId: Guid.NewGuid(),
@@ -1331,7 +1342,7 @@ public sealed partial class TickEngine
                     Aspect: rulerAspect,
                     CenterX: ch.X,
                     CenterY: ch.Y,
-                    CenterZ: ch.Z,
+                    CenterZ: domainZ,
                     Radius: zoneRadius,
                     DurationSeconds: isLifeSanctuary ? 4.5f : 3.2f,
                     CasterCoreDensity: core.CoreDensity,
@@ -1342,8 +1353,8 @@ public sealed partial class TickEngine
                 if (isLifeSanctuary)
                 {
                     var growth = TechniqueEffectCatalog.ResolveLifeGrowth(power);
-                    ApplyAreaLifeHealLocked(ch.Id, ch.ZoneId, ch.X, ch.Y, ch.Z, zoneRadius, healAmount: 14f * power, overhealFraction: 0.35f);
-                    ApplyAreaFloraHealLocked(ch.ZoneId, ch.X, ch.Y, ch.Z, zoneRadius, growth.AreaFloraHealAmount);
+                    ApplyAreaLifeHealLocked(ch.Id, ch.ZoneId, ch.X, ch.Y, domainZ, zoneRadius, healAmount: 14f * power, overhealFraction: 0.35f);
+                    ApplyAreaFloraHealLocked(ch.ZoneId, ch.X, ch.Y, domainZ, zoneRadius, growth.AreaFloraHealAmount);
                 }
                 else
                 {
@@ -1352,7 +1363,7 @@ public sealed partial class TickEngine
                         ch.ZoneId,
                         ch.X,
                         ch.Y,
-                        ch.Z,
+                        domainZ,
                         zoneRadius,
                         rulerAspect,
                         baseDamage: 11.76f,
@@ -1373,7 +1384,7 @@ public sealed partial class TickEngine
                         ch.ZoneId,
                         ch.X,
                         ch.Y,
-                        ch.Z,
+                        domainZ,
                         zoneRadius * 0.85f,
                         count: Math.Clamp((int)MathF.Round(3f + power * 2f), 3, 7),
                         intensity: Math.Clamp(1.05f * power, 0.7f, 1.8f),
@@ -1381,7 +1392,7 @@ public sealed partial class TickEngine
                 }
                 else if (string.Equals(rulerAspect, AuraAspects.Water, StringComparison.OrdinalIgnoreCase))
                 {
-                    ExtinguishBurnsInRadiusLocked(ch.ZoneId, ch.X, ch.Y, ch.Z, zoneRadius + 0.5f);
+                    ExtinguishBurnsInRadiusLocked(ch.ZoneId, ch.X, ch.Y, domainZ, zoneRadius + 0.5f);
                     SeedWorldFieldsInDiskLocked(
                         WorldFieldKinds.Puddle,
                         WorldFieldSources.Technique,
@@ -1389,7 +1400,7 @@ public sealed partial class TickEngine
                         ch.ZoneId,
                         ch.X,
                         ch.Y,
-                        ch.Z,
+                        domainZ,
                         zoneRadius * 0.90f,
                         count: Math.Clamp((int)MathF.Round(4f + power * 2f), 4, 8),
                         intensity: Math.Clamp(1.0f * power, 0.65f, 1.6f),
@@ -2360,6 +2371,12 @@ public sealed partial class TickEngine
 
     private void StepMovement(SimulatedPlayer player, float dt, DateTime now)
     {
+        if (player.Input.HasFacing)
+        {
+            player.FacingX = player.Input.FacingX;
+            player.FacingY = player.Input.FacingY;
+        }
+
         if (player.Input.IsZero)
         {
             return;
@@ -2403,13 +2420,17 @@ public sealed partial class TickEngine
         player.Character.Z = resolvedZ;
         player.Character.LastSeenAt = now;
 
-        var inputLen = MathF.Sqrt(
-            player.Input.MoveX * player.Input.MoveX +
-            player.Input.MoveY * player.Input.MoveY);
-        if (inputLen > 0.0001f)
+        // Joystick / world-relative move: face along travel. Keyboard tank-controls already set facing.
+        if (!player.Input.HasFacing)
         {
-            player.FacingX = player.Input.MoveX / inputLen;
-            player.FacingY = player.Input.MoveY / inputLen;
+            var inputLen = MathF.Sqrt(
+                player.Input.MoveX * player.Input.MoveX +
+                player.Input.MoveY * player.Input.MoveY);
+            if (inputLen > 0.0001f)
+            {
+                player.FacingX = player.Input.MoveX / inputLen;
+                player.FacingY = player.Input.MoveY / inputLen;
+            }
         }
 
         var nextChunk = ChunkCoord.FromPosition(player.Character.X, player.Character.Y);
@@ -2425,6 +2446,244 @@ public sealed partial class TickEngine
 
         player.IsDirtyForPersistence = true;
     }
+
+    /// <summary>
+    /// Soft bumper-car pass: push overlapping players, NPCs, and mobile animals/carts apart,
+    /// then re-snap against world collision so bumps never tunnel through walls.
+    /// </summary>
+    private void ResolveEntityCollisionsLocked()
+    {
+        // Body list: (kind, id, x, y, z, radius, mass) — kind 0=player conn, 1=npc, 2=container
+        var bodies = new List<(int Kind, string Id, float X, float Y, float Z, float Radius, float Mass)>(
+            _players.Count + _npcs.Count + 8);
+
+        foreach (var (connId, player) in _players)
+        {
+            if (player.RespawnSecondsRemaining > 0.05f)
+            {
+                continue;
+            }
+
+            var ch = player.Character;
+            bodies.Add((
+                0,
+                connId,
+                ch.X,
+                ch.Y,
+                ch.Z,
+                EntitySeparationRules.PlayerRadius,
+                EntitySeparationRules.PlayerMass));
+        }
+
+        foreach (var npc in _npcs.Values)
+        {
+            if (npc.RespawnSecondsRemaining > 0.05f || npc.Health <= 0.05f)
+            {
+                continue;
+            }
+
+            bodies.Add((
+                1,
+                npc.Id.ToString("N"),
+                npc.X,
+                npc.Y,
+                npc.Z,
+                EntitySeparationRules.NpcRadius,
+                EntitySeparationRules.NpcMass));
+        }
+
+        foreach (var container in _worldContainers.Values)
+        {
+            if (string.IsNullOrWhiteSpace(container.ZoneId) ||
+                !ContainerTypes.IsMobileWorldContainer(container.ContainerType))
+            {
+                continue;
+            }
+
+            bodies.Add((
+                2,
+                container.Id.ToString("N"),
+                container.X,
+                container.Y,
+                container.Z,
+                EntitySeparationRules.RadiusForMobileContainer(container.ContainerType),
+                EntitySeparationRules.MassForMobileContainer(container.ContainerType)));
+        }
+
+        if (bodies.Count < 2)
+        {
+            return;
+        }
+
+        // Two soft passes catch multi-body piles without hard jitter.
+        for (var pass = 0; pass < 2; pass++)
+        {
+            for (var i = 0; i < bodies.Count; i++)
+            {
+                for (var j = i + 1; j < bodies.Count; j++)
+                {
+                    var a = bodies[i];
+                    var b = bodies[j];
+                    if (MathF.Abs(a.Z - b.Z) > EntitySeparationRules.ZTolerance)
+                    {
+                        continue;
+                    }
+
+                    // Same-zone only (players/npcs/containers carry zone via lookup below).
+                    if (!BodiesShareZoneLocked(a.Kind, a.Id, b.Kind, b.Id))
+                    {
+                        continue;
+                    }
+
+                    var ax = a.X;
+                    var ay = a.Y;
+                    var bx = b.X;
+                    var by = b.Y;
+                    if (!EntitySeparationRules.TrySeparate(
+                            ref ax,
+                            ref ay,
+                            a.Radius,
+                            a.Mass,
+                            ref bx,
+                            ref by,
+                            b.Radius,
+                            b.Mass))
+                    {
+                        continue;
+                    }
+
+                    ApplySeparatedPositionLocked(a.Kind, a.Id, ax, ay, a.Z);
+                    ApplySeparatedPositionLocked(b.Kind, b.Id, bx, by, b.Z);
+                    bodies[i] = a with { X = ax, Y = ay };
+                    bodies[j] = b with { X = bx, Y = by };
+                }
+            }
+        }
+    }
+
+    private bool BodiesShareZoneLocked(int kindA, string idA, int kindB, string idB)
+    {
+        var zoneA = ResolveBodyZoneLocked(kindA, idA);
+        var zoneB = ResolveBodyZoneLocked(kindB, idB);
+        return !string.IsNullOrWhiteSpace(zoneA) &&
+               string.Equals(zoneA, zoneB, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string? ResolveBodyZoneLocked(int kind, string id) =>
+        kind switch
+        {
+            0 when _players.TryGetValue(id, out var player) => player.Character.ZoneId,
+            1 when Guid.TryParse(id, out var npcId) && _npcs.TryGetValue(npcId, out var npc) => npc.ZoneId,
+            2 when Guid.TryParse(id, out var containerId) && _worldContainers.TryGetValue(containerId, out var c) => c.ZoneId,
+            _ => null
+        };
+
+    private void ApplySeparatedPositionLocked(int kind, string id, float x, float y, float z)
+    {
+        switch (kind)
+        {
+            case 0:
+            {
+                if (!_players.TryGetValue(id, out var player))
+                {
+                    return;
+                }
+
+                var ch = player.Character;
+                var (rx, ry, rz) = _worldMap.ResolveMovement(ch.ZoneId, ch.X, ch.Y, ch.Z, x, y);
+                if (MathF.Abs(rx - ch.X) < 0.0005f && MathF.Abs(ry - ch.Y) < 0.0005f)
+                {
+                    return;
+                }
+
+                ch.X = rx;
+                ch.Y = ry;
+                ch.Z = rz;
+                var nextChunk = ChunkCoord.FromPosition(ch.X, ch.Y);
+                if (nextChunk != player.CurrentChunk)
+                {
+                    _spatialGrid.Move(ch.ZoneId, player.CurrentChunk, nextChunk, player.Session.ConnectionId);
+                    player.CurrentChunk = nextChunk;
+                }
+
+                player.IsDirtyForPersistence = true;
+                break;
+            }
+            case 1:
+            {
+                if (!Guid.TryParse(id, out var npcId) || !_npcs.TryGetValue(npcId, out var npc))
+                {
+                    return;
+                }
+
+                var (rx, ry, rz) = _worldMap.ResolveMovement(npc.ZoneId, npc.X, npc.Y, npc.Z, x, y);
+                npc.X = rx;
+                npc.Y = ry;
+                npc.Z = rz;
+                break;
+            }
+            case 2:
+            {
+                if (!Guid.TryParse(id, out var containerId) || !_worldContainers.TryGetValue(containerId, out var container) ||
+                    string.IsNullOrWhiteSpace(container.ZoneId))
+                {
+                    return;
+                }
+
+                var (rx, ry, rz) = _worldMap.ResolveMovement(
+                    container.ZoneId,
+                    container.X,
+                    container.Y,
+                    container.Z,
+                    x,
+                    y);
+                if (MathF.Abs(rx - container.X) < 0.0005f && MathF.Abs(ry - container.Y) < 0.0005f)
+                {
+                    return;
+                }
+
+                container.X = MathF.Round(rx, 3);
+                container.Y = MathF.Round(ry, 3);
+                container.Z = MathF.Round(rz, 3);
+                container.UpdatedAt = DateTime.UtcNow;
+                _dirtyContainerIds.Add(container.Id);
+                break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Manual-cycle technique id: prefer the player's selected technique when spinning its
+    /// preferred direction so Refining Filter cannot steal Ravenous (outer CCW orbit).
+    /// </summary>
+    private static string ResolveManualCyclingTechniqueId(SimulatedPlayer player)
+    {
+        var detected = player.Circulator.DetectedPattern;
+        if (string.Equals(detected, "Focus", StringComparison.OrdinalIgnoreCase))
+        {
+            return detected;
+        }
+
+        var preferred = player.Circulator.PreferredPattern;
+        if (!IsStickyPreferredTechnique(preferred))
+        {
+            return detected;
+        }
+
+        var preferredDir = CyclingCirculator.GetPreferredFlowDirection(preferred);
+        if (Math.Sign(player.Circulator.FlowDirection) == preferredDir &&
+            CyclingTechniques.IsValid(preferred))
+        {
+            return CyclingTechniques.Normalize(preferred);
+        }
+
+        return detected;
+    }
+
+    private static bool IsStickyPreferredTechnique(string? preferred) =>
+        !string.IsNullOrWhiteSpace(preferred) &&
+        !string.Equals(preferred, CyclingTechniques.Balanced, StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(preferred, "Focus", StringComparison.OrdinalIgnoreCase);
 
     private void StepSacredArtsCore(SimulatedPlayer player, float dt, DateTime now)
     {
@@ -2533,10 +2792,11 @@ public sealed partial class TickEngine
                 ? CoreAction.Cycle
                 : player.ActiveAction;
 
-        // When manually circulating, the detected physical path drives the active cycling technique & FlowQuality multiplier,
-        // and updates the core's remembered last-used cycling technique for quick external cycling!
+        // Manual cycling technique identity: sticky selected technique while spun its preferred way
+        // (Ravenous CCW must not become Refining Filter just because the orbit is outer).
+        // Free discovery (DetectedPattern) only for Balanced free-play or against-preferred spin.
         var activeTechniqueId = isManualCycle
-            ? player.Circulator.DetectedPattern
+            ? ResolveManualCyclingTechniqueId(player)
             : core.ActiveCyclingTechnique;
         if (isManualCycle && CyclingTechniques.IsValid(activeTechniqueId))
         {
@@ -2544,7 +2804,14 @@ public sealed partial class TickEngine
             if (!string.Equals(core.ActiveCyclingTechnique, normalizedManual, StringComparison.OrdinalIgnoreCase))
             {
                 core.ActiveCyclingTechnique = normalizedManual;
-                player.Circulator.SyncPreferredPattern(normalizedManual);
+                // Do not SyncPreferredPattern from free-discovery here when sticky preferred already set —
+                // Sync only when discovery actually changed the selected technique identity.
+                if (!IsStickyPreferredTechnique(player.Circulator.PreferredPattern) ||
+                    string.Equals(normalizedManual, player.Circulator.PreferredPattern, StringComparison.OrdinalIgnoreCase))
+                {
+                    player.Circulator.SyncPreferredPattern(normalizedManual);
+                }
+
                 player.IsDirtyForPersistence = true;
             }
         }
@@ -2552,6 +2819,35 @@ public sealed partial class TickEngine
         var flowMult = isManualFlow ? Math.Clamp(player.Circulator.FlowQuality, 0.35f, 1.50f) : 1.0f;
         var rhythmStrainMult = isManualFlow ? (1.15f - 0.35f * player.Circulator.BreathSyncScore) : 1.0f;
         var loopBonusDt = isManualFlow && loopCompleted && player.Circulator.FlowQuality >= 0.65f ? dt * 1.8f : 0f;
+        // Ravenous = Expand↔Contract gulp; Aspect Imprint = stable outer soak. Same pipeline, distinct feel multipliers.
+        var ravenousPumpMult = 1f;
+        var aspectSoakMult = 1f;
+        if (isManualFlow)
+        {
+            var swing = player.Circulator.RecentRadialSwing;
+            var radius = player.Circulator.StreamRadius;
+            if (string.Equals(tech.Id, CyclingTechniques.RavenousDraw, StringComparison.OrdinalIgnoreCase))
+            {
+                ravenousPumpMult = Math.Clamp(0.55f + swing * 1.7f, 0.55f, 1.50f);
+                // Sitting still on one ring while Ravenous is selected feels harsh — push the player to pump.
+                if (swing < 0.18f)
+                {
+                    rhythmStrainMult *= 1.18f;
+                }
+            }
+            else if (string.Equals(tech.Id, CyclingTechniques.AspectImprint, StringComparison.OrdinalIgnoreCase))
+            {
+                var stability = Math.Clamp(1.45f - swing * 2.4f, 0.40f, 1.45f);
+                var outer = Math.Clamp((radius - 0.48f) / 0.42f, 0.30f, 1.30f);
+                aspectSoakMult = stability * outer;
+                // Pumping while imprinting wastes the soak — add turbulence strain.
+                if (swing >= 0.28f)
+                {
+                    rhythmStrainMult *= 1.22f;
+                }
+            }
+        }
+
         var effectiveDt = (dt + loopBonusDt) * flowMult;
 
         // Determine effective incoming aspect (Refining Filter isolates a chosen aspect from mixed ambient aura).
@@ -2706,7 +3002,8 @@ public sealed partial class TickEngine
             {
                 var requestedAura = (isOpposite
                     ? OpposedAuraDrawPerSecond * dt
-                    : BaseCycleAuraDrawPerSecond * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier * BaseCyclingIntakeScale * _tuning.CyclingIntakeMultiplier * effectiveDt);
+                    : BaseCycleAuraDrawPerSecond * core.CycleEfficiencyMultiplier * tech.AuraDrawRateMultiplier *
+                      ravenousPumpMult * BaseCyclingIntakeScale * _tuning.CyclingIntakeMultiplier * effectiveDt);
 
                 var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, requestedAura, GetAuraRelativeZ(ch));
                 consumedAura = drawn.ConsumedAmount;
@@ -2772,7 +3069,7 @@ public sealed partial class TickEngine
                         if (isCompatibleShift)
                         {
                             var primaryRatioMult = CoreAspectMix.GetTargetRatioSpeedMultiplier(coreMix, targetMix, effectiveAspect);
-                            var blendDelta = ((shiftBase * tech.AffinityShiftMultiplier * primaryRatioMult * primaryShare *
+                            var blendDelta = ((shiftBase * tech.AffinityShiftMultiplier * aspectSoakMult * primaryRatioMult * primaryShare *
                                 (0.5f + MathF.Min(2.5f, drawn.Density)) * drawFrac) /
                                 (densityResistance * 100f)) * effectiveDt;
                             CoreAspectMix.BlendIn(coreMix, effectiveAspect, blendDelta);
@@ -2783,7 +3080,7 @@ public sealed partial class TickEngine
                             !CoreAspectMix.HasOppositeTo(coreMix, effectiveSecondary))
                         {
                             var secondaryRatioMult = CoreAspectMix.GetTargetRatioSpeedMultiplier(coreMix, targetMix, effectiveSecondary);
-                            var secDelta = ((shiftBase * tech.AffinityShiftMultiplier * secondaryRatioMult * effectiveSecondaryRatio *
+                            var secDelta = ((shiftBase * tech.AffinityShiftMultiplier * aspectSoakMult * secondaryRatioMult * effectiveSecondaryRatio *
                                 (0.5f + MathF.Min(2.5f, drawn.Density)) * drawFrac) /
                                 (densityResistance * 100f)) * effectiveDt;
                             CoreAspectMix.BlendIn(coreMix, effectiveSecondary, secDelta);
@@ -3264,6 +3561,7 @@ public sealed partial class TickEngine
         float durationScale,
         Guid? ownerCharacterId)
     {
+        z = ResolveSpellWorldZLocked(zoneId, x, y, z);
         var rules = WorldFieldEffectCatalog.Resolve(kind);
         var mergeR = WorldFieldEffectCatalog.MergeRadius;
         var mergeR2 = mergeR * mergeR;
@@ -3365,6 +3663,15 @@ public sealed partial class TickEngine
                 durationScale: 0.95f + 0.2f * (float)_fieldRng.NextDouble(),
                 ownerCharacterId: ownerCharacterId);
         }
+    }
+
+    /// <summary>
+    /// Shared ground-offset for projectile / orb / domain / field placement — never bury under the heightfield.
+    /// </summary>
+    private float ResolveSpellWorldZLocked(string zoneId, float x, float y, float requestedZ)
+    {
+        var terrainZ = _worldMap.GetTerrainHeight(zoneId, x, y);
+        return SpellPlacement.ResolveWorldZ(terrainZ, requestedZ);
     }
 
     private void EnforceWorldFieldCapLocked(string zoneId, string kind, int maxPerZone)
@@ -4398,6 +4705,36 @@ public sealed partial class TickEngine
         }
 
         EmitDamageEventLocked(zoneId, vx, vy, surfaceZ + 0.25f, damage, attackAspect, "Terrain", cratered ? "CRATER!" : effTag);
+    }
+
+    /// <summary>
+    /// Spawns a short-lived melee swing VFX (Slash/Thrust/Smash style) so clients can animate weapon attacks.
+    /// </summary>
+    private void EmitMeleeSwingEffectLocked(
+        SimulatedPlayer player,
+        string aspect,
+        string physicalType,
+        float dirX,
+        float dirY,
+        float range)
+    {
+        var ch = player.Character;
+        var style = PhysicalDamageTypes.MeleeSwingStyle(physicalType);
+        var swingAspect = AuraAspects.IsValid(aspect) ? AuraAspects.Normalize(aspect) : AuraAspects.Sword;
+        _activeEffects.Add(new ActiveStrikerEffect(
+            EffectId: Guid.NewGuid(),
+            OwnerCharacterId: ch.Id,
+            ZoneId: ch.ZoneId,
+            Chunk: player.CurrentChunk,
+            Aspect: swingAspect,
+            Style: style,
+            OriginX: ch.X,
+            OriginY: ch.Y,
+            OriginZ: ch.Z,
+            DirX: dirX,
+            DirY: dirY,
+            Range: MathF.Round(MathF.Max(0.75f, range), 2),
+            DurationSeconds: MeleeSwingEffectDurationSeconds));
     }
 
     private void EmitDamageEventLocked(
