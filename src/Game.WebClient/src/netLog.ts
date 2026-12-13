@@ -89,23 +89,86 @@ export function isNetLogEnabled(): boolean {
     return enabled;
 }
 
-export function setNetLogEnabled(value: boolean): void {
+export type NetLogDumpPayload = {
+    enabled: boolean;
+    world: NetLogWorldSample[];
+    ping: NetLogPingSample[];
+};
+
+export type NetLogUploadHandler = (dump: NetLogDumpPayload) => Promise<{
+    success: boolean;
+    message: string;
+    fileName?: string | null;
+    relativePath?: string | null;
+    fetchUrl?: string | null;
+} | void>;
+
+let uploadHandler: NetLogUploadHandler | null = null;
+let uploadInFlight: Promise<void> | null = null;
+
+/** Wire from app.ts so Log OFF uploads the ring buffer to the server. */
+export function setNetLogUploadHandler(handler: NetLogUploadHandler | null): void {
+    uploadHandler = handler;
+}
+
+export async function setNetLogEnabled(value: boolean): Promise<boolean> {
     if (enabled === value) {
-        return;
+        return enabled;
     }
+
+    const turningOff = enabled && !value;
+    const dump = turningOff ? buildDumpPayload() : null;
+
     enabled = value;
     persistEnabled(value);
     if (enabled) {
-        console.info(`${prefix()} net log ON — world/ping/apply samples → console. window.cradleNetLog.dump()`);
-    } else {
-        console.info(`${prefix()} net log OFF`);
+        console.info(
+            `${prefix()} net log ON — samples → console; turning OFF uploads dump to server. window.cradleNetLog.dump()`
+        );
+        emit();
+        return enabled;
     }
+
+    console.info(`${prefix()} net log OFF — uploading dump to server…`);
     emit();
+
+    if (dump && uploadHandler) {
+        uploadInFlight = (async () => {
+            try {
+                const result = await uploadHandler!(dump);
+                if (result && result.success) {
+                    console.info(
+                        `${prefix()} uploaded ${result.fileName ?? "net log"}` +
+                            (result.relativePath ? ` → ${result.relativePath}` : "") +
+                            (result.fetchUrl ? ` fetch ${result.fetchUrl}` : "")
+                    );
+                } else if (result) {
+                    console.warn(`${prefix()} upload failed: ${result.message}`);
+                }
+            } catch (err) {
+                console.warn(`${prefix()} upload error: ${(err as Error).message}`);
+            } finally {
+                uploadInFlight = null;
+            }
+        })();
+        await uploadInFlight;
+    } else if (dump) {
+        console.warn(`${prefix()} no upload handler wired — dump kept in memory only. window.cradleNetLog.dump()`);
+    }
+
+    return enabled;
 }
 
-export function toggleNetLog(): boolean {
-    setNetLogEnabled(!enabled);
-    return enabled;
+export async function toggleNetLog(): Promise<boolean> {
+    return setNetLogEnabled(!enabled);
+}
+
+function buildDumpPayload(): NetLogDumpPayload {
+    return {
+        enabled: false,
+        world: worldSamples.slice(),
+        ping: pingSamples.slice()
+    };
 }
 
 export function onNetLogChanged(listener: NetLogListener): () => void {
@@ -231,11 +294,7 @@ export function logPingProbe(rttMs: number, ok: boolean): void {
     }
 }
 
-export function dumpNetLog(): {
-    enabled: boolean;
-    world: NetLogWorldSample[];
-    ping: NetLogPingSample[];
-} {
+export function dumpNetLog(): NetLogDumpPayload {
     const payload = {
         enabled,
         world: worldSamples.slice(),
@@ -245,16 +304,33 @@ export function dumpNetLog(): {
     return payload;
 }
 
+/** Force-upload current ring buffer without toggling Log off. */
+export async function uploadNetLogNow(): Promise<void> {
+    if (!uploadHandler) {
+        console.warn(`${prefix()} no upload handler wired`);
+        return;
+    }
+    const dump = buildDumpPayload();
+    dump.enabled = enabled;
+    try {
+        const result = await uploadHandler(dump);
+        console.info(`${prefix()} uploadNow`, result);
+    } catch (err) {
+        console.warn(`${prefix()} uploadNow error: ${(err as Error).message}`);
+    }
+}
+
 export function installNetLogConsoleApi(target: Record<string, unknown> = window as unknown as Record<string, unknown>): void {
     target.cradleNetLog = {
-        enable: () => setNetLogEnabled(true),
-        disable: () => setNetLogEnabled(false),
-        toggle: () => toggleNetLog(),
+        enable: () => void setNetLogEnabled(true),
+        disable: () => void setNetLogEnabled(false),
+        toggle: () => void toggleNetLog(),
         isEnabled: () => isNetLogEnabled(),
         dump: () => dumpNetLog(),
+        uploadNow: () => void uploadNetLogNow(),
         help: () =>
             console.info(
-                "cradleNetLog: enable() | disable() | toggle() | dump() | localStorage cradle_net_log=1"
+                "cradleNetLog: enable() | disable() | toggle() | dump() | uploadNow() | localStorage cradle_net_log=1"
             )
     };
 }

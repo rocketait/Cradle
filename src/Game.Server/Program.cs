@@ -29,6 +29,7 @@ builder.Services.AddSignalR();
 // Register GameLoop as a singleton hosted service so GameHub can also query latest DB connectivity.
 builder.Services.AddSingleton<GameLoop>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<GameLoop>());
+builder.Services.AddSingleton<ClientNetLogStore>();
 
 var app = builder.Build();
 
@@ -609,6 +610,30 @@ adminGroup.MapGet("/sessions", (TickEngine tickEngine) =>
 {
     var sessions = tickEngine.GetActiveSessions();
     return Results.Ok(sessions);
+});
+
+adminGroup.MapGet("/net-logs", (ClientNetLogStore netLogs) =>
+{
+    return Results.Ok(new
+    {
+        directory = netLogs.DirectoryPath,
+        relativeDirectory = ClientNetLogStore.RelativeDirectory,
+        items = netLogs.ListRecent()
+    });
+});
+
+adminGroup.MapGet("/net-logs/{fileName}", async (
+    string fileName,
+    ClientNetLogStore netLogs,
+    CancellationToken ct) =>
+{
+    var (ok, _, json, error) = await netLogs.TryReadAsync(fileName, ct).ConfigureAwait(false);
+    if (!ok || json is null)
+    {
+        return Results.Json(new { error = error ?? "Not found." }, statusCode: StatusCodes.Status404NotFound);
+    }
+
+    return Results.Content(json, "application/json");
 });
 
 adminGroup.MapGet("/settings", (TickEngine tickEngine, GameSettings settings) =>

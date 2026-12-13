@@ -46,6 +46,7 @@ import {
     logWorldStateReceive,
     noteSendInput,
     onNetLogChanged,
+    setNetLogUploadHandler,
     toggleNetLog
 } from "./netLog.js";
 
@@ -139,13 +140,27 @@ function syncNetLogToggleUi(): void {
     hudNetLogToggle.classList.toggle("active", on);
     hudNetLogToggle.textContent = on ? "Log ON" : "Log";
     hudNetLogToggle.title = on
-        ? "Net diagnostics ON — check browser console. Click to disable. Also: window.cradleNetLog"
-        : "Enable net diagnostics in the browser console (packet size, cadence, tileStream, ping, apply ms)";
+        ? "Net diagnostics ON — console samples. Click OFF to upload dump to server (logs/net-client)."
+        : "Enable net diagnostics (console). Turning OFF uploads the dump to the server for review.";
 }
 
+setNetLogUploadHandler(async (dump) => {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to realm." };
+    }
+    const result = await hubConnection.invoke<{
+        success: boolean;
+        message: string;
+        fileName?: string | null;
+        relativePath?: string | null;
+        fullPath?: string | null;
+        fetchUrl?: string | null;
+    }>("UploadNetLog", dump, preferredNetQuality);
+    return result;
+});
+
 hudNetLogToggle.addEventListener("click", () => {
-    toggleNetLog();
-    syncNetLogToggleUi();
+    void toggleNetLog().then(() => syncNetLogToggleUi());
 });
 onNetLogChanged(() => syncNetLogToggleUi());
 syncNetLogToggleUi();

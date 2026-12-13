@@ -81,3 +81,35 @@ public sealed record UpdateCultivationRequest(
     string? ClanId = null,
     string? SchoolId = null,
     bool ClearSchool = false);
+
+public sealed record ClientNetLogWorldSampleDto(
+    double AtMs,
+    long ServerTick,
+    int ApproxBytes,
+    double ApplyMs,
+    double? GapMs,
+    int Entities,
+    int Npcs,
+    int Tiles,
+    string? TileStream,
+    int Stride,
+    string Quality);
+
+public sealed record ClientNetLogPingSampleDto(
+    double AtMs,
+    int RttMs,
+    bool Ok,
+    bool Spike);
+
+public sealed record ClientNetLogDumpDto(
+    bool Enabled,
+    IReadOnlyList<ClientNetLogWorldSampleDto>? World,
+    IReadOnlyList<ClientNetLogPingSampleDto>? Ping);
+
+public sealed record NetLogUploadResult(
+    bool Success,
+    string Message,
+    string? FileName,
+    string? RelativePath,
+    string? FullPath,
+    string? FetchUrl);
