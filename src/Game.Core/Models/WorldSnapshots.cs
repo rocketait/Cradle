@@ -428,4 +428,9 @@ public sealed record WorldStateSnapshot(
     IReadOnlyList<WorldContainerSnapshot>? WorldContainers = null,
     IReadOnlyList<WorldNpcSnapshot>? Npcs = null,
     /// <summary>In-game hour of day 0–24 (20 real minutes ≈ 1 day).</summary>
-    float WorldTimeOfDayHours = 0f);
+    float WorldTimeOfDayHours = 0f,
+    /// <summary>
+    /// Sim ticks between this broadcast and the previous one for this client (1 = every tick).
+    /// Client packet-loss math must use this so intentional 10 Hz / idle 5 Hz sends are not counted as drops.
+    /// </summary>
+    int NetSendStride = 1);

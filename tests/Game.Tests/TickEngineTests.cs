@@ -216,16 +216,55 @@ public sealed class TickEngineTests
         var first = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
         Assert.NotNull(first.WorldTiles);
         Assert.Contains(first.WorldTiles!, t => t.TileType == WorldTileTypes.Tree);
+        Assert.True(first.NetSendStride >= 1);
 
-        engine.StepOnce();
+        // Idle net cadence skips some sim ticks — step past the stride then confirm tiles stay omitted.
+        for (var i = 0; i < 8; i++)
+        {
+            engine.StepOnce();
+        }
+
         var second = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
         Assert.Null(second.WorldTiles);
         Assert.Null(second.TerrainVertices);
+        Assert.Equal(TickEngine.ResolveNetSendStride(20, idle: true), second.NetSendStride);
 
         // Hub/action path still forces a full geometry payload.
         var forced = engine.BuildWorldSnapshotForConnection("conn-geo");
         Assert.NotNull(forced!.WorldTiles);
         Assert.Contains(forced.WorldTiles!, t => t.TileType == WorldTileTypes.Tree);
+        Assert.Equal(1, forced.NetSendStride);
+    }
+
+    [Fact]
+    public void BuildWorldSnapshotsForAllPlayers_RespectsIdleNetSendCadence()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 20);
+        engine.EnterWorld("conn-net", new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Net",
+            ZoneId = "StartingValley_Center",
+            X = 0.5f,
+            Y = 0.5f
+        });
+
+        engine.StepOnce();
+        Assert.Single(engine.BuildWorldSnapshotsForAllPlayers());
+        // Immediate re-broadcast on the same cadence window should be skipped (idle stride = 4 at 20 Hz).
+        engine.StepOnce();
+        Assert.Empty(engine.BuildWorldSnapshotsForAllPlayers());
+
+        engine.SetPlayerInput("conn-net", new MovementInput(1f, 0f));
+        for (var i = 0; i < 4; i++)
+        {
+            engine.StepOnce();
+        }
+
+        var active = engine.BuildWorldSnapshotsForAllPlayers();
+        Assert.Single(active);
+        Assert.Equal(TickEngine.ResolveNetSendStride(20, idle: false), active[0].Snapshot.NetSendStride);
     }
 
     [Fact]

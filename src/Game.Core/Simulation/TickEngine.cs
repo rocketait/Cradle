@@ -2459,7 +2459,9 @@ public sealed partial class TickEngine
             }
 
             // Hub/action replies always include static geometry so build/break/sculpt feel immediate.
-            return BuildSnapshotLocked(viewer, tick, forceStaticGeometry: true);
+            var snap = BuildSnapshotLocked(viewer, tick, forceStaticGeometry: true, netSendStride: 1);
+            viewer.LastNetSendTick = tick;
+            return snap;
         }
     }
 
@@ -2474,15 +2476,34 @@ public sealed partial class TickEngine
             }
 
             var results = new List<(string, WorldStateSnapshot)>(_players.Count);
+            var tickRate = TickRatePerSecond;
             foreach (var player in _players.Values)
             {
-                // Per-tick broadcast omits unchanged WorldTiles/TerrainVertices (see BuildSnapshotLocked).
-                results.Add((player.Session.ConnectionId, BuildSnapshotLocked(player, tick, forceStaticGeometry: false)));
+                var idle = IsNetIdleLocked(player);
+                var stride = ResolveNetSendStride(tickRate, idle);
+                if (player.LastNetSendTick > 0 && tick - player.LastNetSendTick < stride)
+                {
+                    continue;
+                }
+
+                // Omits unchanged WorldTiles/TerrainVertices; cadence ~10 Hz active / ~5 Hz idle.
+                var snap = BuildSnapshotLocked(player, tick, forceStaticGeometry: false, netSendStride: stride);
+                player.LastNetSendTick = tick;
+                results.Add((player.Session.ConnectionId, snap));
             }
 
             return results;
         }
     }
+
+    private static bool IsNetIdleLocked(SimulatedPlayer player) =>
+        player.Input.IsZero
+        && player.ActiveAction == CoreAction.None
+        && player.BurnSecondsRemaining <= 0f
+        && player.SecondsSinceDamaged >= 1.25f
+        && player.PendingAction is null
+        && player.StrikerCooldownRemaining <= 0f
+        && player.ActiveEnforcer is null;
 
     public IReadOnlyList<PlayerCharacter> DrainDirtyCharacters()
     {
@@ -2502,13 +2523,26 @@ public sealed partial class TickEngine
         }
     }
 
+    /// <summary>Target world-state SignalR send rate while the player is moving or in combat.</summary>
+    public const int ActiveWorldStateSendHz = 10;
+
+    /// <summary>Lower world-state send rate while standing still with no combat pressure.</summary>
+    public const int IdleWorldStateSendHz = 5;
+
     public ServerStatusSnapshot CreateStatusSnapshot(bool databaseConnected) =>
         new(
             CurrentTick: CurrentTick,
             TickRate: TickRatePerSecond,
             ActivePlayerCount: ActivePlayerCount,
             ServerUptimeSeconds: Math.Round(UptimeSeconds, 1),
-            DatabaseConnected: databaseConnected);
+            DatabaseConnected: databaseConnected,
+            WorldStateSendHz: ActiveWorldStateSendHz);
+
+    public static int ResolveNetSendStride(int tickRatePerSecond, bool idle)
+    {
+        var targetHz = idle ? IdleWorldStateSendHz : ActiveWorldStateSendHz;
+        return Math.Max(1, (int)Math.Round(tickRatePerSecond / (double)targetHz));
+    }
 
     private void StepMovement(SimulatedPlayer player, float dt, DateTime now)
     {
@@ -5093,7 +5127,11 @@ public sealed partial class TickEngine
         player.IsDirtyForPersistence = true;
     }
 
-    private WorldStateSnapshot BuildSnapshotLocked(SimulatedPlayer viewer, long tick, bool forceStaticGeometry)
+    private WorldStateSnapshot BuildSnapshotLocked(
+        SimulatedPlayer viewer,
+        long tick,
+        bool forceStaticGeometry,
+        int netSendStride)
     {
         var ruleSet = _stageRules.Resolve(viewer.Character.Stage);
         var nearbyConnections = _spatialGrid.GetNearbyConnections(
@@ -5348,7 +5386,8 @@ public sealed partial class TickEngine
         // Static geometry (tiles + sculpted terrain) dominates Wei-sized payloads (~90KB JSON / tick).
         // Omit when unchanged; client keeps the previous arrays. Always send on force / zone·chunk change /
         // geometry version bump / ~1s refresh so reconnects and combat edits stay correct.
-        var refreshEvery = Math.Max(10, TickRatePerSecond);
+        // Full tile dumps are ~90KB in Wei — refresh every ~2s (or on chunk/edit), not every net send.
+        var refreshEvery = Math.Max(20, TickRatePerSecond * 2);
         var includeStaticGeometry =
             forceStaticGeometry
             || !string.Equals(viewer.LastStaticGeometryZoneId, ch.ZoneId, StringComparison.Ordinal)
@@ -5382,6 +5421,25 @@ public sealed partial class TickEngine
 
         var visibleWorldContainers = GetVisibleWorldContainersLocked(viewer, ruleSet.PerceptionChunkRadius);
         var visibleNpcs = GetVisibleNpcsLocked(viewer, ruleSet.PerceptionChunkRadius);
+        var npcFingerprint = FingerprintNpcs(visibleNpcs);
+        IReadOnlyList<WorldNpcSnapshot>? npcPayload;
+        if (visibleNpcs.Count == 0)
+        {
+            // Empty array clears client NPC list; null means "unchanged".
+            npcPayload = Array.Empty<WorldNpcSnapshot>();
+            viewer.LastNpcFingerprint = npcFingerprint;
+        }
+        else if (!forceStaticGeometry
+                 && viewer.LastNpcFingerprint == npcFingerprint
+                 && viewer.LastNetSendTick > 0)
+        {
+            npcPayload = null;
+        }
+        else
+        {
+            npcPayload = visibleNpcs;
+            viewer.LastNpcFingerprint = npcFingerprint;
+        }
 
         var raw = new WorldStateSnapshot(
             ServerTick: tick,
@@ -5400,10 +5458,31 @@ public sealed partial class TickEngine
             TerrainVertices: visibleTerrain,
             DamageEvents: visibleDamageEvents,
             WorldContainers: visibleWorldContainers.Count > 0 ? visibleWorldContainers : null,
-            Npcs: visibleNpcs.Count > 0 ? visibleNpcs : null,
-            WorldTimeOfDayHours: MathF.Round(_worldTimeOfDayHours, 2));
+            Npcs: npcPayload,
+            WorldTimeOfDayHours: MathF.Round(_worldTimeOfDayHours, 2),
+            NetSendStride: Math.Max(1, netSendStride));
 
         return ruleSet.FilterSnapshot(raw);
+    }
+
+    private static long FingerprintNpcs(IReadOnlyList<WorldNpcSnapshot> npcs)
+    {
+        long hash = 17;
+        for (var i = 0; i < npcs.Count; i++)
+        {
+            var n = npcs[i];
+            hash = hash * 31 + n.NpcId.GetHashCode();
+            hash = hash * 31 + BitConverter.SingleToInt32Bits(n.X);
+            hash = hash * 31 + BitConverter.SingleToInt32Bits(n.Y);
+            hash = hash * 31 + BitConverter.SingleToInt32Bits(n.Z);
+            hash = hash * 31 + BitConverter.SingleToInt32Bits(n.Health);
+            hash = hash * 31 + (n.CurrentDuty?.GetHashCode() ?? 0);
+            hash = hash * 31 + (n.IsAlive ? 1 : 0);
+            hash = hash * 31 + (n.IsHostile ? 1 : 0);
+        }
+
+        hash = hash * 31 + npcs.Count;
+        return hash;
     }
 
     private bool RemoveInternal(
@@ -5478,6 +5557,8 @@ public sealed partial class TickEngine
         public ChunkCoord LastStaticGeometryChunk { get; set; } = new(int.MinValue, int.MinValue);
         public long LastStaticGeometryVersion { get; set; } = -1;
         public long LastStaticGeometryTick { get; set; } = -10_000;
+        public long LastNetSendTick { get; set; }
+        public long LastNpcFingerprint { get; set; } = long.MinValue;
     }
 
     private sealed class ActiveStrikerEffect
