@@ -183,6 +183,17 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync("StarterHitchPostsSeeded", "true");
     }
 
+    // Idempotent Wei heart landmarks for DBs that already seeded the sparse clan camp.
+    var weiHeartFlag = await configRepository.GetValueAsync("WeiHeartLandmarksSeeded");
+    var seededWeiHeart = 0;
+    if (!string.Equals(weiHeartFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        seededWeiHeart = await worldTileRepository.SeedMissingTilesAsync(
+            SacredValleyZoneCatalog.Ids.Wei,
+            SacredValleyZoneCatalog.BuildWeiHeartLandmarks());
+        await configRepository.SetValueAsync("WeiHeartLandmarksSeeded", "true");
+    }
+
     var allWorldTiles = await worldTileRepository.GetAllAsync();
     tickEngine.LoadWorldTiles(allWorldTiles);
     var allTerrainVertices = await worldTileRepository.GetAllTerrainVerticesAsync();

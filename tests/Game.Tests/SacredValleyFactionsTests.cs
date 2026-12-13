@@ -156,6 +156,10 @@ public class SacredValleyFactionsTests
         Assert.NotEmpty(weiTiles);
         Assert.All(weiTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, t.ZoneId));
         Assert.All(liTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Li, t.ZoneId));
+        // Wei heart landmarks are folded into zone tiles (tower / shrine / paths).
+        Assert.True(weiTiles.Count > liTiles.Count);
+        Assert.Contains(weiTiles, t => t.TileX >= 9 && t.TileY >= 5 && t.TileType == WorldTileTypes.StoneWall);
+        Assert.NotEmpty(SacredValleyZoneCatalog.BuildWeiHeartLandmarks());
 
         var weiAura = SacredValleyZoneCatalog.BuildZoneAuraSources(SacredValleyZoneCatalog.Ids.Wei);
         Assert.Contains(weiAura, a => a.Aspect == AuraAspects.Light || a.Aspect == AuraAspects.Dreams);
@@ -169,9 +173,11 @@ public class SacredValleyFactionsTests
     public void SacredValleyNpcCatalog_HasTeachersWithHomesAndSleep()
     {
         var npcs = SacredValleyNpcCatalog.BuildAll();
-        Assert.True(npcs.Count >= 14);
+        Assert.True(npcs.Count >= 17);
         Assert.Contains(npcs, n => n.Role == NpcRoles.CrafterTeacher && n.TeachRecipeIds is { Count: > 0 });
         Assert.Contains(npcs, n => n.Role == NpcRoles.SacredArtsTeacher && n.TeachTechniqueIds is { Count: > 0 });
+        Assert.Contains(npcs, n => n.Id == SacredValleyNpcCatalog.WeiGateWatchId && n.Role == NpcRoles.Guard);
+        Assert.Equal(6, npcs.Count(n => n.ZoneId == SacredValleyZoneCatalog.Ids.Wei));
         Assert.All(npcs, n =>
         {
             Assert.Contains(n.Schedule, e => e.DutyKind == NpcDutyKinds.Sleep);

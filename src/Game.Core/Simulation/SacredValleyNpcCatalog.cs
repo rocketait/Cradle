@@ -13,6 +13,9 @@ public static class SacredValleyNpcCatalog
     public static readonly Guid WeiCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000001");
     public static readonly Guid WeiTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000002");
     public static readonly Guid WeiVillagerId = Guid.Parse("a2000001-0000-4000-8000-000000000003");
+    public static readonly Guid WeiGateWatchId = Guid.Parse("a2000001-0000-4000-8000-000000000004");
+    public static readonly Guid WeiDyeApprenticeId = Guid.Parse("a2000001-0000-4000-8000-000000000005");
+    public static readonly Guid WeiPlazaElderId = Guid.Parse("a2000001-0000-4000-8000-000000000006");
 
     public static readonly Guid LiCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000011");
     public static readonly Guid LiTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000012");
@@ -67,6 +70,41 @@ public static class SacredValleyNpcCatalog
             SacredValleyZoneCatalog.Ids.Wei, homeX: -3f, homeY: 4f, workX: 2f, workY: 1f,
             "#e9d5ff",
             "First Elder's tower watches the NE road. Don't shame the clan with loud boasts."),
+        // Light heart fill — gate, dye bench, plaza (climb-first; not a crowd).
+        new NpcDefinition(
+            Id: WeiGateWatchId,
+            TemplateId: "wei-guard-renshu",
+            Name: "Gate Watch Renshu",
+            Role: NpcRoles.Guard,
+            ZoneId: SacredValleyZoneCatalog.Ids.Wei,
+            HomeX: -8f,
+            HomeY: 3f,
+            HomeZ: 0f,
+            MaxHealth: 110f,
+            IsHostile: false,
+            CanTalk: true,
+            OffersShop: false,
+            ShopId: null,
+            OfferedQuestIds: [],
+            Schedule:
+            [
+                new NpcScheduleEntry(6f, 14f, NpcDutyKinds.GuardPost, 0f, 6f),
+                new NpcScheduleEntry(14f, 22f, NpcDutyKinds.Patrol, 10f, 4f),
+                new NpcScheduleEntry(22f, 6f, NpcDutyKinds.Sleep, -8f, 3f)
+            ],
+            Greeting: "Wei roads stay quiet. Break a cottage wall and the Fox hears about it.",
+            IconGlyph: "🛡️",
+            ColorHex: "#c4b5fd"),
+        Villager(
+            WeiDyeApprenticeId, "wei-villager-dye", "Lian the Dye-Pot",
+            SacredValleyZoneCatalog.Ids.Wei, homeX: -5.5f, homeY: 5.5f, workX: 7f, workY: -2f,
+            "#ddd6fe",
+            "Purple for festival veils, white for the tower banners. Sewi keeps the patterns."),
+        Villager(
+            WeiPlazaElderId, "wei-villager-plaza", "Elder Auntie Fen",
+            SacredValleyZoneCatalog.Ids.Wei, homeX: -4.5f, homeY: 5.2f, workX: 1f, workY: -1f,
+            "#f5d0fe",
+            "Offer at the fox shrine before you boast. Whisper-Taught listens for manners."),
 
         // --- Li Clan (S / Dragon River) ---
         Teacher(

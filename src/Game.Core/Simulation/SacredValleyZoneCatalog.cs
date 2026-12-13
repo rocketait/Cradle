@@ -411,6 +411,118 @@ public static class SacredValleyZoneCatalog
             list.AddRange(SacredValleyNpcCatalog.BuildSettlementHomes(def.ZoneId));
         }
 
+        // Wei starting heart gets a light landmark pass (tower stub, fox shrine, paths).
+        if (string.Equals(def.ZoneId, Ids.Wei, StringComparison.OrdinalIgnoreCase))
+        {
+            list.AddRange(BuildWeiHeartLandmarks());
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Climb-first Wei clan heart fill: First Elder tower stub (NE), fox shrine (S),
+    /// path stones, and a few trees — not a stuffed plaza. Safe to SeedMissingTiles on live DBs.
+    /// </summary>
+    public static IReadOnlyList<WorldTile> BuildWeiHeartLandmarks()
+    {
+        var list = new List<WorldTile>();
+        var now = DateTime.UtcNow;
+        const string zoneId = Ids.Wei;
+
+        void Add(int x, int y, float z, string type)
+        {
+            var maxHp = WorldTileTypes.GetDefaultMaxHealth(type);
+            list.Add(new WorldTile
+            {
+                Id = Guid.NewGuid(),
+                ZoneId = zoneId,
+                TileX = x,
+                TileY = y,
+                Z = WorldTileTypes.SnapZ(z),
+                TileType = type,
+                Health = maxHp,
+                MaxHealth = maxHp,
+                UpdatedAt = now
+            });
+        }
+
+        // First Elder's white tower stub — raised NE lookout (book: tower between Yoma & Samara).
+        for (var x = 9; x <= 12; x++)
+        {
+            for (var y = 5; y <= 8; y++)
+            {
+                var edge = x is 9 or 12 || y is 5 or 8;
+                var door = y == 5 && x is 10 or 11;
+                if (edge && !door)
+                {
+                    Add(x, y, 0.5f, WorldTileTypes.StoneWall);
+                }
+                else
+                {
+                    Add(x, y, 0.5f, WorldTileTypes.StoneFloor);
+                }
+            }
+        }
+
+        // Approach from spawn (+Y): StairsSouth rises toward the raised tower floor.
+        Add(10, 4, 0f, WorldTileTypes.StairsSouth);
+        Add(11, 4, 0f, WorldTileTypes.StairsSouth);
+
+        // Fox shrine plinth south of spawn — small wood ring, open north face.
+        for (var x = -2; x <= 2; x++)
+        {
+            for (var y = -8; y <= -6; y++)
+            {
+                var edge = x is -2 or 2 || y is -8 or -6;
+                var door = y == -6 && x is >= -1 and <= 1;
+                if (edge && !door)
+                {
+                    Add(x, y, 0f, WorldTileTypes.WoodWall);
+                }
+                else
+                {
+                    Add(x, y, 0f, WorldTileTypes.WoodFloor);
+                }
+            }
+        }
+
+        // Path stones: cottages → plaza → hall → tower approach.
+        foreach (var (x, y) in new (int, int)[]
+                 {
+                     (-2, 1), (-1, 1), (0, 1), (1, 1), (2, 1), (3, 1),
+                     (4, 1), (4, 0), (8, 2), (8, 3), (9, 3), (9, 4),
+                     (0, -1), (0, -2), (0, -3), (0, -4), (0, -5)
+                 })
+        {
+            Add(x, y, 0f, WorldTileTypes.StoneFloor);
+        }
+
+        // Quiet orchard fringe — a few trees, not a forest dump.
+        Add(-8, -2, 0f, WorldTileTypes.Tree);
+        Add(-7, 7, 0f, WorldTileTypes.Tree);
+        Add(3, 7, 0f, WorldTileTypes.AuraTree);
+        Add(-1, -9, 0f, WorldTileTypes.Flower);
+        Add(1, -9, 0f, WorldTileTypes.Flower);
+
+        // Extra cottage for gate watch / dye apprentice (NW of existing homes).
+        for (var x = -9; x <= -7; x++)
+        {
+            for (var y = 2; y <= 4; y++)
+            {
+                var edge = x is -9 or -7 || y is 2 or 4;
+                var door = y == 4 && x == -8;
+                if (edge && !door)
+                {
+                    Add(x, y, 0f, WorldTileTypes.WoodWall);
+                }
+                else
+                {
+                    Add(x, y, 0f, WorldTileTypes.WoodFloor);
+                }
+            }
+        }
+
         return list;
     }
 
