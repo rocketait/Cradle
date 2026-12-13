@@ -332,7 +332,8 @@ public sealed class CyclingCirculator
             loopCompleted = true;
         }
 
-        // 7. Compute FlowQuality (0..1.5): rewards staying in the Pressure sweet spot + on-beat Breath + smooth speed!
+        // 7. Compute FlowQuality (0..1.5): pressure sweet spot + on-beat Breath + smooth speed,
+        //    scaled by whether spin matches the *active/preferred* technique's PreferredFlowDirection.
         var speedFactor = Math.Clamp(MathF.Abs(_angularVelocity) / 2.4f, 0f, 1.05f);
         if (!IsManualActive && speedFactor < 0.06f)
         {
@@ -340,17 +341,48 @@ public sealed class CyclingCirculator
         }
         else
         {
-            var rawQuality = speedFactor * (0.35f + 0.65f * pressureScore) * (0.60f + 0.85f * _breathSyncScore);
+            var dirScore = ResolveDirectionMatchScore(_detectedPattern);
+            var rawQuality = speedFactor * (0.35f + 0.65f * pressureScore) * (0.60f + 0.85f * _breathSyncScore) * dirScore;
             _flowQuality = Math.Clamp(rawQuality, 0f, 1.50f);
         }
 
         return (loopCompleted, extraOverpressureStrain);
     }
 
+    /// <summary>
+    /// 1 when spinning the technique's preferred way; soft penalty when opposing
+    /// (so Ravenous CCW scores, CW Ravenous does not — and vice versa for Aspect CW).
+    /// </summary>
+    private float ResolveDirectionMatchScore(string pattern)
+    {
+        var preferredDir = GetPreferredFlowDirection(pattern);
+        if (Math.Sign(_flowDirection) == preferredDir)
+        {
+            return 1f;
+        }
+
+        // Strong patterns that care about spin (Ravenous / Wheel / Filter / Aspect) punish harder.
+        return pattern is CyclingTechniques.RavenousDraw
+            or CyclingTechniques.AspectImprint
+            or CyclingTechniques.PurificationWheel
+            or CyclingTechniques.RefiningFilter
+            ? 0.42f
+            : 0.78f;
+    }
+
+    public static int GetPreferredFlowDirection(string? pattern)
+    {
+        var profile = GetPatternProfile(
+            !string.IsNullOrWhiteSpace(pattern) ? pattern.Trim() : CyclingTechniques.Balanced);
+        return profile.PreferredFlowDirection >= 0 ? 1 : -1;
+    }
+
     private string ClassifyPattern()
     {
         var isCounterClockwise = _flowDirection < 0;
         var radialSwing = _recentMaxRadius - _recentMinRadius;
+        var preferredDir = GetPreferredFlowDirection(_preferredPattern);
+        var matchesPreferredDir = Math.Sign(_flowDirection) == preferredDir;
 
         // 1. Tight contracted inner circle -> Core Focus / Compression!
         if (_streamRadius <= 0.36f && radialSwing < 0.28f)
@@ -358,21 +390,33 @@ public sealed class CyclingCirculator
             return "Focus";
         }
 
-        // 2. Active Expand <-> Contract pumping wave -> Ravenous Draw (frantic ~84 BPM external pull)!
-        if (radialSwing >= 0.30f && _recentMaxRadius >= 0.68f && _recentMinRadius <= 0.46f)
+        // 2. Stick to the player's selected technique when spinning its preferred way and motion fits.
+        //    Fixes Ravenous CCW being stolen by the generic CCW→Wheel/Filter rule between pump strokes.
+        if (matchesPreferredDir && TryMatchPreferredMotion(_preferredPattern, radialSwing))
+        {
+            return _preferredPattern;
+        }
+
+        // 3. Active Expand <-> Contract pumping wave -> Ravenous Draw (frantic external pull)!
+        //    Only when spinning Ravenous' preferred direction (CCW), so CW pumps don't false-trigger it.
+        if (Math.Sign(_flowDirection) == GetPreferredFlowDirection(CyclingTechniques.RavenousDraw) &&
+            radialSwing >= 0.30f &&
+            _recentMaxRadius >= 0.68f &&
+            _recentMinRadius <= 0.46f)
         {
             return CyclingTechniques.RavenousDraw;
         }
 
-        // 3. Sustained wide outer perimeter orbit (stable, not pumping) -> Aspect Imprint soak!
-        //    Requires low radial swing so a Ravenous pump that briefly touches the outer ring
-        //    does not get misclassified as Aspect Imprint.
-        if (_streamRadius >= 0.74f && radialSwing < 0.22f)
+        // 4. Sustained wide outer perimeter orbit (stable, not pumping) -> Aspect Imprint soak!
+        //    Requires Aspect's preferred spin (CW) so CCW outer orbits stay Wheel/Filter discovery.
+        if (Math.Sign(_flowDirection) == GetPreferredFlowDirection(CyclingTechniques.AspectImprint) &&
+            _streamRadius >= 0.74f &&
+            radialSwing < 0.22f)
         {
             return CyclingTechniques.AspectImprint;
         }
 
-        // 4. Counter-clockwise paths: inner-mid = Purification Wheel (26 BPM), mid-outer = Refining Filter (38 BPM).
+        // 5. Counter-clockwise paths: inner-mid = Purification Wheel, mid-outer = Refining Filter.
         if (isCounterClockwise)
         {
             return _streamRadius < 0.58f
@@ -380,16 +424,64 @@ public sealed class CyclingCirculator
                 : CyclingTechniques.RefiningFilter;
         }
 
-        // 5. Clockwise low gentle pressure in mid-ring -> Still Water (32 BPM, low strain)!
+        // 6. Clockwise low gentle pressure in mid-ring -> Still Water (low strain)!
         if (_pressureLevel > 0.05f && _pressureLevel <= 0.37f && _streamRadius >= 0.40f && _streamRadius <= 0.72f)
         {
             return CyclingTechniques.StillWater;
         }
 
-        // 6. Clockwise inner-mid -> Core Wellspring (44 BPM); mid-ring -> Balanced Cycle (56 BPM).
+        // 7. Clockwise inner-mid -> Core Wellspring; mid-ring -> Balanced Cycle.
         return _streamRadius < 0.54f
             ? CyclingTechniques.Wellspring
             : CyclingTechniques.Balanced;
+    }
+
+    /// <summary>
+    /// Soft kinematic match for the selected technique so preferred-direction cycling
+    /// keeps scoring against that technique instead of a neighbor pattern.
+    /// </summary>
+    private bool TryMatchPreferredMotion(string preferred, float radialSwing)
+    {
+        if (string.Equals(preferred, CyclingTechniques.RavenousDraw, StringComparison.OrdinalIgnoreCase))
+        {
+            // Full pump OR lingering Expand↔Contract envelope (between strokes).
+            return radialSwing >= 0.18f && _recentMaxRadius >= 0.55f;
+        }
+
+        if (string.Equals(preferred, CyclingTechniques.AspectImprint, StringComparison.OrdinalIgnoreCase))
+        {
+            return _streamRadius >= 0.68f && radialSwing < 0.28f;
+        }
+
+        if (string.Equals(preferred, CyclingTechniques.PurificationWheel, StringComparison.OrdinalIgnoreCase))
+        {
+            return _streamRadius >= 0.36f && _streamRadius < 0.58f && radialSwing < 0.28f;
+        }
+
+        if (string.Equals(preferred, CyclingTechniques.RefiningFilter, StringComparison.OrdinalIgnoreCase))
+        {
+            return _streamRadius >= 0.58f && _streamRadius < 0.86f && radialSwing < 0.28f;
+        }
+
+        if (string.Equals(preferred, CyclingTechniques.StillWater, StringComparison.OrdinalIgnoreCase))
+        {
+            return _pressureLevel > 0.05f &&
+                   _pressureLevel <= 0.40f &&
+                   _streamRadius >= 0.40f &&
+                   _streamRadius <= 0.72f;
+        }
+
+        if (string.Equals(preferred, CyclingTechniques.Wellspring, StringComparison.OrdinalIgnoreCase))
+        {
+            return _streamRadius < 0.54f && radialSwing < 0.28f;
+        }
+
+        if (string.Equals(preferred, CyclingTechniques.Balanced, StringComparison.OrdinalIgnoreCase))
+        {
+            return _streamRadius >= 0.54f && _streamRadius < 0.74f && radialSwing < 0.28f;
+        }
+
+        return false;
     }
 
     private static PatternProfile GetPatternProfile(string pattern) =>

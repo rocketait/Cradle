@@ -1706,7 +1706,7 @@ public sealed class TickEngineTests
         var engine = new TickEngine(tickRatePerSecond: 30);
         engine.SpawnAdminAuraField("StartingValley_Center", 802f, 802f, AuraAspects.Fire, 4f, 500f, 1.4f);
 
-        // 1. Expand -> Contract pump detects RavenousDraw (frantic ~84 BPM) and rapidly pulls Fire aura!
+        // 1. Expand -> Contract pump on Ravenous' preferred CCW detects RavenousDraw and pulls Fire aura!
         var pumper = new PlayerCharacter
         {
             Id = Guid.NewGuid(),
@@ -1721,24 +1721,27 @@ public sealed class TickEngineTests
             Y = 802f
         };
         engine.EnterWorld("conn-pump", pumper);
+        Assert.True(engine.TrySetCyclingTechnique("conn-pump", CyclingTechniques.RavenousDraw, null, out _));
 
-        engine.SetCyclingControl("conn-pump", new CyclingControlInput(Pressure: true, FlowDirection: 1, RadialDir: 1));
+        engine.SetCyclingControl("conn-pump", new CyclingControlInput(Pressure: true, FlowDirection: -1, RadialDir: 1));
         engine.TriggerBreathPulse("conn-pump");
         for (var i = 0; i < 30; i++) engine.StepOnce();
 
-        engine.SetCyclingControl("conn-pump", new CyclingControlInput(Pressure: true, FlowDirection: 1, RadialDir: -1));
+        engine.SetCyclingControl("conn-pump", new CyclingControlInput(Pressure: true, FlowDirection: -1, RadialDir: -1));
         engine.TriggerBreathPulse("conn-pump");
         for (var i = 0; i < 35; i++) engine.StepOnce();
 
-        // Hold mid-radius briefly so BPM smoothly finishes accelerating to RavenousDraw's frantic ~84 BPM tempo.
-        engine.SetCyclingControl("conn-pump", new CyclingControlInput(Pressure: false, FlowDirection: 1, RadialDir: 0));
+        // Hold mid-radius briefly — must stay Ravenous (not steal to Wheel/Filter just because CCW).
+        engine.SetCyclingControl("conn-pump", new CyclingControlInput(Pressure: false, FlowDirection: -1, RadialDir: 0));
         for (var i = 0; i < 15; i++) engine.StepOnce();
 
         var pumpSnap = engine.BuildWorldSnapshotForConnection("conn-pump")!.SelfCore!;
         Assert.Equal(CyclingTechniques.RavenousDraw, pumpSnap.CyclingFlow!.DetectedPattern);
         Assert.Equal(CyclingTechniques.RavenousDraw, pumpSnap.ActiveCyclingTechnique);
+        Assert.Equal(-1, pumpSnap.CyclingFlow.FlowDirection);
         Assert.True(pumpSnap.CyclingFlow.BreathBpm > 72f, $"Expected frantic RavenousDraw breath tempo, got {pumpSnap.CyclingFlow.BreathBpm}");
         Assert.True(pumpSnap.MadraCurrent > 22f, $"Expected RavenousDraw pump to pull Madra rapidly, got {pumpSnap.MadraCurrent}");
+        Assert.True(pumpSnap.CyclingFlow.FlowQuality > 0.2f, $"Expected CCW Ravenous to score positively, got {pumpSnap.CyclingFlow.FlowQuality}");
 
         // 2. Toggle direction to CCW -> Breath ALWAYS pulses CCW (never CW), and inner-mid grind detects
         //    PurificationWheel with a very slow breath tempo (~18 BPM) and remembers it as last-used cycling.
@@ -1930,5 +1933,45 @@ public sealed class TickEngineTests
         var ravenous = engine.BuildWorldSnapshotForConnection("conn-path")!.SelfCore!;
         Assert.Equal(84f, ravenous.CyclingFlow!.BreathBpm);
         Assert.InRange(ravenous.CyclingFlow.TargetPressureMin, 0.70f, 0.76f);
+        Assert.Equal(-1, CyclingCirculator.GetPreferredFlowDirection(CyclingTechniques.RavenousDraw));
+        Assert.Equal(1, CyclingCirculator.GetPreferredFlowDirection(CyclingTechniques.AspectImprint));
+    }
+
+    [Fact]
+    public void RavenousDraw_CcwPreferred_DoesNotGetStolenByWheelFilterClassification()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+        engine.SpawnAdminAuraField("StartingValley_Center", 820f, 820f, AuraAspects.Fire, 3f, 400f, 1.2f);
+        var artist = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "CcwRavenous",
+            CoreAspect = AuraAspects.Fire,
+            MadraCurrent = 20f,
+            MadraMax = 100f,
+            ResonanceSeed = 2,
+            ZoneId = "StartingValley_Center",
+            X = 820f,
+            Y = 820f
+        };
+        engine.EnterWorld("conn-ccw-rav", artist);
+        Assert.True(engine.TrySetCyclingTechnique("conn-ccw-rav", CyclingTechniques.RavenousDraw, null, out _));
+
+        // Pump Expand↔Contract on preferred CCW.
+        engine.SetCyclingControl("conn-ccw-rav", new CyclingControlInput(true, -1, 1));
+        for (var i = 0; i < 25; i++) engine.StepOnce();
+        engine.SetCyclingControl("conn-ccw-rav", new CyclingControlInput(true, -1, -1));
+        for (var i = 0; i < 25; i++) engine.StepOnce();
+        // Pause radial while still CCW — old classifier would re-label this as Wheel/Filter.
+        engine.SetCyclingControl("conn-ccw-rav", new CyclingControlInput(true, -1, 0));
+        for (var i = 0; i < 20; i++) engine.StepOnce();
+
+        var snap = engine.BuildWorldSnapshotForConnection("conn-ccw-rav")!.SelfCore!;
+        Assert.Equal(CyclingTechniques.RavenousDraw, snap.CyclingFlow!.DetectedPattern);
+        Assert.Equal(CyclingTechniques.RavenousDraw, snap.ActiveCyclingTechnique);
+        Assert.Equal(-1, snap.CyclingFlow.FlowDirection);
+        Assert.True(snap.CyclingFlow.BreathBpm > 64f, $"Expected Ravenous tempo while CCW, got {snap.CyclingFlow.BreathBpm}");
+        Assert.True(snap.CyclingFlow.FlowQuality > 0.15f, $"Expected preferred-dir scoring, got {snap.CyclingFlow.FlowQuality}");
     }
 }
