@@ -12,6 +12,7 @@ public static class SacredBeastCatalog
     public const string WindFoxTemplate = "sacred-wind-fox";
     public const string StoneLizardTemplate = "sacred-stone-lizard";
     public const string DreamFoxTemplate = "sacred-dream-fox";
+    public const string RoadSerpentTemplate = "sacred-road-serpent";
     public const string BeastTreatId = "beast-treat";
 
     public static readonly Guid WindFoxId = Guid.Parse("a1000001-0000-4000-8000-000000000021");
@@ -22,6 +23,19 @@ public static class SacredBeastCatalog
     public static readonly Guid WeiForestHareAId = Guid.Parse("a2000001-0000-4000-8000-000000000084");
     public static readonly Guid WeiForestHareBId = Guid.Parse("a2000001-0000-4000-8000-000000000085");
     public static readonly Guid WeiForestHareCId = Guid.Parse("a2000001-0000-4000-8000-000000000086");
+
+    // Path-network wildlife (a4… range; not all tameable — harder farther from clan hearts).
+    public static readonly Guid FloorHareAId = Guid.Parse("a4000001-0000-4000-8000-000000000011");
+    public static readonly Guid FloorHareBId = Guid.Parse("a4000001-0000-4000-8000-000000000012");
+    public static readonly Guid FloorWindFoxId = Guid.Parse("a4000001-0000-4000-8000-000000000013");
+    public static readonly Guid LiRoadHareId = Guid.Parse("a4000001-0000-4000-8000-000000000014");
+    public static readonly Guid LiRoadSerpentId = Guid.Parse("a4000001-0000-4000-8000-000000000015");
+    public static readonly Guid KazanRoadLizardId = Guid.Parse("a4000001-0000-4000-8000-000000000016");
+    public static readonly Guid YomaBorderLizardId = Guid.Parse("a4000001-0000-4000-8000-000000000017");
+    public static readonly Guid SamaraBorderLizardId = Guid.Parse("a4000001-0000-4000-8000-000000000018");
+    public static readonly Guid GreatfatherSerpentId = Guid.Parse("a4000001-0000-4000-8000-000000000019");
+    public static readonly Guid VentureBorderLizardId = Guid.Parse("a4000001-0000-4000-8000-00000000001a");
+    public static readonly Guid SchoolApproachLizardId = Guid.Parse("a4000001-0000-4000-8000-00000000001b");
 
     public sealed record BeastSpec(
         string TemplateId,
@@ -73,7 +87,19 @@ public static class SacredBeastCatalog
             MaxHealth: 42f,
             IconGlyph: "🦊",
             ColorHex: "#e9d5ff",
-            Greeting: "Pale foxes drift the Wei woods — soft as dream, sharp if cornered.")
+            Greeting: "Pale foxes drift the Wei woods — soft as dream, sharp if cornered."),
+        new(
+            TemplateId: RoadSerpentTemplate,
+            Name: "Road Serpent",
+            CanBeTamed: false,
+            CompanionHaulerProfile: null,
+            PreferredGiftItemId: BeastTreatId,
+            GiftTameHealthRatioMax: 0f,
+            KindnessGiftsRequired: 99,
+            MaxHealth: 75f,
+            IconGlyph: "🐍",
+            ColorHex: "#4ade80",
+            Greeting: "Venom coils on the Dragon River roads — this one will not take a master.")
     ];
 
     private static readonly Dictionary<string, BeastSpec> ByTemplate =
@@ -115,6 +141,36 @@ public static class SacredBeastCatalog
             MakeHare(WeiForestHareAId, zone, -16f, -4f),
             MakeHare(WeiForestHareBId, zone, 16f, 4f),
             MakeHare(WeiForestHareCId, zone, -12f, 16f)
+        ];
+    }
+
+    /// <summary>
+    /// Path-network wildlife — soft near clan road mouths; harder / untameable on borders &amp; school approaches.
+    /// Sparse near Wei (net care). Zone danger multipliers still scale HP/damage in TickEngine.
+    /// </summary>
+    public static IReadOnlyList<NpcDefinition> BuildPathNetworkWildlife()
+    {
+        var fox = GetByTemplate(WindFoxTemplate)!;
+        var lizard = GetByTemplate(StoneLizardTemplate)!;
+        var serpent = GetByTemplate(RoadSerpentTemplate)!;
+        return
+        [
+            // Floor hub — mild
+            MakeHare(FloorHareAId, SacredValleyZoneCatalog.Ids.Floor, 4f, 8f),
+            MakeHare(FloorHareBId, SacredValleyZoneCatalog.Ids.Floor, -6f, -5f),
+            MakeBeast(FloorWindFoxId, fox, SacredValleyZoneCatalog.Ids.Floor, 8f, -4f),
+            // Li south approach — hare soft, serpent farther out (untameable)
+            MakeHare(LiRoadHareId, SacredValleyZoneCatalog.Ids.Li, 2f, -16f),
+            MakeBeast(LiRoadSerpentId, serpent, SacredValleyZoneCatalog.Ids.Li, -4f, -18f),
+            // Kazan Venture road — untameable stone lizard
+            MakeBeast(KazanRoadLizardId, lizard, SacredValleyZoneCatalog.Ids.Kazan, 3f, 14f),
+            // Borders — harder
+            MakeBeast(YomaBorderLizardId, lizard, SacredValleyZoneCatalog.Ids.BorderYoma, 4f, 4f),
+            MakeBeast(SamaraBorderLizardId, lizard, SacredValleyZoneCatalog.Ids.BorderSamara, -5f, 3f),
+            MakeBeast(GreatfatherSerpentId, serpent, SacredValleyZoneCatalog.Ids.BorderGreatfather, 3f, -4f),
+            MakeBeast(VentureBorderLizardId, lizard, SacredValleyZoneCatalog.Ids.BorderVenture, -4f, -5f),
+            // School approach — toughest local fauna
+            MakeBeast(SchoolApproachLizardId, lizard, SacredValleyZoneCatalog.Ids.GoldenSword, 2f, -8f)
         ];
     }
 

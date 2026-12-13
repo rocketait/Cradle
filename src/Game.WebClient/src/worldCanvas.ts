@@ -189,7 +189,38 @@ const FRIENDLY_TILE_NAMES: Record<string, string> = {
     Vine: "Vine",
     Thornvine: "Thornvine",
     Rock: "Rock",
-    Boulder: "Boulder"
+    Boulder: "Boulder",
+    HitchPost: "Hitch Post",
+    Signpost: "Road Sign"
+};
+
+/** Keep in sync with SacredValleyPathNetworkCatalog.Signs (zoneId:x,y → destination text). */
+const PATH_SIGN_LABELS: Record<string, string> = {
+    "SacredValley_Wei:1,15": "← Wei Clan · Festival grounds & Valley Floor →",
+    "SacredValley_Wei:12,1": "→ Samara Border · Heaven's Glory",
+    "SacredValley_Wei:-12,1": "→ Yoma Border · Fallen Leaf",
+    "SacredValley_Wei:1,-12": "→ Valley Floor crossroads",
+    "SacredValley_Li:2,-15": "← Li Clan gate · Valley Floor & Holy Wind →",
+    "SacredValley_Li:1,12": "→ Greatfather Border · Holy Wind Heights",
+    "SacredValley_Li:-12,1": "→ Venture Border · Kazan mines",
+    "SacredValley_Kazan:1,12": "← Kazan adit · Venture Border & Valley Floor →",
+    "SacredValley_Kazan:8,1": "→ Valley Floor · Golden Sword Peak",
+    "SacredValley_Kazan:-3,2": "← Main adit · Heartstone & forge",
+    "SacredValley_Floor:1,10": "→ Wei Clan Lands · Festival grounds",
+    "SacredValley_Floor:1,-10": "→ Li Clan Lands · Dragon River",
+    "SacredValley_Floor:-10,1": "→ Kazan Mines · Mount Venture",
+    "SacredValley_Floor:10,1": "→ Samara / Yoma borders",
+    "SacredValley_Floor:1,1": "Valley Floor Crossroads — Wei · Li · Kazan",
+    "SacredValley_SevenYearFestival:8,1": "→ Wei Clan Lands",
+    "SacredValley_SevenYearFestival:1,-14": "→ Valley Floor",
+    "SacredValley_Border_Yoma:1,-8": "Yoma Border — Wei ↔ Fallen Leaf",
+    "SacredValley_Border_Samara:1,-8": "Samara Border — Wei ↔ Heaven's Glory",
+    "SacredValley_Border_Greatfather:1,8": "Greatfather Border — Li ↔ Holy Wind",
+    "SacredValley_Border_Venture:1,8": "Venture Border — Kazan ↔ Golden Sword · Li link",
+    "SacredValley_FallenLeaf:1,-8": "← Fallen Leaf · Yoma Border → Wei",
+    "SacredValley_HeavensGlory:1,-8": "← Heaven's Glory · Samara Border → Wei",
+    "SacredValley_HolyWind:1,-8": "← Holy Wind · Greatfather Border → Li",
+    "SacredValley_GoldenSword:1,-8": "← Golden Sword · Venture Border → Kazan"
 };
 
 export type InputChangeCallback = (
@@ -2220,13 +2251,18 @@ export class WorldCanvasRenderer {
 
         this.hud.inspectCard.classList.remove("hidden");
 
-        const friendlyTitle = primaryTile
-            ? (FRIENDLY_TILE_NAMES[primaryTile.tileType] ?? primaryTile.tileType)
-            : slope > 0.82
-                ? "Steep Rocky Cliff"
-                : Math.abs(groundZ) > 0.35
-                    ? (groundZ > 0 ? "Rolling Hill" : "Valley Basin")
-                    : "Sacred Valley Ground";
+        const signKey = `${this.currentZoneId}:${tileX},${tileY}`;
+        const signText =
+            primaryTile?.tileType === "Signpost" ? (PATH_SIGN_LABELS[signKey] ?? null) : null;
+        const friendlyTitle = signText
+            ? signText
+            : primaryTile
+                ? (FRIENDLY_TILE_NAMES[primaryTile.tileType] ?? primaryTile.tileType)
+                : slope > 0.82
+                    ? "Steep Rocky Cliff"
+                    : Math.abs(groundZ) > 0.35
+                        ? (groundZ > 0 ? "Rolling Hill" : "Valley Basin")
+                        : "Sacred Valley Ground";
 
         this.hud.inspectTitle.textContent = friendlyTitle;
         this.hud.inspectBadge.textContent = this.isAdminUser
@@ -3472,6 +3508,7 @@ export class WorldCanvasRenderer {
             tileType === "AuraTree" ||
             tileType === "SacredAuraTree" ||
             tileType === "HitchPost" ||
+            tileType === "Signpost" ||
             tileType === "FireBloom" ||
             tileType === "WaterLotus" ||
             tileType === "WindReed" ||
@@ -3545,6 +3582,8 @@ export class WorldCanvasRenderer {
                 return "Sword bramble — radiates Sword Vital Aura";
             case "HitchPost":
                 return "Hitch livestock here with a Lead Rope";
+            case "Signpost":
+                return "Road sign — destinations marked for travelers";
             case "GrainCrop":
                 return "Reap Grain Sheaf with sickle/scythe";
             case "Bush":
@@ -3983,6 +4022,18 @@ export class WorldCanvasRenderer {
             ctx.beginPath();
             ctx.arc(cx, sy + s * 0.26, 5, 0, Math.PI * 2);
             ctx.fill();
+        } else if (tile.tileType === "Signpost") {
+            // Wooden post + board (destination text via PATH_SIGN_LABELS on inspect).
+            ctx.fillStyle = "#5b3a1a";
+            ctx.fillRect(cx - 3, sy + s * 0.22, 6, s * 0.55);
+            ctx.fillStyle = "#d6b27a";
+            ctx.fillRect(cx - 16, sy + s * 0.18, 32, 16);
+            ctx.strokeStyle = "#78350f";
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(cx - 16, sy + s * 0.18, 32, 16);
+            ctx.fillStyle = "#3f2a14";
+            ctx.fillRect(cx - 12, sy + s * 0.22, 24, 2);
+            ctx.fillRect(cx - 10, sy + s * 0.27, 20, 2);
         } else if (tile.tileType === "AuraTree" || tile.tileType === "SacredAuraTree") {
             const sacred = tile.tileType === "SacredAuraTree";
             ctx.fillStyle = sacred ? "#365314" : "#3f6212";

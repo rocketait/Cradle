@@ -62,6 +62,23 @@ public sealed partial class TickEngine
             _npcs[def.Id] = actor;
         }
 
+        foreach (var def in SacredValleyPathNetworkCatalog.BuildTravelers())
+        {
+            var actor = NpcCatalog.CreateActor(def);
+            EnsureNightHomeSleepLocked(actor);
+            ApplyZoneDangerToNpcLocked(actor);
+            _npcAdmin.ApplyToActor(actor);
+            _npcs[def.Id] = actor;
+        }
+
+        foreach (var def in SacredBeastCatalog.BuildPathNetworkWildlife())
+        {
+            var actor = NpcCatalog.CreateActor(def);
+            ApplyZoneDangerToNpcLocked(actor);
+            _npcAdmin.ApplyToActor(actor);
+            _npcs[def.Id] = actor;
+        }
+
         ResyncShopStockFromAdminLocked(resetQuantities: true);
     }
 

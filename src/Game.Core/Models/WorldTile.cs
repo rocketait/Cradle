@@ -34,6 +34,8 @@ public static class WorldTileTypes
     public const string SacredAuraTree = "SacredAuraTree";
     /// <summary>Wooden post for hitching led livestock with a rope.</summary>
     public const string HitchPost = "HitchPost";
+    /// <summary>Road signpost — destination text lives in SacredValleyPathNetworkCatalog.Signs.</summary>
+    public const string Signpost = "Signpost";
     /// <summary>Fire-aspected bloom — radiates Fire Vital Aura.</summary>
     public const string FireBloom = "FireBloom";
     /// <summary>Water-aspected lotus — radiates Water Vital Aura.</summary>
@@ -74,6 +76,7 @@ public static class WorldTileTypes
         AuraTree,
         SacredAuraTree,
         HitchPost,
+        Signpost,
         FireBloom,
         WaterLotus,
         WindReed,
@@ -93,7 +96,7 @@ public static class WorldTileTypes
 
     public static bool IsNaturalProp(string tileType) =>
         tileType is Tree or Rock or Boulder or Bush or Sapling or Herb or Flower or Vine or Thornvine or
-            GrainCrop or AuraTree or SacredAuraTree or HitchPost or
+            GrainCrop or AuraTree or SacredAuraTree or HitchPost or Signpost or
             FireBloom or WaterLotus or WindReed or EarthMoss or SwordBramble;
 
     /// <summary>
@@ -201,6 +204,7 @@ public static class WorldTileTypes
         AuraTree => 320f,
         SacredAuraTree => 420f,
         HitchPost => 140f,
+        Signpost => 120f,
         _ => 200f
     };
 

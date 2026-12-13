@@ -12,6 +12,13 @@ public static class QuestCatalog
     public const string MarketFiberId = "market-fiber";
     public const string QuietKindlingId = "quiet-kindling";
 
+    // Path-network traveler quests (SacredValleyPathNetworkCatalog).
+    public const string PathTrailBreadId = "path-trail-bread";
+    public const string PathFestivalFruitId = "path-festival-fruit";
+    public const string PathRiverFiberId = "path-river-fiber";
+    public const string PathOreParcelId = "path-ore-parcel";
+    public const string PathBorderSalveId = "path-border-salve";
+
     public const string WeiMadraBowlId = "wei-madra-bowl";
     public const string LiMadraBowlId = "li-madra-bowl";
     public const string KazanMadraBowlId = "kazan-madra-bowl";
@@ -518,7 +525,82 @@ public static class QuestCatalog
             IsInvisible: false,
             CompletionMessage: "Sera tucks the margin notes away. \"Still Water is unlocked — pay a few scales if you want the feel from me.\"",
             RewardUnlockTeachId: CyclingTechniques.StillWater,
-            RewardCyclingIds: null)
+            RewardCyclingIds: null),
+
+        new QuestDefinition(
+            Id: PathTrailBreadId,
+            Title: "Trail Bread Run",
+            Description: "Courier Hesh on the Valley Floor needs Trail Bread for the next leg to Li.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: SacredValleyPathNetworkCatalog.FloorCourierTemplate,
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: "trail-bread",
+            RequiredCount: 2,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 6,
+            IsInvisible: false,
+            CompletionMessage: "Hesh tucks the loaves into his satchel. \"Wei north, Li south — follow the signs.\""),
+
+        new QuestDefinition(
+            Id: PathFestivalFruitId,
+            Title: "Festival Orus",
+            Description: "Peddler Nira on the Wei road wants Orus Fruit for Festival stall samples.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: SacredValleyPathNetworkCatalog.WeiRoadPeddlerTemplate,
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: "orus-fruit",
+            RequiredCount: 2,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 5,
+            IsInvisible: false,
+            CompletionMessage: "Nira grins. \"Take the north road to the Festival grounds — the signs won't lie.\""),
+
+        new QuestDefinition(
+            Id: PathRiverFiberId,
+            Title: "River Road Fiber",
+            Description: "Runner Solla outside Li's south gate needs Plant Fiber for wet-road bindings.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: SacredValleyPathNetworkCatalog.LiRiverRunnerTemplate,
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: ResourceDropRules.PlantFiberId,
+            RequiredCount: 3,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 5,
+            IsInvisible: false,
+            CompletionMessage: "Solla knots the fiber. \"Floor south of here — Holy Wind up the Greatfather road.\""),
+
+        new QuestDefinition(
+            Id: PathOreParcelId,
+            Title: "Adit Ore Parcel",
+            Description: "Hauler Gorr on Kazan's Venture road wants Rough Stone for Floor smithies.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: SacredValleyPathNetworkCatalog.KazanOreHaulerTemplate,
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: ResourceDropRules.RoughStoneId,
+            RequiredCount: 3,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 6,
+            IsInvisible: false,
+            CompletionMessage: "Gorr loads the stone. \"Follow the north road out of the adit — Floor and Golden Sword share Venture.\""),
+
+        new QuestDefinition(
+            Id: PathBorderSalveId,
+            Title: "Border Salve",
+            Description: "Wayfarer Kett on the Venture Border needs a Healing Salve after a lizard scrap.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: SacredValleyPathNetworkCatalog.VentureWayfarerTemplate,
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: "healing-salve",
+            RequiredCount: 1,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 8,
+            IsInvisible: false,
+            CompletionMessage: "Kett smears the salve. \"Borders bite harder than clan hearts — watch the signs back to Kazan or Li.\"")
     ];
 
     public static IReadOnlyList<QuestDefinition> AllQuests => All;

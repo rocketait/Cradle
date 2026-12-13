@@ -89,6 +89,7 @@ const NATURAL_PROP_TYPES = new Set([
     "AuraTree",
     "SacredAuraTree",
     "HitchPost",
+    "Signpost",
     "FireBloom",
     "WaterLotus",
     "WindReed",
