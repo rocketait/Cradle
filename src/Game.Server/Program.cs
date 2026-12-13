@@ -216,7 +216,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     }
 
     // One-shot Li walled village + flattened building pads (does not touch Wei/Kazan tiles).
-    var liVillageFlag = await configRepository.GetValueAsync("LiVillageV1Seeded");
+    // V2: open south-gate tunnel + wall tile Z matched to perimeter pads (fixes invisible collision).
+    var liVillageFlag = await configRepository.GetValueAsync("LiVillageV2Seeded");
     if (!string.Equals(liVillageFlag, "true", StringComparison.OrdinalIgnoreCase))
     {
         await worldTileRepository.DeleteByZoneAsync(SacredValleyZoneCatalog.Ids.Li);
@@ -225,6 +226,18 @@ await using (var scope = app.Services.CreateAsyncScope())
             SacredValleyZoneCatalog.BuildLiVillage());
         await worldTileRepository.UpsertTerrainVerticesAsync(
             SacredValleyZoneCatalog.BuildLiVillagePads());
+
+        // Zone delete wipes path-network roads/signs; re-attach Li corridors even when
+        // SacredValleyPathNetworkV1Seeded is already true on live DBs.
+        if (SacredValleyPathNetworkCatalog.BuildAllTilesByZone()
+            .TryGetValue(SacredValleyZoneCatalog.Ids.Li, out var liPathTiles))
+        {
+            await worldTileRepository.SeedMissingTilesAsync(
+                SacredValleyZoneCatalog.Ids.Li,
+                liPathTiles);
+        }
+
+        await configRepository.SetValueAsync("LiVillageV2Seeded", "true");
         await configRepository.SetValueAsync("LiVillageV1Seeded", "true");
         await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Li}", "true");
     }

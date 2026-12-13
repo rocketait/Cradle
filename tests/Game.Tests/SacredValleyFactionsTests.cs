@@ -236,9 +236,11 @@ public class SacredValleyFactionsTests
         Assert.True(map.CanStandAt(zone, -1.5f, 4.5f, doorZ, out var insideZ));
         Assert.True(MathF.Abs(insideZ - doorZ) <= WorldMap.MaxStepHeight);
 
-        // South gate floor into town (0,-10) → approach inside (0,-8).
-        Assert.True(map.CanStandAt(zone, 0.5f, -9.5f, 0f, out var gateZ));
-        Assert.True(map.CanStandAt(zone, 0.5f, -7.5f, gateZ, out var insideGateZ));
+        // South gate throat: outside → gate floor → tunnel (y=-9) → inside path.
+        Assert.True(map.CanStandAt(zone, 0.5f, -11.5f, 0f, out var approachZ));
+        Assert.True(map.CanStandAt(zone, 0.5f, -9.5f, approachZ, out var gateZ));
+        Assert.True(map.CanStandAt(zone, 0.5f, -8.5f, gateZ, out var throatZ));
+        Assert.True(map.CanStandAt(zone, 0.5f, -7.5f, throatZ, out var insideGateZ));
         Assert.True(MathF.Abs(insideGateZ - gateZ) <= WorldMap.MaxStepHeight);
 
         // Markuth hall north door mid (~5,-4) into teach floor.
@@ -250,6 +252,59 @@ public class SacredValleyFactionsTests
         var padZ = SacredValleyZoneCatalog.ResolveLiPadZ(-2, 5);
         Assert.Equal(padZ, map.GetTerrainVertexZ(zone, -2, 5));
         Assert.Equal(padZ, map.GetTerrainVertexZ(zone, -1, 4));
+    }
+
+    [Fact]
+    public void LiVillage_SouthGateTunnel_IsWalkable_AndWallsStayVisibleSolid()
+    {
+        var tiles = SacredValleyZoneCatalog.BuildLiVillage();
+        var map = new WorldMap();
+        map.LoadTiles(tiles);
+        map.LoadTerrainVertices(SacredValleyZoneCatalog.BuildLiVillagePads());
+        const string zone = SacredValleyZoneCatalog.Ids.Li;
+
+        // Continuous walk from approach road through the gate into town.
+        float z = 0f;
+        float x = 0.5f;
+        float y = -13.5f;
+        Assert.True(map.CanStandAt(zone, x, y, z, out z));
+        var entered = false;
+        for (var i = 0; i < 60; i++)
+        {
+            var (nx, ny, nz) = map.ResolveMovement(zone, x, y, z, x, y + 0.2f);
+            Assert.False(Math.Abs(ny - y) < 0.001f && Math.Abs(nx - x) < 0.001f,
+                $"Stuck leaving Li south gate at ({x:F2},{y:F2}) step {i}");
+            x = nx;
+            y = ny;
+            z = nz;
+            if (y > -6.5f)
+            {
+                entered = true;
+                break;
+            }
+        }
+
+        Assert.True(entered, "Expected to walk through south gate into Li town");
+
+        // Intentional wall segments remain solid (west / east / north / gate towers).
+        Assert.False(map.CanStandAt(zone, -9.5f, 0.5f, 0f, out _));
+        Assert.False(map.CanStandAt(zone, 10.5f, 0.5f, 0f, out _));
+        Assert.False(map.CanStandAt(zone, 0.5f, 10.5f, 0f, out _));
+        Assert.False(map.CanStandAt(zone, -1.5f, -9.5f, 0f, out _)); // tower (-2,-10)
+
+        // No wall tiles buried under pad terrain (client hides subterranean → invisible collision).
+        foreach (var tile in tiles.Where(t => WorldTileTypes.IsWall(t.TileType)))
+        {
+            var terrain = map.GetTerrainHeight(zone, tile.TileX + 0.5f, tile.TileY + 0.5f);
+            Assert.True(
+                tile.Z >= terrain - 0.15f,
+                $"Invisible wall at ({tile.TileX},{tile.TileY}) Z={tile.Z} terrain={terrain}");
+        }
+
+        // Throat cells are floors, not the V1 loft south wall.
+        Assert.Contains(tiles, t => t.TileX == 0 && t.TileY == -9 && t.TileType == WorldTileTypes.StoneFloor);
+        Assert.Contains(tiles, t => t.TileX == -1 && t.TileY == -9 && t.TileType == WorldTileTypes.StoneFloor);
+        Assert.Contains(tiles, t => t.TileX == 1 && t.TileY == -9 && t.TileType == WorldTileTypes.StoneFloor);
     }
 
     [Fact]
