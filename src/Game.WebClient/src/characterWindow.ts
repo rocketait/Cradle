@@ -16,7 +16,11 @@ const ASPECT_RGB: Record<string, string> = {
     Earth: "217, 119, 6",
     Life: "34, 197, 94",
     Sword: "226, 232, 240",
-    Force: "168, 85, 247"
+    Force: "168, 85, 247",
+    Light: "253, 224, 71",
+    Dreams: "196, 181, 253",
+    Venom: "74, 222, 128",
+    Heat: "251, 146, 60"
 };
 
 interface GuideDefinition {
@@ -298,6 +302,41 @@ export class CharacterPaperDollWindow {
         this.characterStage = stage;
         this.els.titleName.textContent = name;
         this.els.titleStage.textContent = stage;
+    }
+
+    /**
+     * Filters cycling technique dropdown to Balanced + NPC-taught methods.
+     * Admins keep the full list for tooling.
+     */
+    public setDiscoveredKnowledge(discoveredCyclingIdsJson: string, isAdmin: boolean): void {
+        let known = new Set<string>(["Balanced", "Focus"]);
+        try {
+            const parsed = JSON.parse(discoveredCyclingIdsJson || "[]") as string[];
+            for (const id of parsed) {
+                if (id) {
+                    known.add(id);
+                }
+            }
+        } catch {
+            // ignore malformed
+        }
+        if (isAdmin) {
+            known = new Set(
+                Array.from(this.els.guideSelect.options).map((o) => o.value).filter(Boolean)
+            );
+            known.add("Focus");
+        }
+
+        const current = this.els.guideSelect.value;
+        for (const opt of Array.from(this.els.guideSelect.options)) {
+            const show = isAdmin || known.has(opt.value);
+            opt.hidden = !show;
+            opt.disabled = !show;
+        }
+        if (!known.has(current)) {
+            this.els.guideSelect.value = "Balanced";
+            this.activeGuide = "Balanced";
+        }
     }
 
     public open(): void {

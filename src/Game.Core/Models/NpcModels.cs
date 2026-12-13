@@ -11,6 +11,12 @@ public static class NpcRoles
     public const string Guard = "Guard";
     public const string Merchant = "Merchant";
     public const string Vermin = "Vermin";
+    /// <summary>Teaches hidden craft recipes (discovery, not wiki dump).</summary>
+    public const string CrafterTeacher = "CrafterTeacher";
+    /// <summary>Teaches Path affiliation, techniques, and cycling methods.</summary>
+    public const string SacredArtsTeacher = "SacredArtsTeacher";
+    /// <summary>Sacred beast — hostile wildlife; some templates can be tamed into companions.</summary>
+    public const string SacredBeast = "SacredBeast";
 }
 
 /// <summary>Duty kinds resolved from schedule hour-of-day.</summary>
@@ -24,6 +30,18 @@ public static class NpcDutyKinds
     public const string Shop = "Shop";
     public const string Eat = "Eat";
     public const string Sleep = "Sleep";
+    /// <summary>Daytime teaching post (crafter bench or training yard).</summary>
+    public const string Teach = "Teach";
+}
+
+/// <summary>Kinds of knowledge an NPC can teach via Talk → Learn.</summary>
+public static class NpcTeachKinds
+{
+    public const string Recipe = "Recipe";
+    public const string Technique = "Technique";
+    public const string Cycling = "Cycling";
+    public const string ClanPath = "ClanPath";
+    public const string SchoolPath = "SchoolPath";
 }
 
 /// <summary>Quest taxonomy. Invisible quests stay out of UI until discovered or completed.</summary>
@@ -71,7 +89,14 @@ public sealed record NpcDefinition(
     IReadOnlyList<NpcScheduleEntry> Schedule,
     string Greeting,
     string IconGlyph = "☺",
-    string ColorHex = "#fbbf24");
+    string ColorHex = "#fbbf24",
+    IReadOnlyList<string>? TeachRecipeIds = null,
+    IReadOnlyList<string>? TeachTechniqueIds = null,
+    IReadOnlyList<string>? TeachCyclingIds = null,
+    string? TeachClanId = null,
+    string? TeachSchoolId = null,
+    /// <summary>Lowgrade Scales fee for technique/cycling Learn offers (0 = quest/unlock only).</summary>
+    int TeachFeeScales = 0);
 
 /// <summary>Live in-memory NPC simulated inside <c>TickEngine</c>.</summary>
 public sealed class NpcActor
@@ -114,6 +139,12 @@ public sealed class NpcActor
     public float PatrolRadius { get; set; } = 6f;
     public float KillXp { get; set; }
     public IReadOnlyList<NpcLootEntry> Loot { get; set; } = Array.Empty<NpcLootEntry>();
+    public IReadOnlyList<string> TeachRecipeIds { get; set; } = Array.Empty<string>();
+    public IReadOnlyList<string> TeachTechniqueIds { get; set; } = Array.Empty<string>();
+    public IReadOnlyList<string> TeachCyclingIds { get; set; } = Array.Empty<string>();
+    public string? TeachClanId { get; set; }
+    public string? TeachSchoolId { get; set; }
+    public int TeachFeeScales { get; set; }
     public ChunkCoord Chunk => ChunkCoord.FromPosition(X, Y);
 
     public WorldNpcSnapshot ToSnapshot() => new(
@@ -178,7 +209,13 @@ public sealed record QuestDefinition(
     int RewardQuantity,
     int RewardScales,
     bool IsInvisible,
-    string CompletionMessage);
+    string CompletionMessage,
+    string? RewardReputationFactionId = null,
+    int RewardReputationAmount = 0,
+    IReadOnlyList<string>? RewardTechniqueIds = null,
+    IReadOnlyList<string>? RewardCyclingIds = null,
+    string? RewardUnlockTeachId = null,
+    string? UnlocksFactionJoinId = null);
 
 /// <summary>Persisted per-character quest row inside <c>QuestProgressJson</c>.</summary>
 public sealed class PlayerQuestProgress
@@ -222,6 +259,16 @@ public sealed record ShopOfferSnapshot(
     int StockRemaining);
 
 /// <summary>Dialogue / interact payload returned by TalkToNpc.</summary>
+/// <summary>One teachable offer shown in Talk UI (anti-wiki: only what this NPC will share).</summary>
+public sealed record NpcTeachOfferSnapshot(
+    string Kind,
+    string Id,
+    string Label,
+    string Summary,
+    bool AlreadyKnown,
+    int FeeScales = 0,
+    string? LockedReason = null);
+
 public sealed record NpcInteractResult(
     bool Success,
     string Message,
@@ -233,7 +280,8 @@ public sealed record NpcInteractResult(
     IReadOnlyList<QuestLogEntrySnapshot>? AvailableQuests = null,
     IReadOnlyList<QuestLogEntrySnapshot>? ActiveQuests = null,
     IReadOnlyList<ShopOfferSnapshot>? ShopOffers = null,
-    IReadOnlyList<QuestLogEntrySnapshot>? QuestLog = null);
+    IReadOnlyList<QuestLogEntrySnapshot>? QuestLog = null,
+    IReadOnlyList<NpcTeachOfferSnapshot>? TeachOffers = null);
 
 /// <summary>Citizen home AABB guarded by valley guards.</summary>
 public sealed record GuardHomeZone(

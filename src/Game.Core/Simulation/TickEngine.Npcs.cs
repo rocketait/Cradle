@@ -14,6 +14,7 @@ public sealed partial class TickEngine
 
     private readonly Dictionary<Guid, NpcActor> _npcs = new();
     private readonly Dictionary<Guid, float> _vandalismByCharacter = new();
+    private readonly Dictionary<(Guid NpcId, Guid CharacterId), int> _beastKindness = new();
     private readonly Dictionary<string, Dictionary<string, int>> _shopStock = new(StringComparer.OrdinalIgnoreCase);
     private readonly NpcAdminCatalog _npcAdmin = NpcAdminCatalog.CreateDefault();
     private readonly Random _npcLootRng = new(44021);
@@ -29,6 +30,26 @@ public sealed partial class TickEngine
         foreach (var def in NpcCatalog.BuildStarterValleyNpcs())
         {
             var actor = NpcCatalog.CreateActor(def);
+            EnsureNightHomeSleepLocked(actor);
+            ApplyZoneDangerToNpcLocked(actor);
+            _npcAdmin.ApplyToActor(actor);
+            _npcs[def.Id] = actor;
+        }
+
+        foreach (var def in SacredValleyNpcCatalog.BuildAll())
+        {
+            var actor = NpcCatalog.CreateActor(def);
+            // Teachers/villagers sleep at Home; daytime Teach/work posts use schedule waypoints.
+            EnsureNightHomeSleepLocked(actor);
+            ApplyZoneDangerToNpcLocked(actor);
+            _npcAdmin.ApplyToActor(actor);
+            _npcs[def.Id] = actor;
+        }
+
+        foreach (var def in SacredBeastCatalog.BuildStarterBeasts())
+        {
+            var actor = NpcCatalog.CreateActor(def);
+            ApplyZoneDangerToNpcLocked(actor);
             _npcAdmin.ApplyToActor(actor);
             _npcs[def.Id] = actor;
         }
@@ -276,14 +297,55 @@ public sealed partial class TickEngine
                 continue;
             }
 
-            // Sleeping NPCs stay put; eating/other duties walk to waypoints.
-            if (string.Equals(npc.CurrentDuty, NpcDutyKinds.Sleep, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
+            // All duties (including Sleep/Eat) walk to their waypoint; once arrived, StepTowardTarget no-ops.
             NpcDutyRules.StepTowardTarget(npc, dt);
         }
+    }
+
+    /// <summary>
+    /// Hostile NPCs grow tougher farther from clan hearts (borders / school peaks).
+    /// </summary>
+    private static void ApplyZoneDangerToNpcLocked(NpcActor actor)
+    {
+        if (!actor.IsHostile)
+        {
+            return;
+        }
+
+        var danger = SacredValleyZoneCatalog.GetDangerMultiplier(actor.ZoneId);
+        if (MathF.Abs(danger - 1f) < 0.01f)
+        {
+            return;
+        }
+
+        actor.MaxHealth = MathF.Max(1f, actor.MaxHealth * danger);
+        actor.Health = actor.MaxHealth;
+        actor.KillXp = MathF.Max(0f, actor.KillXp * danger);
+    }
+
+    /// <summary>
+    /// Civilians without a Sleep window get a night home window so they return to <see cref="NpcActor.HomeX"/> /
+    /// <see cref="NpcActor.HomeY"/>. Guards keep night patrol; vermin/hostiles stay prowling.
+    /// </summary>
+    private static void EnsureNightHomeSleepLocked(NpcActor actor)
+    {
+        if (actor.IsHostile ||
+            string.Equals(actor.Role, NpcRoles.Vermin, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(actor.Role, NpcRoles.SacredBeast, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(actor.Role, NpcRoles.Guard, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (actor.Schedule.Any(e =>
+                string.Equals(e.DutyKind, NpcDutyKinds.Sleep, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        actor.Schedule = actor.Schedule
+            .Append(new NpcScheduleEntry(20f, 7f, NpcDutyKinds.Sleep, actor.HomeX, actor.HomeY, actor.HomeZ))
+            .ToArray();
     }
 
     private void RefreshNpcDutiesLocked()
@@ -346,16 +408,20 @@ public sealed partial class TickEngine
         }
 
         var isVermin = string.Equals(npc.Role, NpcRoles.Vermin, StringComparison.OrdinalIgnoreCase);
+        var isBeast = string.Equals(npc.Role, NpcRoles.SacredBeast, StringComparison.OrdinalIgnoreCase);
         var chaseSpeed = isGuard
             ? GuardRules.GuardChaseSpeed
-            : isVermin
-                ? GuardRules.VerminChaseSpeed
-                : GuardRules.VerminChaseSpeed;
+            : isBeast
+                ? GuardRules.VerminChaseSpeed * 1.05f
+                : isVermin
+                    ? GuardRules.VerminChaseSpeed
+                    : GuardRules.VerminChaseSpeed;
         var standoff = isGuard
             ? GuardRules.GuardStandoffDistance
             : GuardRules.VerminStandoffDistance;
         var attackRange = isGuard ? GuardRules.GuardAttackRange : GuardRules.VerminAttackRange;
-        var attackDamage = isGuard ? GuardRules.GuardAttackDamage : GuardRules.VerminAttackDamage;
+        var danger = SacredValleyZoneCatalog.GetDangerMultiplier(npc.ZoneId);
+        var attackDamage = (isGuard ? GuardRules.GuardAttackDamage : GuardRules.VerminAttackDamage) * danger;
         var attackCooldown = isGuard ? GuardRules.GuardAttackCooldown : GuardRules.VerminAttackCooldown;
 
         npc.CurrentDuty = isGuard ? NpcDutyKinds.Patrol : npc.CurrentDuty;
@@ -373,7 +439,7 @@ public sealed partial class TickEngine
                 target,
                 AuraAspects.Force,
                 attackDamage,
-                casterCoreDensity: isGuard ? 40f : 10f,
+                casterCoreDensity: (isGuard ? 40f : 10f) * danger,
                 powerMultiplier: 1f,
                 aspectPotency: 1f,
                 DateTime.UtcNow);
@@ -879,9 +945,19 @@ public sealed partial class TickEngine
                     _shopStock[shop.Id]);
             }
 
+            // Teachers only teach during daytime Teach duty (or always if already at post).
+            var teachOffers = BuildTeachOffersLocked(player.Character, npc);
+
+            var greeting = npc.Greeting;
+            if (string.Equals(npc.CurrentDuty, NpcDutyKinds.Sleep, StringComparison.OrdinalIgnoreCase))
+            {
+                greeting = $"{npc.Name} is asleep at home. Come back after dawn.";
+                teachOffers = Array.Empty<NpcTeachOfferSnapshot>();
+            }
+
             return new NpcInteractResult(
                 Success: true,
-                Message: npc.Greeting,
+                Message: greeting,
                 NpcId: npc.Id,
                 NpcName: npc.Name,
                 Role: npc.Role,
@@ -893,8 +969,335 @@ public sealed partial class TickEngine
                 QuestLog: QuestRules.BuildVisibleQuestLog(
                     player.Character,
                     templateId => _npcs.Values.FirstOrDefault(n =>
-                        string.Equals(n.TemplateId, templateId, StringComparison.OrdinalIgnoreCase))?.Name));
+                        string.Equals(n.TemplateId, templateId, StringComparison.OrdinalIgnoreCase))?.Name),
+                TeachOffers: teachOffers.Count > 0 ? teachOffers : null);
         }
+    }
+
+    private IReadOnlyList<NpcTeachOfferSnapshot> BuildTeachOffersLocked(PlayerCharacter character, NpcActor npc)
+    {
+        var offers = new List<NpcTeachOfferSnapshot>();
+
+        foreach (var recipeId in npc.TeachRecipeIds)
+        {
+            var recipe = CraftRecipeCatalog.GetRecipe(recipeId);
+            if (recipe is null)
+            {
+                continue;
+            }
+
+            var known = CraftRecipeCatalog.GetDiscoveredRecipeIds(character)
+                .Contains(recipeId);
+            offers.Add(new NpcTeachOfferSnapshot(
+                Kind: NpcTeachKinds.Recipe,
+                Id: recipe.Id,
+                Label: recipe.Name,
+                Summary: "A craft pattern taught by hand — not a street rumor.",
+                AlreadyKnown: known));
+        }
+
+        foreach (var techId in npc.TeachTechniqueIds)
+        {
+            var bp = TechniqueCatalog.GetById(techId);
+            if (bp is null)
+            {
+                continue;
+            }
+
+            var known = DiscoveryArts.HasTechnique(character, bp.Id);
+            var unlocked = FactionReputationRules.HasTeachUnlock(character, bp.Id);
+            string? locked = null;
+            var fee = 0;
+            if (!known && !unlocked)
+            {
+                if (npc.TeachFeeScales > 0)
+                {
+                    fee = npc.TeachFeeScales;
+                }
+                else
+                {
+                    locked = "Complete their lesson quest (or bring a primer) first.";
+                }
+            }
+
+            offers.Add(new NpcTeachOfferSnapshot(
+                Kind: NpcTeachKinds.Technique,
+                Id: bp.Id,
+                Label: bp.Name,
+                Summary: $"{bp.Aspect} {bp.TechniqueType} — lesson outline only; resonance is yours.",
+                AlreadyKnown: known,
+                FeeScales: fee,
+                LockedReason: locked));
+        }
+
+        foreach (var cyclingId in npc.TeachCyclingIds)
+        {
+            if (!CyclingTechniques.IsValid(cyclingId))
+            {
+                continue;
+            }
+
+            var def = CyclingTechniques.Get(cyclingId);
+            var known = DiscoveryArts.HasCycling(character, def.Id);
+            var unlocked = FactionReputationRules.HasTeachUnlock(character, def.Id);
+            string? locked = null;
+            var fee = 0;
+            if (!known && !unlocked)
+            {
+                if (npc.TeachFeeScales > 0)
+                {
+                    fee = npc.TeachFeeScales;
+                }
+                else
+                {
+                    locked = "Unlock via lesson quest or found book first.";
+                }
+            }
+            else if (!known && unlocked && npc.TeachFeeScales > 0)
+            {
+                fee = npc.TeachFeeScales;
+            }
+
+            offers.Add(new NpcTeachOfferSnapshot(
+                Kind: NpcTeachKinds.Cycling,
+                Id: def.Id,
+                Label: def.DisplayName,
+                Summary: "A cycling method — feel the cadence yourself after it's unlocked.",
+                AlreadyKnown: known,
+                FeeScales: fee,
+                LockedReason: locked));
+        }
+
+        if (!string.IsNullOrWhiteSpace(npc.TeachClanId) &&
+            AffiliationCatalog.Get(npc.TeachClanId) is { Kind: AffiliationKind.Clan } clan)
+        {
+            var primary = FactionReputationRules.GetPrimaryFactionId(character);
+            var known = string.Equals(primary, clan.Id, StringComparison.OrdinalIgnoreCase);
+            var canJoin = FactionReputationRules.CanJoin(character, clan.Id, out var joinReason);
+            offers.Add(new NpcTeachOfferSnapshot(
+                Kind: NpcTeachKinds.ClanPath,
+                Id: clan.Id,
+                Label: clan.PathName,
+                Summary: $"{clan.Name}: single primary Path. Finish join quest or earn rep first.",
+                AlreadyKnown: known,
+                LockedReason: known || canJoin ? null : joinReason));
+        }
+
+        if (!string.IsNullOrWhiteSpace(npc.TeachSchoolId) &&
+            AffiliationCatalog.Get(npc.TeachSchoolId) is { Kind: AffiliationKind.School } school)
+        {
+            var primary = FactionReputationRules.GetPrimaryFactionId(character);
+            var known = string.Equals(primary, school.Id, StringComparison.OrdinalIgnoreCase);
+            var canJoin = FactionReputationRules.CanJoin(character, school.Id, out var joinReason);
+            offers.Add(new NpcTeachOfferSnapshot(
+                Kind: NpcTeachKinds.SchoolPath,
+                Id: school.Id,
+                Label: school.PathName,
+                Summary: $"{school.Name}: single primary Path. Join quest or rep grind required.",
+                AlreadyKnown: known,
+                LockedReason: known || canJoin ? null : joinReason));
+        }
+
+        return offers;
+    }
+
+    /// <summary>
+    /// Learn a recipe / technique / cycling method / Path from a teacher NPC (Talk → Learn).
+    /// </summary>
+    public NpcInteractResult LearnFromNpc(string connectionId, Guid npcId, string teachKind, string teachId)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return new NpcInteractResult(false, "No active character session.");
+            }
+
+            InitializeStarterNpcsLocked();
+            if (!_npcs.TryGetValue(npcId, out var npc) ||
+                npc.RespawnSecondsRemaining > 0f ||
+                !npc.CanTalk)
+            {
+                return new NpcInteractResult(false, "Nobody answers.");
+            }
+
+            if (!string.Equals(npc.ZoneId, player.Character.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+                !IsWithinNpcReach(player.Character, npc))
+            {
+                return new NpcInteractResult(false, "Too far to learn.");
+            }
+
+            if (string.Equals(npc.CurrentDuty, NpcDutyKinds.Sleep, StringComparison.OrdinalIgnoreCase))
+            {
+                return new NpcInteractResult(false, $"{npc.Name} is asleep. Return after dawn.", npc.Id, npc.Name, npc.Role);
+            }
+
+            var kind = teachKind?.Trim() ?? string.Empty;
+            var id = teachId?.Trim() ?? string.Empty;
+            var ch = player.Character;
+            string message;
+
+            if (string.Equals(kind, NpcTeachKinds.Recipe, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!npc.TeachRecipeIds.Any(r => string.Equals(r, id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return new NpcInteractResult(false, "They will not share that pattern.", npc.Id, npc.Name, npc.Role);
+                }
+
+                if (!CraftRecipeCatalog.TryMarkDiscovered(ch, id))
+                {
+                    message = "You already know that craft pattern.";
+                }
+                else
+                {
+                    var recipe = CraftRecipeCatalog.GetRecipe(id);
+                    message = $"{npc.Name} teaches you {recipe?.Name ?? id}. Hands remember what ledgers forget.";
+                    player.IsDirtyForPersistence = true;
+                }
+            }
+            else if (string.Equals(kind, NpcTeachKinds.Technique, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!npc.TeachTechniqueIds.Any(t => string.Equals(t, id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return new NpcInteractResult(false, "They will not outline that technique.", npc.Id, npc.Name, npc.Role);
+                }
+
+                if (DiscoveryArts.HasTechnique(ch, id))
+                {
+                    message = "You already carry that technique outline.";
+                }
+                else if (!FactionReputationRules.HasTeachUnlock(ch, id) && npc.TeachFeeScales <= 0)
+                {
+                    return new NpcInteractResult(
+                        false,
+                        "Complete their lesson quest or bring a primer before they will sketch that move.",
+                        npc.Id, npc.Name, npc.Role);
+                }
+                else if (!FactionReputationRules.HasTeachUnlock(ch, id) &&
+                         npc.TeachFeeScales > 0 &&
+                         !TrySpendScalesLocked(player, npc.TeachFeeScales, out var feeMsg))
+                {
+                    return new NpcInteractResult(false, feeMsg, npc.Id, npc.Name, npc.Role);
+                }
+                else if (!DiscoveryArts.TryDiscoverTechnique(ch, id))
+                {
+                    message = "You already carry that technique outline.";
+                }
+                else
+                {
+                    var bp = TechniqueCatalog.GetById(id);
+                    message = $"{npc.Name} sketches {bp?.Name ?? id}. Your PersonalPathSignature still decides the true line.";
+                    player.IsDirtyForPersistence = true;
+                }
+            }
+            else if (string.Equals(kind, NpcTeachKinds.Cycling, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!npc.TeachCyclingIds.Any(c => string.Equals(c, id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return new NpcInteractResult(false, "They will not teach that cycling method.", npc.Id, npc.Name, npc.Role);
+                }
+
+                if (DiscoveryArts.HasCycling(ch, id))
+                {
+                    message = "You already know that cycling method.";
+                }
+                else if (!FactionReputationRules.HasTeachUnlock(ch, id) && npc.TeachFeeScales <= 0)
+                {
+                    return new NpcInteractResult(
+                        false,
+                        "Unlock that cadence with a lesson quest or found book first.",
+                        npc.Id, npc.Name, npc.Role);
+                }
+                else if (npc.TeachFeeScales > 0 &&
+                         !TrySpendScalesLocked(player, npc.TeachFeeScales, out var cycleFeeMsg))
+                {
+                    return new NpcInteractResult(false, cycleFeeMsg, npc.Id, npc.Name, npc.Role);
+                }
+                else if (!DiscoveryArts.TryDiscoverCycling(ch, id))
+                {
+                    message = "You already know that cycling method.";
+                }
+                else
+                {
+                    var def = CyclingTechniques.Get(id);
+                    message = $"{npc.Name} unlocks {def.DisplayName}. Find the cadence on the Paper Doll — no wiki for the feel.";
+                    player.IsDirtyForPersistence = true;
+                }
+            }
+            else if (string.Equals(kind, NpcTeachKinds.ClanPath, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!string.Equals(npc.TeachClanId, id, StringComparison.OrdinalIgnoreCase) ||
+                    AffiliationCatalog.Get(id) is not { Kind: AffiliationKind.Clan })
+                {
+                    return new NpcInteractResult(false, "They cannot induct you into that clan Path.", npc.Id, npc.Name, npc.Role);
+                }
+
+                if (!FactionReputationRules.TrySetPrimaryFaction(ch, id, out message))
+                {
+                    return new NpcInteractResult(false, message, npc.Id, npc.Name, npc.Role);
+                }
+
+                ApplyAffiliationPathGoalLocked(ch);
+                message = $"{npc.Name} inducts you — primary Path set. Core stays Pure until you cycle the aspects.";
+                player.IsDirtyForPersistence = true;
+            }
+            else if (string.Equals(kind, NpcTeachKinds.SchoolPath, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!string.Equals(npc.TeachSchoolId, id, StringComparison.OrdinalIgnoreCase) ||
+                    AffiliationCatalog.Get(id) is not { Kind: AffiliationKind.School })
+                {
+                    return new NpcInteractResult(false, "They cannot enroll you in that school Path.", npc.Id, npc.Name, npc.Role);
+                }
+
+                if (!FactionReputationRules.TrySetPrimaryFaction(ch, id, out message))
+                {
+                    return new NpcInteractResult(false, message, npc.Id, npc.Name, npc.Role);
+                }
+
+                ApplyAffiliationPathGoalLocked(ch);
+                message = $"{npc.Name} enrolls you as primary affiliation. Peak aura will pull harder than basin air.";
+                player.IsDirtyForPersistence = true;
+            }
+            else
+            {
+                return new NpcInteractResult(false, "Unknown teaching.", npc.Id, npc.Name, npc.Role);
+            }
+
+            return new NpcInteractResult(
+                true,
+                message,
+                npc.Id,
+                npc.Name,
+                npc.Role,
+                TeachOffers: BuildTeachOffersLocked(ch, npc));
+        }
+    }
+
+    private static void ApplyAffiliationPathGoalLocked(PlayerCharacter ch)
+    {
+        var goalJson = AffiliationCatalog.BuildPathGoalJson(ch.ClanId, ch.SchoolId);
+        var core = ch.EnsureActiveCore();
+        core.TargetAspectRatioJson = goalJson;
+        ch.SyncMirrorsFromActiveCore();
+    }
+
+    private bool TrySpendScalesLocked(SimulatedPlayer player, int amount, out string message)
+    {
+        if (amount <= 0)
+        {
+            message = string.Empty;
+            return true;
+        }
+
+        var inv = InventoryForLocked(player);
+        if (!inv.TrySpend(ShopCatalog.CurrencyItemId, amount).Success)
+        {
+            message = $"Need {amount} Lowgrade Scales.";
+            return false;
+        }
+
+        message = string.Empty;
+        return true;
     }
 
     public NpcInteractResult AcceptNpcQuest(string connectionId, Guid npcId, string questId)
@@ -1039,8 +1442,99 @@ public sealed partial class TickEngine
                 return TurnInNpcQuestLocked(connectionId, npcId, def.Id);
             }
 
+            if (SacredBeastCatalog.IsSacredBeastRole(npc.Role))
+            {
+                return TryTameSacredBeastLocked(player, npc, itemDefinitionId, quantity);
+            }
+
             return new NpcInteractResult(false, $"{npc.Name} has no use for that right now.");
         }
+    }
+
+    private NpcInteractResult TryTameSacredBeastLocked(
+        SimulatedPlayer player,
+        NpcActor npc,
+        string itemDefinitionId,
+        int quantity)
+    {
+        var spec = SacredBeastCatalog.GetByTemplate(npc.TemplateId);
+        if (spec is null)
+        {
+            return new NpcInteractResult(false, $"{npc.Name} cannot be approached that way.", npc.Id, npc.Name, npc.Role);
+        }
+
+        if (npc.RespawnSecondsRemaining > 0f || npc.Health <= 0.05f)
+        {
+            return new NpcInteractResult(false, $"{npc.Name} is not present.", npc.Id, npc.Name, npc.Role);
+        }
+
+        var key = (npc.Id, player.Character.Id);
+        _beastKindness.TryGetValue(key, out var kindness);
+
+        if (!SacredBeastCatalog.TryEvaluateTame(spec, npc, itemDefinitionId, kindness, out var failReason))
+        {
+            // Kindness path: still consume a preferred gift to build trust when it matches.
+            if (string.Equals(itemDefinitionId, spec.PreferredGiftItemId, StringComparison.OrdinalIgnoreCase) &&
+                quantity >= 1 &&
+                spec.CanBeTamed)
+            {
+                var inv = InventoryForLocked(player);
+                if (!inv.Has(itemDefinitionId, 1) || !inv.TrySpend(itemDefinitionId, 1).Success)
+                {
+                    return new NpcInteractResult(false, "You lack that gift.", npc.Id, npc.Name, npc.Role);
+                }
+
+                kindness += 1;
+                _beastKindness[key] = kindness;
+                player.IsDirtyForPersistence = true;
+                npc.AggroCharacterId = null; // gift calms briefly
+                return new NpcInteractResult(
+                    true,
+                    $"{npc.Name} takes the offering ({kindness}/{spec.KindnessGiftsRequired} kindness). {failReason}",
+                    npc.Id,
+                    npc.Name,
+                    npc.Role);
+            }
+
+            return new NpcInteractResult(false, failReason, npc.Id, npc.Name, npc.Role);
+        }
+
+        var spendInv = InventoryForLocked(player);
+        if (!spendInv.Has(itemDefinitionId, 1) || !spendInv.TrySpend(itemDefinitionId, 1).Success)
+        {
+            return new NpcInteractResult(false, "You lack that gift.", npc.Id, npc.Name, npc.Role);
+        }
+
+        var companion = SoulsmithCatalog.CreateSoulConstructCompanion(
+            player.Character.Id,
+            npc.ZoneId,
+            npc.X,
+            npc.Y,
+            npc.Z,
+            haulerProfile: spec.CompanionHaulerProfile!,
+            name: $"{npc.Name} (Tamed)");
+        _worldContainers[companion.Id] = companion;
+        _dirtyContainerIds.Add(companion.Id);
+
+        // Despawn beast into companion; respawn timer keeps wildlife scarce.
+        npc.Health = 0f;
+        npc.RespawnSecondsRemaining = NpcRespawnSeconds * 2f;
+        npc.AggroCharacterId = null;
+        _beastKindness.Remove(key);
+        player.IsDirtyForPersistence = true;
+
+        EnqueueCelebrationLocked(
+            player,
+            "Companion",
+            "Beast Tamed",
+            $"{npc.Name} walks with you now.");
+
+        return new NpcInteractResult(
+            true,
+            $"Tamed {npc.Name} — it will follow and fight beside you.",
+            npc.Id,
+            npc.Name,
+            npc.Role);
     }
 
     public InventoryActionResult ShopBuy(string connectionId, Guid npcId, string itemDefinitionId, int quantity)

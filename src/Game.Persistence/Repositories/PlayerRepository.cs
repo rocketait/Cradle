@@ -114,12 +114,56 @@ public sealed class PlayerRepository : IPlayerRepository
         Guid accountId,
         string name,
         string startingZoneId = "StartingValley_Center",
+        string? clanId = null,
+        string? schoolId = null,
         CancellationToken ct = default)
     {
         var trimmedName = name?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(trimmedName))
         {
             throw new ArgumentException("Character name is required.", nameof(name));
+        }
+
+        // One primary faction: school enrollment clears clan to clanless.
+        if (!AffiliationCatalog.TryNormalizeSchoolId(schoolId, out var normalizedSchoolId))
+        {
+            throw new ArgumentException($"Unknown school id '{schoolId}'.", nameof(schoolId));
+        }
+
+        string normalizedClanId;
+        if (normalizedSchoolId is not null)
+        {
+            // Admin seeding a school as primary — clan forced clanless.
+            normalizedClanId = AffiliationCatalog.Ids.Clanless;
+        }
+        else
+        {
+            // Player create: Wei/Li/Kazan (Wei-weighted roll when blank/clanless).
+            normalizedClanId = AffiliationCatalog.ResolveStartingClanId(clanId)
+                ?? throw new ArgumentException(
+                    $"Starting clan must be wei, li, or kazan (got '{clanId}').",
+                    nameof(clanId));
+        }
+
+        var pathGoalJson = AffiliationCatalog.BuildPathGoalJson(normalizedClanId, normalizedSchoolId);
+        var homeZoneId = SacredValleyZoneCatalog.ResolveHomeZoneId(normalizedClanId, normalizedSchoolId);
+        if (!string.IsNullOrWhiteSpace(startingZoneId) &&
+            string.Equals(normalizedClanId, AffiliationCatalog.Ids.Clanless, StringComparison.OrdinalIgnoreCase) &&
+            normalizedSchoolId is null)
+        {
+            homeZoneId = startingZoneId.Trim();
+        }
+
+        // Starting clan already has standing so early join/return gates aren't hostile.
+        var startingRepFaction = normalizedSchoolId ?? normalizedClanId;
+        var startingRepJson = "{}";
+        if (!string.Equals(startingRepFaction, AffiliationCatalog.Ids.Clanless, StringComparison.OrdinalIgnoreCase))
+        {
+            startingRepJson = FactionReputationRules.Serialize(
+                new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [startingRepFaction] = FactionReputationRules.JoinReputationThreshold
+                });
         }
 
         var normalized = trimmedName.ToLowerInvariant();
@@ -140,6 +184,7 @@ public sealed class PlayerRepository : IPlayerRepository
             CoreIndex = 0,
             Name = "Primary Core",
             AspectCompositionJson = CoreAspectMix.SingleAspectJson(AuraAspects.Pure),
+            TargetAspectRatioJson = pathGoalJson,
             ActiveCyclingTechnique = CyclingTechniques.Balanced,
             MadraCurrent = 50f,
             MadraMax = 100f,
@@ -162,7 +207,7 @@ public sealed class PlayerRepository : IPlayerRepository
             AccountId = accountId,
             Name = trimmedName,
             Stage = "Foundation",
-            ZoneId = string.IsNullOrWhiteSpace(startingZoneId) ? "StartingValley_Center" : startingZoneId,
+            ZoneId = homeZoneId,
             X = 0f,
             Y = 0f,
             CoreAspect = AuraAspects.Pure,
@@ -171,6 +216,10 @@ public sealed class PlayerRepository : IPlayerRepository
             CoreDensity = 0f,
             ChannelHeat = 0f,
             ResonanceSeed = Random.Shared.Next(1, int.MaxValue),
+            ClanId = normalizedClanId,
+            SchoolId = normalizedSchoolId,
+            FactionReputationJson = startingRepJson,
+            UnlockedTeachIdsJson = "[]",
             CoreSwingThreshold = 0.50f,
             OverchargeLimitRatio = 1.25f,
             UnderchargeLimitRatio = 0.25f,

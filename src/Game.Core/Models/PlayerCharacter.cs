@@ -94,6 +94,30 @@ public sealed class PlayerCharacter
     /// </summary>
     public int ResonanceSeed { get; set; }
 
+    /// <summary>
+    /// Sacred Valley clan affiliation id (<c>wei</c> / <c>li</c> / <c>kazan</c> / <c>clanless</c>).
+    /// Sets Path Goal + signature technique visibility; core still starts Pure.
+    /// </summary>
+    public string ClanId { get; set; } = "clanless";
+
+    /// <summary>
+    /// Optional mountain school affiliation id (<c>heavens-glory</c> / <c>golden-sword</c> / <c>fallen-leaf</c> / <c>holy-wind</c>).
+    /// When set, school is the single primary faction and <see cref="ClanId"/> is forced clanless.
+    /// </summary>
+    public string? SchoolId { get; set; }
+
+    /// <summary>
+    /// JSON object of Sacred Valley faction id → reputation
+    /// (e.g. <c>{"wei":12,"heavens-glory":5}</c>). Enables return/switch after leaving a primary.
+    /// </summary>
+    public string FactionReputationJson { get; set; } = "{}";
+
+    /// <summary>
+    /// JSON array of teach-unlock keys (technique/cycling ids or primers) from quests/books
+    /// that gate <c>LearnFromNpc</c> lessons.
+    /// </summary>
+    public string UnlockedTeachIdsJson { get; set; } = "[]";
+
     // --- Per-Character Cultivation Stats & Multipliers ---
 
     /// <summary>
@@ -186,9 +210,25 @@ public sealed class PlayerCharacter
     public List<PlayerSkill> Skills { get; set; } = new();
 
     /// <summary>
-    /// JSON array of mundane craft recipe ids discovered via station storage (e.g. <c>["combine-fine-haft"]</c>).
+    /// JSON array of mundane craft recipe ids discovered via station storage or NPC teachers
+    /// (e.g. <c>["combine-fine-haft"]</c>).
     /// </summary>
     public string DiscoveredRecipesJson { get; set; } = "[]";
+
+    /// <summary>
+    /// JSON array of Sacred Arts technique blueprint ids taught by NPCs (Path signatures, etc.).
+    /// </summary>
+    public string DiscoveredTechniqueIdsJson { get; set; } = "[]";
+
+    /// <summary>
+    /// JSON array of rune catalog ids learned via the flat Runes page / teaches (starter keep-away is always known).
+    /// </summary>
+    public string DiscoveredRuneIdsJson { get; set; } = "[]";
+
+    /// <summary>
+    /// JSON array of cycling technique ids taught by NPCs. <c>Balanced</c> is always available.
+    /// </summary>
+    public string DiscoveredCyclingIdsJson { get; set; } = "[]";
 
     /// <summary>
     /// JSON array of quest progress rows (<see cref="PlayerQuestProgress"/>). Invisible quests stay Hidden until discovered.
@@ -303,6 +343,10 @@ public sealed class PlayerCharacter
         CoreDensity = CoreDensity,
         ChannelHeat = ChannelHeat,
         ResonanceSeed = ResonanceSeed,
+        ClanId = ClanId,
+        SchoolId = SchoolId,
+        FactionReputationJson = FactionReputationJson,
+        UnlockedTeachIdsJson = UnlockedTeachIdsJson,
         CoreSwingThreshold = CoreSwingThreshold,
         OverchargeLimitRatio = OverchargeLimitRatio,
         UnderchargeLimitRatio = UnderchargeLimitRatio,
@@ -321,6 +365,9 @@ public sealed class PlayerCharacter
         Techniques = Techniques.Select(t => t.Clone()).ToList(),
         Skills = Skills.Select(s => s.Clone()).ToList(),
         DiscoveredRecipesJson = DiscoveredRecipesJson,
+        DiscoveredTechniqueIdsJson = DiscoveredTechniqueIdsJson,
+        DiscoveredRuneIdsJson = DiscoveredRuneIdsJson,
+        DiscoveredCyclingIdsJson = DiscoveredCyclingIdsJson,
         QuestProgressJson = QuestProgressJson,
         Version = Version,
         CreatedAt = CreatedAt,

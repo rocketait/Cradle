@@ -114,8 +114,17 @@ public static class EquipSlots
     public const string Robe = "Robe";
     public const string Ring = "Ring";
     public const string Boots = "Boots";
+    /// <summary>Hidden body slot — quest-unlock prosthetic arm (soulsmith).</summary>
+    public const string ProstheticArm = "ProstheticArm";
+    /// <summary>Hidden body slot — quest-unlock prosthetic eye (soulsmith).</summary>
+    public const string ProstheticEye = "ProstheticEye";
 
-    public static readonly IReadOnlyList<string> All = [Head, Amulet, Weapon, Robe, Ring, Boots];
+    public static readonly IReadOnlyList<string> All =
+        [Head, Amulet, Weapon, Robe, Ring, Boots, ProstheticArm, ProstheticEye];
+
+    /// <summary>Slots shown on the default paper-doll strip (prosthetics stay hidden until unlocked).</summary>
+    public static readonly IReadOnlyList<string> VisibleDefault =
+        [Head, Amulet, Weapon, Robe, Ring, Boots];
 
     public static bool IsValid(string? slot) =>
         !string.IsNullOrWhiteSpace(slot) &&

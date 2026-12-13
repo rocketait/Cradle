@@ -1,0 +1,355 @@
+using Game.Core.Models;
+using Game.Core.Simulation;
+using Game.Core.Spatial;
+using Xunit;
+
+namespace Game.Tests;
+
+public class SacredValleyFactionsTests
+{
+    [Fact]
+    public void AffiliationCatalog_CoversRequiredClansAndSchools()
+    {
+        Assert.Contains(AffiliationCatalog.Clans, c => c.Id == AffiliationCatalog.Ids.Wei);
+        Assert.Contains(AffiliationCatalog.Clans, c => c.Id == AffiliationCatalog.Ids.Li);
+        Assert.Contains(AffiliationCatalog.Clans, c => c.Id == AffiliationCatalog.Ids.Kazan);
+        Assert.Contains(AffiliationCatalog.Clans, c => c.Id == AffiliationCatalog.Ids.Clanless);
+
+        Assert.Equal(4, AffiliationCatalog.Schools.Count);
+        Assert.Contains(AffiliationCatalog.Schools, s => s.Id == AffiliationCatalog.Ids.HeavensGlory);
+        Assert.Contains(AffiliationCatalog.Schools, s => s.Id == AffiliationCatalog.Ids.GoldenSword);
+        Assert.Contains(AffiliationCatalog.Schools, s => s.Id == AffiliationCatalog.Ids.FallenLeaf);
+        Assert.Contains(AffiliationCatalog.Schools, s => s.Id == AffiliationCatalog.Ids.HolyWind);
+    }
+
+    [Fact]
+    public void AuraAspects_IncludesSacredValleyAspects_AndAliases()
+    {
+        Assert.Equal(AuraAspects.Light, AuraAspects.Normalize("Light"));
+        Assert.Equal(AuraAspects.Dreams, AuraAspects.Normalize("Dream"));
+        Assert.Equal(AuraAspects.Venom, AuraAspects.Normalize("Poison"));
+        Assert.Equal(AuraAspects.Heat, AuraAspects.Normalize("Heat"));
+        Assert.True(AuraAspects.IsValidWorldAura(AuraAspects.Light));
+        Assert.False(AuraAspects.AreOpposites(AuraAspects.Light, AuraAspects.Dreams));
+        Assert.False(AuraAspects.AreOpposites(AuraAspects.Light, AuraAspects.Heat));
+        Assert.True(AuraAspects.AreOpposites(AuraAspects.Heat, AuraAspects.Water));
+    }
+
+    [Fact]
+    public void WeiPathGoal_IsLightAndDreams_WhileCoreStaysPureAtCreateLogic()
+    {
+        var goal = AffiliationCatalog.BuildPathGoalJson(AffiliationCatalog.Ids.Wei, null);
+        Assert.False(string.IsNullOrWhiteSpace(goal));
+        var mix = CoreAspectMix.Parse(goal);
+        Assert.True(CoreAspectMix.GetWeight(mix, AuraAspects.Light) > 0.4f);
+        Assert.True(CoreAspectMix.GetWeight(mix, AuraAspects.Dreams) > 0.3f);
+
+        var signatures = AffiliationCatalog.ResolveSignatureTechniqueIds(AffiliationCatalog.Ids.Wei, null);
+        Assert.Contains("wei-foxfire-flash", signatures);
+        Assert.All(signatures, id => Assert.NotNull(TechniqueCatalog.GetById(id)));
+    }
+
+    [Fact]
+    public void TechniqueCatalog_SurfacesAffiliationSignaturesWhilePure()
+    {
+        var sig = PersonalPathSignature.FromSeed(42);
+        var pureOnly = TechniqueCatalog.GetPersonalizedForAspects([AuraAspects.Pure], sig);
+        Assert.All(pureOnly, bp => Assert.Equal(AuraAspects.Pure, bp.Aspect));
+
+        var withWei = TechniqueCatalog.GetPersonalizedForAspects(
+            [AuraAspects.Pure],
+            sig,
+            AffiliationCatalog.ResolveSignatureTechniqueIds(AffiliationCatalog.Ids.Wei, null));
+        Assert.Contains(withWei, bp => bp.Id == "wei-foxfire-flash");
+        Assert.Contains(withWei, bp => bp.Aspect == AuraAspects.Light || bp.Aspect == AuraAspects.Dreams);
+    }
+
+    [Fact]
+    public void SacredValleyZoneCatalog_HasFactionAndBorderZones()
+    {
+        Assert.True(SacredValleyZoneCatalog.IsKnown(SacredValleyZoneCatalog.Ids.Wei));
+        Assert.True(SacredValleyZoneCatalog.IsKnown(SacredValleyZoneCatalog.Ids.HeavensGlory));
+        Assert.True(SacredValleyZoneCatalog.IsKnown(SacredValleyZoneCatalog.Ids.BorderVenture));
+        Assert.True(SacredValleyZoneCatalog.IsKnown(SacredValleyZoneCatalog.Ids.SevenYearFestival));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, SacredValleyZoneCatalog.ResolveHomeZoneId(AffiliationCatalog.Ids.Wei, null));
+        Assert.Equal(
+            SacredValleyZoneCatalog.Ids.FallenLeaf,
+            SacredValleyZoneCatalog.ResolveHomeZoneId(AffiliationCatalog.Ids.Wei, AffiliationCatalog.Ids.FallenLeaf));
+        Assert.True(SacredValleyZoneCatalog.AreConnected(
+            SacredValleyZoneCatalog.Ids.Wei,
+            SacredValleyZoneCatalog.Ids.BorderSamara));
+        Assert.True(SacredValleyZoneCatalog.AreConnected(
+            SacredValleyZoneCatalog.Ids.Wei,
+            SacredValleyZoneCatalog.Ids.SevenYearFestival));
+        Assert.True(SacredValleyZoneCatalog.AreConnected(
+            SacredValleyZoneCatalog.Ids.Floor,
+            SacredValleyZoneCatalog.Ids.SevenYearFestival));
+        Assert.False(SacredValleyZoneCatalog.AreConnected(
+            SacredValleyZoneCatalog.Ids.Wei,
+            SacredValleyZoneCatalog.Ids.GoldenSword));
+
+        var festival = SacredValleyZoneCatalog.Get(SacredValleyZoneCatalog.Ids.SevenYearFestival);
+        Assert.NotNull(festival);
+        Assert.Equal(SacredValleyZoneKind.Festival, festival!.Kind);
+        Assert.Null(festival.AffiliationId);
+    }
+
+    [Fact]
+    public void SevenYearFestival_BuildsOrusArenaWithClanSeatingAndSchoolBox()
+    {
+        var tiles = SacredValleyZoneCatalog.BuildFestivalArenaTiles(SacredValleyZoneCatalog.Ids.SevenYearFestival);
+        Assert.NotEmpty(tiles);
+        Assert.Contains(tiles, t => t.TileType == WorldTileTypes.WoodFloor);
+        Assert.Contains(tiles, t => t.TileType == WorldTileTypes.WoodWall);
+        Assert.Contains(tiles, t => t.TileType == WorldTileTypes.Railing);
+        Assert.Contains(tiles, t => t.TileType == WorldTileTypes.StoneFloor); // gathering plaza
+        // School gallery is raised north of arena.
+        Assert.Contains(tiles, t => t.TileY >= 8 && t.Z >= 0.45f && t.TileType == WorldTileTypes.WoodFloor);
+        // Clan seating banks exist off the ring.
+        Assert.Contains(tiles, t => t.TileX >= 7 && t.TileY >= 3 && t.TileType == WorldTileTypes.WoodFloor);
+        Assert.Contains(tiles, t => t.TileX <= -7 && t.TileY <= -4 && t.TileType == WorldTileTypes.WoodFloor);
+
+        var aura = SacredValleyZoneCatalog.BuildZoneAuraSources(SacredValleyZoneCatalog.Ids.SevenYearFestival);
+        Assert.Contains(aura, a => a.Aspect == AuraAspects.Light);
+        Assert.Contains(aura, a => a.Aspect == AuraAspects.Force);
+
+        Assert.Contains(
+            SacredValleyNpcCatalog.BuildAll(),
+            n => n.ZoneId == SacredValleyZoneCatalog.Ids.SevenYearFestival &&
+                 n.Id == SacredValleyNpcCatalog.FestivalHostId);
+        Assert.NotEmpty(SacredValleyNpcCatalog.BuildFestivalHomes(SacredValleyZoneCatalog.Ids.SevenYearFestival));
+    }
+
+    [Fact]
+    public void Teacher_WalksHome_WhenNightSleepDuty()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+        engine.LoadNpcs(SacredValleyNpcCatalog.BuildAll());
+        engine.SetWorldTimeOfDayHours(10f);
+
+        // Day: walk Wei teacher from home toward the Teach post.
+        for (var i = 0; i < 400; i++)
+        {
+            engine.StepOnce();
+        }
+
+        var day = engine.GetNpcSnapshots().First(n => n.NpcId == SacredValleyNpcCatalog.WeiTeacherId);
+        Assert.Equal(NpcDutyKinds.Teach, day.CurrentDuty);
+        Assert.True(MathF.Abs(day.X - 5f) < 1.2f && MathF.Abs(day.Y - (-4f)) < 1.2f);
+
+        engine.SetWorldTimeOfDayHours(22f);
+        for (var i = 0; i < 400; i++)
+        {
+            engine.StepOnce();
+        }
+
+        var night = engine.GetNpcSnapshots().First(n => n.NpcId == SacredValleyNpcCatalog.WeiTeacherId);
+        Assert.Equal(NpcDutyKinds.Sleep, night.CurrentDuty);
+        Assert.True(MathF.Abs(night.X - (-5f)) < 0.35f && MathF.Abs(night.Y - 2f) < 0.35f);
+    }
+
+    [Fact]
+    public void FactionZoneBuilders_ProduceIsolatedTilesAndAura()
+    {
+        var weiTiles = SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Wei);
+        var liTiles = SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Li);
+        Assert.NotEmpty(weiTiles);
+        Assert.All(weiTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, t.ZoneId));
+        Assert.All(liTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Li, t.ZoneId));
+
+        var weiAura = SacredValleyZoneCatalog.BuildZoneAuraSources(SacredValleyZoneCatalog.Ids.Wei);
+        Assert.Contains(weiAura, a => a.Aspect == AuraAspects.Light || a.Aspect == AuraAspects.Dreams);
+
+        var map = new WorldMap();
+        map.LoadTiles(weiTiles.Concat(liTiles).ToArray());
+        Assert.True(map.TileCount >= weiTiles.Count + liTiles.Count);
+    }
+
+    [Fact]
+    public void SacredValleyNpcCatalog_HasTeachersWithHomesAndSleep()
+    {
+        var npcs = SacredValleyNpcCatalog.BuildAll();
+        Assert.True(npcs.Count >= 14);
+        Assert.Contains(npcs, n => n.Role == NpcRoles.CrafterTeacher && n.TeachRecipeIds is { Count: > 0 });
+        Assert.Contains(npcs, n => n.Role == NpcRoles.SacredArtsTeacher && n.TeachTechniqueIds is { Count: > 0 });
+        Assert.All(npcs, n =>
+        {
+            Assert.Contains(n.Schedule, e => e.DutyKind == NpcDutyKinds.Sleep);
+            var sleep = n.Schedule.First(e => e.DutyKind == NpcDutyKinds.Sleep);
+            Assert.Equal(n.HomeX, sleep.WaypointX);
+            Assert.Equal(n.HomeY, sleep.WaypointY);
+        });
+        Assert.NotEmpty(SacredValleyNpcCatalog.BuildSettlementHomes(SacredValleyZoneCatalog.Ids.Wei));
+    }
+
+    [Fact]
+    public void Teacher_JoinAndTechnique_RequireQuestOrRep_NotDropdown()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 30);
+        engine.LoadNpcs(SacredValleyNpcCatalog.BuildAll());
+        engine.SetWorldTimeOfDayHours(10f);
+
+        var coreId = Guid.NewGuid();
+        var character = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Seeker",
+            ZoneId = SacredValleyZoneCatalog.Ids.Wei,
+            ClanId = AffiliationCatalog.Ids.Clanless,
+            // Teachers spawn at Home until they walk to the Teach post — stand at home for the lesson.
+            X = -5f,
+            Y = 2f,
+            ResonanceSeed = 3,
+            ActiveCoreId = coreId,
+            Cores =
+            [
+                new PlayerCore
+                {
+                    Id = coreId,
+                    Name = "Primary",
+                    AspectCompositionJson = CoreAspectMix.SingleAspectJson(AuraAspects.Pure),
+                    MadraCurrent = 50f,
+                    MadraMax = 100f
+                }
+            ]
+        };
+
+        // Blocked before join standing.
+        engine.EnterWorld("conn-learn-blocked", character.Clone());
+        var blocked = engine.LearnFromNpc(
+            "conn-learn-blocked",
+            SacredValleyNpcCatalog.WeiTeacherId,
+            NpcTeachKinds.ClanPath,
+            AffiliationCatalog.Ids.Wei);
+        Assert.False(blocked.Success);
+
+        FactionReputationRules.Add(character, AffiliationCatalog.Ids.Wei, FactionReputationRules.JoinReputationThreshold);
+        FactionReputationRules.TryAddTeachUnlock(character, "wei-foxfire-flash");
+        engine.EnterWorld("conn-learn", character);
+
+        var learnPath = engine.LearnFromNpc(
+            "conn-learn",
+            SacredValleyNpcCatalog.WeiTeacherId,
+            NpcTeachKinds.ClanPath,
+            AffiliationCatalog.Ids.Wei);
+        Assert.True(learnPath.Success, learnPath.Message);
+
+        Assert.True(engine.TryGetCharacterState("conn-learn", out var afterPath));
+        Assert.Equal(AffiliationCatalog.Ids.Wei, afterPath!.ClanId);
+        Assert.Null(afterPath.SchoolId);
+        Assert.False(string.IsNullOrWhiteSpace(afterPath.EnsureActiveCore().TargetAspectRatioJson));
+
+        var learnTech = engine.LearnFromNpc(
+            "conn-learn",
+            SacredValleyNpcCatalog.WeiTeacherId,
+            NpcTeachKinds.Technique,
+            "wei-foxfire-flash");
+        Assert.True(learnTech.Success, learnTech.Message);
+        Assert.True(engine.TryGetCharacterState("conn-learn", out var afterTech));
+        Assert.True(DiscoveryArts.HasTechnique(afterTech!, "wei-foxfire-flash"));
+    }
+
+    [Fact]
+    public void StartingClanRoll_IsWeiHeavy_AndOnlyValleyClans()
+    {
+        Assert.True(AffiliationCatalog.IsStartingClan(AffiliationCatalog.Ids.Wei));
+        Assert.False(AffiliationCatalog.IsStartingClan(AffiliationCatalog.Ids.HeavensGlory));
+        Assert.Equal(AffiliationCatalog.Ids.Wei, AffiliationCatalog.ResolveStartingClanId("wei"));
+        Assert.Null(AffiliationCatalog.ResolveStartingClanId("heavens-glory"));
+
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var rng = new Random(42);
+        for (var i = 0; i < 1000; i++)
+        {
+            var id = AffiliationCatalog.ResolveStartingClanId(null, rng)!;
+            counts[id] = counts.GetValueOrDefault(id) + 1;
+        }
+
+        Assert.True(counts[AffiliationCatalog.Ids.Wei] > counts[AffiliationCatalog.Ids.Li]);
+        Assert.True(counts[AffiliationCatalog.Ids.Wei] > counts[AffiliationCatalog.Ids.Kazan]);
+    }
+
+    [Fact]
+    public void ZoneDanger_IsLowestInClanHearts_HighestAtSchools()
+    {
+        var clan = SacredValleyZoneCatalog.GetDangerMultiplier(SacredValleyZoneCatalog.Ids.Wei);
+        var border = SacredValleyZoneCatalog.GetDangerMultiplier(SacredValleyZoneCatalog.Ids.BorderSamara);
+        var school = SacredValleyZoneCatalog.GetDangerMultiplier(SacredValleyZoneCatalog.Ids.HeavensGlory);
+        Assert.True(clan < border);
+        Assert.True(border < school);
+    }
+
+    [Fact]
+    public void PrimaryFaction_JoinClearsSchool_AndSwitchKeepsRep()
+    {
+        var ch = new PlayerCharacter { ClanId = AffiliationCatalog.Ids.Clanless };
+        FactionReputationRules.Add(ch, AffiliationCatalog.Ids.Wei, 30);
+        Assert.True(FactionReputationRules.TrySetPrimaryFaction(ch, AffiliationCatalog.Ids.Wei, out _));
+        Assert.Equal(AffiliationCatalog.Ids.Wei, ch.ClanId);
+        Assert.Null(ch.SchoolId);
+
+        FactionReputationRules.Add(ch, AffiliationCatalog.Ids.HeavensGlory, 30);
+        Assert.True(FactionReputationRules.TrySetPrimaryFaction(ch, AffiliationCatalog.Ids.HeavensGlory, out _));
+        Assert.Equal(AffiliationCatalog.Ids.Clanless, ch.ClanId);
+        Assert.Equal(AffiliationCatalog.Ids.HeavensGlory, ch.SchoolId);
+        Assert.True(FactionReputationRules.Get(ch, AffiliationCatalog.Ids.Wei) >= FactionReputationRules.SwitchBonusToFormer);
+    }
+
+    [Fact]
+    public void TickEngine_TravelToConnectedZone_UpdatesCharacterZone()
+    {
+        var tiles = SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Wei)
+            .Concat(SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.BorderSamara))
+            .Concat(SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.HeavensGlory))
+            .ToArray();
+        var map = new WorldMap();
+        map.LoadTiles(tiles);
+
+        var engine = new TickEngine(worldMap: map);
+        engine.LoadAuraSources(
+            SacredValleyZoneCatalog.BuildZoneAuraSources(SacredValleyZoneCatalog.Ids.Wei)
+                .Concat(SacredValleyZoneCatalog.BuildZoneAuraSources(SacredValleyZoneCatalog.Ids.BorderSamara))
+                .Concat(SacredValleyZoneCatalog.BuildZoneAuraSources(SacredValleyZoneCatalog.Ids.HeavensGlory)));
+
+        var coreId = Guid.NewGuid();
+        var character = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "WeiScout",
+            ZoneId = SacredValleyZoneCatalog.Ids.Wei,
+            ClanId = AffiliationCatalog.Ids.Wei,
+            CoreAspect = AuraAspects.Pure,
+            ResonanceSeed = 7,
+            ActiveCoreId = coreId,
+            Cores =
+            [
+                new PlayerCore
+                {
+                    Id = coreId,
+                    CoreIndex = 0,
+                    Name = "Primary Core",
+                    AspectCompositionJson = CoreAspectMix.SingleAspectJson(AuraAspects.Pure),
+                    MadraCurrent = 50f,
+                    MadraMax = 100f
+                }
+            ]
+        };
+
+        engine.EnterWorld("conn-travel", character);
+        Assert.True(engine.TryTravelToZone(
+            "conn-travel",
+            SacredValleyZoneCatalog.Ids.BorderSamara,
+            out var msg));
+        Assert.Contains("Traveled", msg, StringComparison.OrdinalIgnoreCase);
+
+        Assert.True(engine.TryGetCharacterState("conn-travel", out var after));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.BorderSamara, after!.ZoneId);
+
+        Assert.False(engine.TryTravelToZone(
+            "conn-travel",
+            SacredValleyZoneCatalog.Ids.GoldenSword,
+            out _));
+    }
+}

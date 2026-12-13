@@ -153,8 +153,15 @@ public sealed class CharacterWriteBehindBuffer
                 Cores: cachedCopy.Cores.Select(c => c.Clone()).ToArray(),
                 Techniques: cachedCopy.Techniques.Select(t => t.Clone()).ToArray(),
                 Skills: cachedCopy.Skills.Select(s => s.Clone()).ToArray(),
+                ClanId: string.IsNullOrWhiteSpace(cachedCopy.ClanId) ? "clanless" : cachedCopy.ClanId,
+                SchoolId: cachedCopy.SchoolId,
                 DiscoveredRecipesJson: cachedCopy.DiscoveredRecipesJson ?? "[]",
+                DiscoveredTechniqueIdsJson: cachedCopy.DiscoveredTechniqueIdsJson ?? "[]",
+                DiscoveredRuneIdsJson: cachedCopy.DiscoveredRuneIdsJson ?? "[]",
+                DiscoveredCyclingIdsJson: cachedCopy.DiscoveredCyclingIdsJson ?? "[]",
                 QuestProgressJson: cachedCopy.QuestProgressJson ?? "[]",
+                FactionReputationJson: cachedCopy.FactionReputationJson ?? "{}",
+                UnlockedTeachIdsJson: cachedCopy.UnlockedTeachIdsJson ?? "[]",
                 LastSeenAt: cachedCopy.LastSeenAt,
                 NextVersion: nextVersion);
 
@@ -300,12 +307,29 @@ public sealed class CharacterWriteBehindBuffer
                 entity.MaxHunger = snapshot.MaxHunger;
                 entity.Thirst = snapshot.Thirst;
                 entity.MaxThirst = snapshot.MaxThirst;
+                entity.ClanId = string.IsNullOrWhiteSpace(snapshot.ClanId) ? "clanless" : snapshot.ClanId;
+                entity.SchoolId = snapshot.SchoolId;
                 entity.DiscoveredRecipesJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredRecipesJson)
                     ? "[]"
                     : snapshot.DiscoveredRecipesJson;
+                entity.DiscoveredTechniqueIdsJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredTechniqueIdsJson)
+                    ? "[]"
+                    : snapshot.DiscoveredTechniqueIdsJson;
+                entity.DiscoveredRuneIdsJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredRuneIdsJson)
+                    ? "[]"
+                    : snapshot.DiscoveredRuneIdsJson;
+                entity.DiscoveredCyclingIdsJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredCyclingIdsJson)
+                    ? "[]"
+                    : snapshot.DiscoveredCyclingIdsJson;
                 entity.QuestProgressJson = string.IsNullOrWhiteSpace(snapshot.QuestProgressJson)
                     ? "[]"
                     : snapshot.QuestProgressJson;
+                entity.FactionReputationJson = string.IsNullOrWhiteSpace(snapshot.FactionReputationJson)
+                    ? "{}"
+                    : snapshot.FactionReputationJson;
+                entity.UnlockedTeachIdsJson = string.IsNullOrWhiteSpace(snapshot.UnlockedTeachIdsJson)
+                    ? "[]"
+                    : snapshot.UnlockedTeachIdsJson;
                 entity.LastSeenAt = snapshot.LastSeenAt;
                 entity.Version = snapshot.NextVersion;
 

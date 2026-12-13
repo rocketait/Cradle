@@ -88,7 +88,38 @@ public sealed class GameDbContext : DbContext
             entity.Property(c => c.AttunementAspect)
                 .HasMaxLength(32);
 
+            entity.Property(c => c.ClanId)
+                .IsRequired()
+                .HasMaxLength(32)
+                .HasDefaultValue("clanless");
+
+            entity.Property(c => c.SchoolId)
+                .HasMaxLength(32);
+
+            entity.Property(c => c.FactionReputationJson)
+                .IsRequired()
+                .HasMaxLength(4000)
+                .HasDefaultValue("{}");
+
+            entity.Property(c => c.UnlockedTeachIdsJson)
+                .IsRequired()
+                .HasMaxLength(4000)
+                .HasDefaultValue("[]");
+
             entity.Property(c => c.DiscoveredRecipesJson)
+                .IsRequired()
+                .HasMaxLength(4000);
+
+            entity.Property(c => c.DiscoveredTechniqueIdsJson)
+                .IsRequired()
+                .HasMaxLength(4000);
+
+            entity.Property(c => c.DiscoveredRuneIdsJson)
+                .IsRequired()
+                .HasMaxLength(4000)
+                .HasDefaultValue("[]");
+
+            entity.Property(c => c.DiscoveredCyclingIdsJson)
                 .IsRequired()
                 .HasMaxLength(4000);
 

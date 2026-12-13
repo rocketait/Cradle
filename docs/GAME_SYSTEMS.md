@@ -33,12 +33,13 @@ Because `CoreDensity` is continuous, **Vital Aura density comparison**, **affini
 - All personal multipliers (passive regen, strain sensitivity, swing threshold, rapid-switch strain) are stored as character/core stats in SQL rather than hardcoded constants.
 
 ### Aspects, Mixed Cores, Pure Madra & Multi-Core Splitting
-- **8 Aspects (`SacredArtsTypes.cs`):** `Pure`, `Fire`, `Water`, `Earth`, `Wind`, `Life`, `Sword`, `Force`.
+- **Aspects (`SacredArtsTypes.cs`):** `Pure`, `Fire`, `Water`, `Earth`, `Wind`, `Life`, `Sword`, `Force`, plus Sacred Valley aspects `Light`, `Dreams`, `Venom`, `Heat` (aliases: `Dream`→`Dreams`, `Poison`→`Venom`).
 - **Opposite Pairs (Cannot Mix / Cannot Cycle Into Each Other):**
   - `Fire` ↔ `Water`
+  - `Heat` ↔ `Water`
   - `Earth` ↔ `Wind`
   - `Life` ↔ `Sword`
-  - `Pure` and `Force` have no opposite.
+  - `Pure`, `Force`, `Light`, `Dreams`, and `Venom` have no opposite (so Wei Light+Dreams and Heaven's Glory Light+Heat can mix).
 - **No Pure Vital Aura in the World:** `AuraAspects.WorldAuraAspects` excludes `Pure`. Pure Madra only enters a core via internal passive regeneration.
 - **Pure Watering-Down Rule:** Pure Madra acts like water inside a mixed core — it boosts effective Madra pool usability for the core's non-Pure aspects while diluting/watering down aspect purity.
 - **Mixed Aspect Cores & Path Goals (`CoreAspectMix.cs`):**
@@ -96,6 +97,14 @@ Accessible via the **Cycling / Techniques toggle** inside the Character Paper Do
 ---
 
 ## 4. 3D World, Rolling Terrain, Vital Aura & Inspect
+
+### Sacred Valley zones, day/night & NPC homes
+- **Zones** (`SacredValleyZoneCatalog`): clan/school territories, border skirmish connectors, and the **Seven-Year Festival** grounds beside Wei — a circular white Orus-wood arena with clan seating, a four-school viewing box, and an open gathering plaza (not the half-year Spiritual Origin test). Always open year-round.
+- **Starts:** Wei / Li / Kazan at create (Wei recommended & weighted if rolled); core stays Pure. Schools join mid-game. One primary faction only; `FactionReputationJson` tracks standing for return/switch (join quest or rep ≥ 25).
+- **Difficulty:** clan hearts safest; borders and school peaks scale hostile HP/damage up (`GetDangerMultiplier`).
+- **Teaching:** most techniques/Paths via lesson/join quests; some fee or found-book unlock (`UnlockedTeachIdsJson`) before `LearnFromNpc`.
+- **Day/night:** `TickEngine` advances `WorldTimeOfDayHours` (~20 real minutes per in-game day). Snapshots surface the clock on the player HUD (night tint); admins can set time under NPC tools.
+- **NPC schedules:** civilians Teach/work by day and **Sleep at `HomeX/Y`** at night (walk home before resting). Guards keep night patrol; vermin stay hostile.
 
 ### 3D `(X, Y, Z)` Geometry (`WorldMap.cs` + `WorldTile.cs`)
 - World structures are stored at `(ZoneId, TileX, TileY, Z)` where `Z` snaps to **0.25-unit** increments.

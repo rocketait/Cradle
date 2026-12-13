@@ -2,12 +2,15 @@ import {
     createCharacter,
     deleteCharacter,
     getAccountById,
+    getAffiliations,
     getCharacters,
+    getSacredValleyZones,
     loginAccount,
     registerAccount
 } from "./api.js";
 import {
     AccountDto,
+    AffiliationDto,
     BreakthroughResult,
     CharacterInventorySnapshot,
     CoreOperationResult,
@@ -17,6 +20,7 @@ import {
     InventoryActionResult,
     PathPoint,
     PlayerCharacterDto,
+    SacredValleyZoneDto,
     ServerStatusSnapshot,
     SkillTreeSnapshot,
     CraftBookSnapshot,
@@ -24,6 +28,7 @@ import {
     QuestLogEntrySnapshot,
     TechniqueBlueprint,
     TechniquePathAnalysis,
+    RuneBookSnapshot,
     WorldStateSnapshot
 } from "./models.js";
 import { CharacterPaperDollWindow } from "./characterWindow.js";
@@ -31,6 +36,7 @@ import { EquipmentPanel } from "./equipmentPanel.js";
 import { InventoryWindow } from "./inventoryWindow.js";
 import { SkillsWindow } from "./skillsWindow.js";
 import { CraftWindow } from "./craftWindow.js";
+import { RuneWindow } from "./runeWindow.js";
 import { WorldCanvasRenderer } from "./worldCanvas.js";
 
 type ClientScreen = "login" | "character-select" | "character-create" | "world";
@@ -413,9 +419,13 @@ const characterRoster = byId<HTMLElement>("character-roster");
 // Character Creation elements
 const createCharacterForm = byId<HTMLFormElement>("create-character-form");
 const createCharNameInput = byId<HTMLInputElement>("create-char-name-input");
+const createCharClanSelect = byId<HTMLSelectElement>("create-char-clan-select");
 const createCharMessage = byId<HTMLParagraphElement>("create-char-message");
 const backToRosterButton = byId<HTMLButtonElement>("back-to-roster-btn");
 const cancelCreateCharButton = byId<HTMLButtonElement>("cancel-create-char-btn");
+let cachedAffiliations: { clans: AffiliationDto[]; schools: AffiliationDto[] } | null = null;
+let cachedZones: SacredValleyZoneDto[] = [];
+const hudWorldClock = byId<HTMLElement>("hud-world-clock");
 
 // World Canvas & HUD controls
 function sendMovementInput(
@@ -697,6 +707,60 @@ const worldCanvas = new WorldCanvasRenderer(
     sculptTerrain
 );
 const worldLeaveButton = byId<HTMLButtonElement>("world-leave-btn");
+const hudTravelSelect = byId<HTMLSelectElement>("hud-travel-select");
+const btnTravelZone = byId<HTMLButtonElement>("btn-travel-zone");
+
+function refreshTravelOptions(currentZoneId: string | null | undefined): void {
+    const zoneId = currentZoneId || "";
+    const current = cachedZones.find((z) => z.zoneId === zoneId);
+    const connected = new Set(current?.connectedZoneIds ?? []);
+    hudTravelSelect.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = current ? `From ${current.displayName}…` : "Connected zones…";
+    hudTravelSelect.appendChild(placeholder);
+
+    for (const zone of cachedZones) {
+        if (zone.zoneId === zoneId) {
+            continue;
+        }
+        if (current && !connected.has(zone.zoneId)) {
+            continue;
+        }
+        const opt = document.createElement("option");
+        opt.value = zone.zoneId;
+        opt.textContent = `${zone.displayName} (${zone.kind})`;
+        hudTravelSelect.appendChild(opt);
+    }
+}
+
+async function handleTravelZone(): Promise<void> {
+    const zoneId = hudTravelSelect.value;
+    if (!zoneId || !hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+
+    try {
+        const result = await hubConnection.invoke<{ success: boolean; message: string; character?: PlayerCharacterDto | null }>(
+            "TravelToZone",
+            zoneId
+        );
+        if (!result?.success) {
+            setFeedback(rosterMessage, result?.message || "Travel failed.", true);
+            return;
+        }
+        if (result.character) {
+            state.activeCharacter = result.character;
+            refreshTravelOptions(result.character.zoneId);
+        }
+    } catch (error) {
+        setFeedback(rosterMessage, (error as Error).message, true);
+    }
+}
+
+btnTravelZone.addEventListener("click", () => {
+    void handleTravelZone();
+});
 const openCharacterButton = byId<HTMLButtonElement>("btn-open-character");
 const hudTickRateBadge = byId<HTMLSpanElement>("hud-tick-rate-badge");
 
@@ -1111,8 +1175,34 @@ async function craftRecipe(recipeId: string): Promise<InventoryActionResult> {
     }
 }
 
+async function fetchRuneBook(): Promise<RuneBookSnapshot | null> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return null;
+    }
+    try {
+        return await hubConnection.invoke<RuneBookSnapshot | null>("GetRuneBook");
+    } catch {
+        return null;
+    }
+}
+
+async function practiceRune(
+    runeId: string,
+    points: { x: number; y: number }[]
+): Promise<{ success: boolean; message: string; score: number; discovered: boolean }> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return { success: false, message: "Not connected to server.", score: 0, discovered: false };
+    }
+    try {
+        return await hubConnection.invoke("PracticeRune", runeId, points);
+    } catch (err) {
+        return { success: false, message: (err as Error).message, score: 0, discovered: false };
+    }
+}
+
 const openSkillsButton = byId<HTMLButtonElement>("btn-open-skills");
 const openCraftButton = byId<HTMLButtonElement>("btn-open-craft");
+const openRunesButton = byId<HTMLButtonElement>("btn-open-runes");
 const openQuestsButton = byId<HTMLButtonElement>("btn-open-quests");
 const npcModal = byId<HTMLElement>("npc-modal");
 const npcModalTitle = byId<HTMLElement>("npc-modal-title");
@@ -1169,6 +1259,33 @@ function escapeNpcHtml(text: string): string {
         .replace(/"/g, "&quot;");
 }
 
+async function learnFromNpc(npcId: string, teachKind: string, teachId: string): Promise<void> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    try {
+        const result = await hubConnection.invoke<NpcInteractResult>("LearnFromNpc", npcId, teachKind, teachId);
+        worldCanvas.showToast(result.message, !result.success);
+        if (result.success) {
+            await talkToNpc(npcId);
+            if (state.activeCharacter) {
+                // Refresh discovery mirrors after teacher unlock.
+                const chars = await getCharacters(state.currentAccount!.id);
+                const fresh = chars.find((c) => c.id === state.activeCharacter!.id);
+                if (fresh) {
+                    state.activeCharacter = fresh;
+                    characterWindow.setDiscoveredKnowledge(
+                        fresh.discoveredCyclingIdsJson ?? "[]",
+                        !!state.currentAccount?.isAdmin
+                    );
+                }
+            }
+        }
+    } catch (error) {
+        worldCanvas.showToast((error as Error).message, true);
+    }
+}
+
 async function talkToNpc(npcId: string): Promise<void> {
     if (!hubConnection || hubConnection.state !== "Connected") {
         return;
@@ -1217,6 +1334,27 @@ async function talkToNpc(npcId: string): Promise<void> {
             turnIn.addEventListener("click", () => void turnInNpcQuest(npcId, q.questId));
             row.appendChild(turnIn);
             npcQuestSection.appendChild(row);
+        }
+
+        const teachOffers = result.teachOffers ?? [];
+        if (teachOffers.length > 0) {
+            const title = document.createElement("h3");
+            title.textContent = "Learn";
+            title.style.margin = "0.4rem 0";
+            npcQuestSection.appendChild(title);
+            for (const offer of teachOffers) {
+                const row = document.createElement("div");
+                row.className = "craft-recipe-card";
+                row.innerHTML = `<strong>${escapeNpcHtml(offer.label)}</strong><p>${escapeNpcHtml(offer.summary)}</p>`;
+                const learn = document.createElement("button");
+                learn.type = "button";
+                learn.className = offer.alreadyKnown ? "btn-secondary btn-compact" : "btn-primary btn-compact";
+                learn.textContent = offer.alreadyKnown ? "Known" : "Learn";
+                learn.disabled = offer.alreadyKnown;
+                learn.addEventListener("click", () => void learnFromNpc(npcId, offer.kind, offer.id));
+                row.appendChild(learn);
+                npcQuestSection.appendChild(row);
+            }
         }
 
         const offers = result.shopOffers ?? [];
@@ -1373,7 +1511,37 @@ const craftWindow = new CraftWindow(
         craftRecipe,
         onOpenChanged: (isOpen) =>
             worldCanvas.setInputPaused(
-                isOpen || characterWindow.opened || inventoryWindow.opened || skillsWindow.opened
+                isOpen ||
+                    characterWindow.opened ||
+                    inventoryWindow.opened ||
+                    skillsWindow.opened ||
+                    runeWindow.opened
+            )
+    }
+);
+
+const runeWindow = new RuneWindow(
+    {
+        modal: byId<HTMLElement>("rune-modal"),
+        closeButton: byId<HTMLButtonElement>("btn-close-runes"),
+        refreshButton: byId<HTMLButtonElement>("btn-refresh-runes"),
+        listRoot: byId<HTMLElement>("rune-list"),
+        canvas: byId<HTMLCanvasElement>("rune-canvas"),
+        feedback: byId<HTMLParagraphElement>("rune-feedback"),
+        practiceButton: byId<HTMLButtonElement>("btn-practice-rune"),
+        clearButton: byId<HTMLButtonElement>("btn-clear-rune"),
+        selectedLabel: byId<HTMLElement>("rune-selected-label")
+    },
+    {
+        fetchRuneBook,
+        practiceRune,
+        onOpenChanged: (isOpen) =>
+            worldCanvas.setInputPaused(
+                isOpen ||
+                    characterWindow.opened ||
+                    inventoryWindow.opened ||
+                    skillsWindow.opened ||
+                    craftWindow.opened
             )
     }
 );
@@ -1683,6 +1851,10 @@ function renderCharacterRoster(): void {
                     <span class="char-detail-label">Core</span>
                     <span class="char-detail-value">${escapeHtml(character.coreAspect)} (${Math.round(character.coreDensity)}%)</span>
                 </div>
+                <div>
+                    <span class="char-detail-label">Affiliation</span>
+                    <span class="char-detail-value">${escapeHtml(character.clanId ?? "clanless")}${character.schoolId ? ` · ${escapeHtml(character.schoolId)}` : ""}</span>
+                </div>
             </div>
 
             <div class="char-card-actions">
@@ -1708,12 +1880,33 @@ function renderCharacterRoster(): void {
     createSlot.innerHTML = `
         <span class="create-slot-plus">+</span>
         <strong>Create New Character</strong>
-        <span class="meta">Begin at Foundation stage in StartingValley_Center</span>
+        <span class="meta">Foundation · Pure Madra · learn Paths from valley teachers</span>
     `;
     createSlot.addEventListener("click", () => {
         navigateTo("character-create");
     });
     characterRoster.appendChild(createSlot);
+}
+
+async function ensureAffiliationsLoaded(): Promise<void> {
+    if (!cachedAffiliations) {
+        cachedAffiliations = await getAffiliations();
+    }
+    if (cachedZones.length === 0) {
+        cachedZones = await getSacredValleyZones();
+    }
+}
+
+function formatWorldClock(hours: number | undefined | null): string {
+    const h = ((hours ?? 9) % 24 + 24) % 24;
+    const hh = Math.floor(h);
+    const mm = Math.floor((h - hh) * 60);
+    const label =
+        h >= 5 && h < 8 ? "Dawn" :
+        h >= 8 && h < 17 ? "Day" :
+        h >= 17 && h < 20 ? "Dusk" :
+        "Night";
+    return `${label} ${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
 }
 
 async function handleCreateCharacterSubmit(): Promise<void> {
@@ -1729,9 +1922,12 @@ async function handleCreateCharacterSubmit(): Promise<void> {
     }
 
     try {
-        const created = await createCharacter(state.currentAccount.id, name);
+        // Players always start clanless Pure in the basin; Paths come from teachers.
+        const clanId = createCharClanSelect.value || "wei";
+        const created = await createCharacter(state.currentAccount.id, name, clanId, null);
         createCharNameInput.value = "";
-        setFeedback(rosterMessage, `Created "${created.name}" in ${created.zoneId}.`);
+        createCharClanSelect.value = "wei";
+        setFeedback(rosterMessage, `Created "${created.name}" in ${created.zoneId}. Seek teachers for Paths.`);
         navigateTo("character-select");
         await refreshCharacters();
     } catch (error) {
@@ -1775,8 +1971,19 @@ async function handleEnterWorld(characterId: string): Promise<void> {
         resetWorldNetCounters();
         navigateTo("world");
         characterWindow.setCharacterIdentity(result.character.name, result.character.stage);
+        characterWindow.setDiscoveredKnowledge(
+            result.character.discoveredCyclingIdsJson ?? "[]",
+            !!state.currentAccount?.isAdmin
+        );
         worldCanvas.mount(result.character);
         renderNetworkUi();
+        hudWorldClock.textContent = formatWorldClock(9);
+        try {
+            await ensureAffiliationsLoaded();
+            refreshTravelOptions(result.character.zoneId);
+        } catch {
+            // Travel list is optional chrome; don't block enter.
+        }
     } catch (error) {
         setFeedback(rosterMessage, `EnterWorld error: ${(error as Error).message}`, true);
     }
@@ -1841,6 +2048,14 @@ async function startSignalR(): Promise<boolean> {
         worldCanvas.applyWorldSnapshot(snapshot);
         const selfEntity = snapshot.entities.find((e) => e.characterId === snapshot.selfCharacterId);
         characterWindow.applyCoreSnapshot(snapshot.selfCore, selfEntity?.stage);
+        hudWorldClock.textContent = formatWorldClock(snapshot.worldTimeOfDayHours);
+        document.body.classList.toggle(
+            "valley-night",
+            ((snapshot.worldTimeOfDayHours ?? 9) % 24) >= 20 || ((snapshot.worldTimeOfDayHours ?? 9) % 24) < 5
+        );
+        if (snapshot.zoneId) {
+            refreshTravelOptions(snapshot.zoneId);
+        }
     });
 
     hubConnection.onreconnecting(() => {
@@ -1992,9 +2207,30 @@ openCraftButton.addEventListener("click", () => {
     if (skillsWindow.opened) {
         skillsWindow.close();
     }
+    if (runeWindow.opened) {
+        runeWindow.close();
+    }
     closeNpcModal();
     closeQuestModal();
     craftWindow.toggle();
+});
+
+openRunesButton.addEventListener("click", () => {
+    if (characterWindow.opened) {
+        characterWindow.close();
+    }
+    if (inventoryWindow.opened) {
+        inventoryWindow.close();
+    }
+    if (skillsWindow.opened) {
+        skillsWindow.close();
+    }
+    if (craftWindow.opened) {
+        craftWindow.close();
+    }
+    closeNpcModal();
+    closeQuestModal();
+    runeWindow.toggle();
 });
 
 retryConnectionButton.addEventListener("click", () => {
@@ -2012,7 +2248,15 @@ window.addEventListener("keydown", (event) => {
             return;
         }
     }
-    if (event.key === "Escape" && (inventoryWindow.opened || skillsWindow.opened || craftWindow.opened || npcModalOpen || questModalOpen)) {
+    if (
+        event.key === "Escape" &&
+        (inventoryWindow.opened ||
+            skillsWindow.opened ||
+            craftWindow.opened ||
+            runeWindow.opened ||
+            npcModalOpen ||
+            questModalOpen)
+    ) {
         event.preventDefault();
         if (npcModalOpen) {
             closeNpcModal();
@@ -2029,9 +2273,12 @@ window.addEventListener("keydown", (event) => {
         if (craftWindow.opened) {
             craftWindow.close();
         }
+        if (runeWindow.opened) {
+            runeWindow.close();
+        }
         return;
     }
-    if (characterWindow.opened || skillsWindow.opened || craftWindow.opened) {
+    if (characterWindow.opened || skillsWindow.opened || craftWindow.opened || runeWindow.opened) {
         if (skillsWindow.opened && event.key.toLowerCase() === "k" && !event.repeat) {
             event.preventDefault();
             skillsWindow.close();
@@ -2039,6 +2286,10 @@ window.addEventListener("keydown", (event) => {
         if (craftWindow.opened && event.key.toLowerCase() === "r" && !event.repeat) {
             event.preventDefault();
             craftWindow.close();
+        }
+        if (runeWindow.opened && event.key.toLowerCase() === "u" && !event.repeat) {
+            event.preventDefault();
+            runeWindow.close();
         }
         if (characterWindow.opened) {
             return;
@@ -2093,7 +2344,25 @@ window.addEventListener("keydown", (event) => {
         if (skillsWindow.opened) {
             skillsWindow.close();
         }
+        if (runeWindow.opened) {
+            runeWindow.close();
+        }
         craftWindow.toggle();
+    } else if (key === "u" && !event.repeat) {
+        event.preventDefault();
+        if (characterWindow.opened) {
+            characterWindow.close();
+        }
+        if (inventoryWindow.opened) {
+            inventoryWindow.close();
+        }
+        if (skillsWindow.opened) {
+            skillsWindow.close();
+        }
+        if (craftWindow.opened) {
+            craftWindow.close();
+        }
+        runeWindow.toggle();
     }
 });
 

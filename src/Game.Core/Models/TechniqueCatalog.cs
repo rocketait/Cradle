@@ -1,7 +1,8 @@
 namespace Game.Core.Models;
 
 /// <summary>
-/// Curated starter Sacred Arts technique blueprints across all 8 aspects and 4 technique classes.
+/// Curated starter Sacred Arts technique blueprints across aspects and technique classes,
+/// including Sacred Valley clan/school signature Paths.
 /// Each blueprint stores a canonical Paper Doll path that is automatically personalized per character
 /// via <see cref="PersonalPathSignature.PersonalizePath"/> so every player's ideal path is unique.
 /// </summary>
@@ -369,8 +370,106 @@ public static class TechniqueCatalog
         new("force-phantom-hands", "Phantom Hands", AuraAspects.Force, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Orb,
             "Shape Force Madra into ghostly pack-hands that follow you like a mule for a few minutes, then drop what they carry.", ForcePhantomHandsPath),
         new("force-gravity-crush", "Gravity Crush", AuraAspects.Force, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
-            "3-lobe pinched gravity halo commanding surrounding Force Vital Aura to crush downward (requires Force aura!).", ForceRulerPath)
+            "3-lobe pinched gravity halo commanding surrounding Force Vital Aura to crush downward (requires Force aura!).", ForceRulerPath),
+
+        // --- LIGHT (Wei / Heaven's Glory / Holy Wind) ---
+        new("light-foxfire-lance", "Foxfire Lance", AuraAspects.Light, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
+            "Drive brilliant Light Madra up the spine and out as a searing white beam.", FireStrikerPath),
+        new("light-solar-cloak", "Solar Cloak", AuraAspects.Light, TechniqueTypes.Enforcer, EnforcerTargets.FullBody, ForgerShapes.None,
+            "Wrap the torso in radiant Light loops that dazzle and steady the channels.", PureEnforcerPath),
+        new("light-prism-aegis", "Prism Aegis", AuraAspects.Light, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Shield,
+            "Forge a refracting pane of Light Madra off your left side.", PureForgerPath),
+        new("light-dawn-corona", "Dawn Corona", AuraAspects.Light, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
+            "Radiant star sigil that commands ambient Light Vital Aura (requires Light aura!).", FireRulerPath),
+
+        // --- DREAMS (Wei / Holy Wind) ---
+        new("dreams-mirage-pulse", "Mirage Pulse", AuraAspects.Dreams, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
+            "Pulse Dreams Madra across both palms to scramble an enemy's senses.", ForceStrikerPath),
+        new("dreams-whisper-step", "Dreamstep", AuraAspects.Dreams, TechniqueTypes.Enforcer, EnforcerTargets.Legs, ForgerShapes.None,
+            "Coil illusory Dreams Madra around the legs so footfalls seem to come from elsewhere.", WindEnforcerPath),
+        new("dreams-fox-veil", "Fox Veil", AuraAspects.Dreams, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Orb,
+            "Forge a hovering orb of Dreams Madra that bends light and sound nearby.", WindForgerPath),
+        new("dreams-sleeping-mire", "Sleeping Mire", AuraAspects.Dreams, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
+            "Twin-vortex sigil that thickens ambient Dreams Vital Aura into a disorienting haze (requires Dreams aura!).", WindRulerPath),
+
+        // --- VENOM (Li Clan) ---
+        new("venom-serpents-fang", "Serpent's Fang", AuraAspects.Venom, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
+            "Drive Venom Madra down the right arm in a piercing toxic lance.", WaterStrikerPath),
+        new("venom-toxic-coil", "Toxic Coil", AuraAspects.Venom, TechniqueTypes.Enforcer, EnforcerTargets.Arms, ForgerShapes.None,
+            "Coil Venom Madra around the arms so strikes leave lingering poison.", ForceEnforcerPath),
+        new("venom-bile-orb", "Bile Orb", AuraAspects.Venom, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Orb,
+            "Forge a dripping orb of condensed Venom Madra off the lower hand.", LifeForgerPath),
+        new("venom-serpent-grove", "Serpent Grove", AuraAspects.Venom, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
+            "Spiral sigil awakening ambient Venom Vital Aura into a toxic grove (requires Venom aura!).", WaterRulerPath),
+
+        // --- HEAT (Heaven's Glory) ---
+        new("heat-glory-beam", "Glory Beam", AuraAspects.Heat, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
+            "Channel scorching Heat Madra up the spine into a golden burning beam.", FireStrikerPath),
+        new("heat-forge-cloak", "Forge Cloak", AuraAspects.Heat, TechniqueTypes.Enforcer, EnforcerTargets.FullBody, ForgerShapes.None,
+            "Circulate Heat Madra through the torso like a living forge-fire.", FireEnforcerPath),
+        new("heat-golden-glass", "Golden Glass Pane", AuraAspects.Heat, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Shield,
+            "Forge a pane of golden glass Heat Madra that burns what strikes it.", FireForgerPath),
+        new("heat-solar-furnace", "Solar Furnace", AuraAspects.Heat, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
+            "5-point heat star commanding ambient Heat Vital Aura into a furnace storm (requires Heat aura!).", FireRulerPath),
+
+        // --- Sacred Valley clan / school signature names (Path identity; reuse proven geometries) ---
+        new("wei-foxfire-flash", "Foxfire Flash", AuraAspects.Light, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
+            "Wei Clan signature: a dazzling Light flash down the arm that blinds as it strikes.", FireStrikerPath),
+        new("wei-whisper-veil", "Whisper Veil", AuraAspects.Dreams, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Orb,
+            "Wei Clan signature: forge a Dreams veil that twists light and sound around you.", WindForgerPath),
+        new("wei-white-fox-mirage", "White Fox Mirage", AuraAspects.Dreams, TechniqueTypes.Enforcer, EnforcerTargets.FullBody, ForgerShapes.None,
+            "Wei Clan signature: Path of the White Fox body mirage that misdirects incoming strikes.", PureEnforcerPath),
+
+        new("li-serpents-fang", "Li Serpent's Fang", AuraAspects.Venom, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
+            "Li Clan signature: a venomous fang-strike channelled through the right arm.", WaterStrikerPath),
+        new("li-toxic-coil", "Li Toxic Coil", AuraAspects.Venom, TechniqueTypes.Enforcer, EnforcerTargets.Arms, ForgerShapes.None,
+            "Li Clan signature: serpent-coil Venom enforcement that poisons on contact.", ForceEnforcerPath),
+        new("li-venom-orb", "Li Venom Seed", AuraAspects.Venom, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Orb,
+            "Li Clan signature: a seed-like Venom orb recalling the clan's serpent-tree symbol.", LifeForgerPath),
+
+        new("kazan-stone-hammer", "Mountain's Hammer", AuraAspects.Earth, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
+            "Kazan Clan signature: Path of the Mountain's Heart — drive Earth Madra into a seismic hammer.", EarthStrikerPath),
+        new("kazan-titans-shell", "Mountain's Heart Shell", AuraAspects.Earth, TechniqueTypes.Enforcer, EnforcerTargets.FullBody, ForgerShapes.None,
+            "Kazan Clan signature: stone-wall enforcement that hardens the whole body.", EarthEnforcerPath),
+        new("kazan-obsidian-bulwark", "Heartstone Bulwark", AuraAspects.Earth, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Shield,
+            "Kazan Clan signature: forge a dense stone beast-wall from Earth Madra.", EarthForgerPath),
+        new("kazan-tectonic-quake", "Venture Quake", AuraAspects.Earth, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
+            "Kazan Clan signature: command Earth aura around Mount Venture into a localized quake.", EarthRulerPath),
+
+        new("heavens-glory-beam", "Heaven's Glory Beam", AuraAspects.Light, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
+            "Heaven's Glory signature: a burning beam of Light Madra from Mount Samara's teachings.", FireStrikerPath),
+        new("heavens-glory-solar-cloak", "Glory Solar Cloak", AuraAspects.Heat, TechniqueTypes.Enforcer, EnforcerTargets.FullBody, ForgerShapes.None,
+            "Heaven's Glory signature: Heat enforcement that forges the body like golden glass.", FireEnforcerPath),
+        new("heavens-glory-golden-glass", "Pane of Golden Glass", AuraAspects.Heat, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Shield,
+            "Heaven's Glory signature: forge a burning pane of golden glass Heat Madra.", FireForgerPath),
+
+        new("golden-sword-rippling", "Goldsteel Ripple", AuraAspects.Sword, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
+            "Golden Sword signature: enforce a goldsteel slash through Sword Madra.", SwordStrikerPath),
+        new("golden-sword-dancers-grip", "Goldsteel Grip", AuraAspects.Sword, TechniqueTypes.Enforcer, EnforcerTargets.Arms, ForgerShapes.None,
+            "Golden Sword signature: arm enforcement for close-combat goldsteel blades.", SwordEnforcerPath),
+        new("golden-sword-spirit-blade", "Goldsteel Spirit Blade", AuraAspects.Sword, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Blade,
+            "Golden Sword signature: forge a tall goldsteel spirit blade.", SwordForgerPath),
+
+        new("fallen-leaf-vital-pulse", "Fallen Leaf Pulse", AuraAspects.Life, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
+            "Fallen Leaf signature: Life Madra that knits wounds and withers living foes.", LifeStrikerPath),
+        new("fallen-leaf-verdant-surge", "Sacred Grove Surge", AuraAspects.Life, TechniqueTypes.Enforcer, EnforcerTargets.FullBody, ForgerShapes.None,
+            "Fallen Leaf signature: restorative Life loops that also hasten nearby growth.", LifeEnforcerPath),
+        new("fallen-leaf-blossom", "Spirit-Fruit Blossom", AuraAspects.Life, TechniqueTypes.Forger, EnforcerTargets.None, ForgerShapes.Orb,
+            "Fallen Leaf signature: forge a spirit-fruit Life orb of the Yoma groves.", LifeForgerPath),
+
+        new("holy-wind-gale-cutter", "Holy Gale Cutter", AuraAspects.Wind, TechniqueTypes.Striker, EnforcerTargets.None, ForgerShapes.None,
+            "Holy Wind signature: a sudden Wind slash carrying Light-edged pressure.", WindStrikerPath),
+        new("holy-wind-whisper-step", "Storm Whisper Step", AuraAspects.Wind, TechniqueTypes.Enforcer, EnforcerTargets.Legs, ForgerShapes.None,
+            "Holy Wind signature: Wind leg coils that arrive like a sudden squall.", WindEnforcerPath),
+        new("holy-wind-tempest-domain", "Unnatural Tempest", AuraAspects.Wind, TechniqueTypes.Ruler, EnforcerTargets.None, ForgerShapes.None,
+            "Holy Wind signature: twin-cyclone domain that twists local weather (requires Wind aura!).", WindRulerPath)
     ];
+
+    private static readonly Dictionary<string, TechniqueBlueprint> ById =
+        All.ToDictionary(b => b.Id, StringComparer.OrdinalIgnoreCase);
+
+    public static TechniqueBlueprint? GetById(string? id) =>
+        !string.IsNullOrWhiteSpace(id) && ById.TryGetValue(id.Trim(), out var bp) ? bp : null;
 
     /// <summary>
     /// Returns starter blueprints strictly matching the given single aspect,
@@ -387,7 +486,8 @@ public static class TechniqueCatalog
     /// </summary>
     public static IReadOnlyList<TechniqueBlueprint> GetPersonalizedForAspects(
         IEnumerable<string> coreAspects,
-        PersonalPathSignature signature)
+        PersonalPathSignature signature,
+        IEnumerable<string>? extraBlueprintIds = null)
     {
         var allowed = new HashSet<string>(
             coreAspects.Where(AuraAspects.IsValid).Select(AuraAspects.Normalize),
@@ -398,8 +498,28 @@ public static class TechniqueCatalog
             allowed.Add(AuraAspects.Pure);
         }
 
-        return All
-            .Where(b => allowed.Contains(b.Aspect))
+        var selected = new Dictionary<string, TechniqueBlueprint>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var blueprint in All.Where(b => allowed.Contains(b.Aspect)))
+        {
+            selected[blueprint.Id] = blueprint;
+        }
+
+        // Affiliation signatures stay visible early (Path identity) even while the core is still Pure.
+        // Casting remains gated by owned aspect weight in TickEngine — climb-first, no formula rewrite.
+        if (extraBlueprintIds is not null)
+        {
+            foreach (var id in extraBlueprintIds)
+            {
+                var bp = GetById(id);
+                if (bp is not null)
+                {
+                    selected[bp.Id] = bp;
+                }
+            }
+        }
+
+        return selected.Values
             .Select(b => b with { CanonicalPoints = signature.PersonalizePath(b.CanonicalPoints) })
             .ToArray();
     }

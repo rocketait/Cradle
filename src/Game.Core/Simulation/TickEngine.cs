@@ -524,6 +524,7 @@ public sealed partial class TickEngine
 
             StepActiveEffects(dt);
             StepFollowingContainersLocked(dt);
+            StepCompanionCombatLocked(dt);
             StepExpiringHaulersLocked(now);
             StepNpcsLocked(dt);
             ResolveEntityCollisionsLocked();
@@ -821,7 +822,23 @@ public sealed partial class TickEngine
 
             var core = player.Character.EnsureActiveCore();
             var ownedAspects = GetOwnedCoreAspects(core);
-            return TechniqueCatalog.GetPersonalizedForAspects(ownedAspects, player.PathSignature);
+            // Anti-wiki: Path signature techniques only appear after an NPC teacher unlocks them
+            // (admins still see full affiliation signature set for tooling).
+            IEnumerable<string>? extraIds = DiscoveryArts.ParseIds(player.Character.DiscoveredTechniqueIdsJson);
+            if (player.IsAdmin)
+            {
+                var adminExtras = AffiliationCatalog.ResolveSignatureTechniqueIds(
+                    player.Character.ClanId,
+                    player.Character.SchoolId)
+                    .Concat(extraIds)
+                    .Distinct(StringComparer.OrdinalIgnoreCase);
+                extraIds = adminExtras;
+            }
+
+            return TechniqueCatalog.GetPersonalizedForAspects(
+                ownedAspects,
+                player.PathSignature,
+                extraIds);
         }
     }
 
@@ -1049,13 +1066,30 @@ public sealed partial class TickEngine
 
             // Mastery (0..100) reduces cost up to -20% and boosts potency up to +35%!
             // Channeling Power / Mana Manipulation soft scales layer on after mastery (skills small; items/buffs later).
+            // MadraDensityRules then maps authored cost → display-bar spend via density × madra pool factor.
             var casterStats = PlayerStatRules.Resolve(ch, _tuning);
             var masteryFrac = Math.Clamp(technique.BindingMastery / 100f, 0f, 1f);
-            var madraCost = MathF.Max(1f, technique.MadraCost * (1f - 0.20f * masteryFrac) * _tuning.SkillMadraCostMultiplier *
-                PlayerStatRules.ResolveMadraCostSkillMultiplier(casterStats));
-            var baseStrain = MathF.Max(3f, technique.StrainCost * (1f - 0.20f * masteryFrac));
+            var masteryCostMul = 1f - 0.20f * masteryFrac;
+            var madraCost = MadraDensityRules.ResolveDisplayMadraCost(
+                technique.MadraCost,
+                core.CoreDensity,
+                masteryCostMultiplier: masteryCostMul,
+                tuningCostMultiplier: _tuning.SkillMadraCostMultiplier,
+                skillCostMultiplier: PlayerStatRules.ResolveMadraCostSkillMultiplier(casterStats));
+            var baseStrain = MathF.Max(3f, technique.StrainCost * masteryCostMul);
             var power = technique.PowerMultiplier * (1f + 0.35f * masteryFrac) * aspectPotency *
                 PlayerStatRules.ResolveTechniquePowerMultiplier(casterStats);
+
+            if (!MadraDensityRules.MeetsTechniqueDensityGate(
+                    technique.TechniqueType,
+                    technique.MadraCost,
+                    technique.PowerMultiplier,
+                    core.CoreDensity,
+                    out var densityGateReason))
+            {
+                message = densityGateReason;
+                return false;
+            }
 
             // Ruler techniques MUST find exact matching ambient Vital Aura in the area or they fail!
             if (string.Equals(technique.TechniqueType, TechniqueTypes.Ruler, StringComparison.OrdinalIgnoreCase))
@@ -1129,11 +1163,13 @@ public sealed partial class TickEngine
             var castAspect = AuraAspects.IsValid(technique.Aspect) ? technique.Aspect : dominantAspect;
             var castAuraDensity = CoreDensityScale.ToDensityRating(core.CoreDensity);
 
+            var rangeScale = MadraDensityRules.ResolveRangeScale(core.CoreDensity);
+
             if (string.Equals(technique.TechniqueType, TechniqueTypes.Striker, StringComparison.OrdinalIgnoreCase))
             {
                 var trait = AuraAspects.GetTrait(castAspect);
                 var armBoost = armEnforcerActive ? 1f + player.ActiveEnforcer!.StrikePowerBonus : 1f;
-                var rawRange = MathF.Round(trait.StrikerRange * power * armBoost, 2);
+                var rawRange = MathF.Round(trait.StrikerRange * power * armBoost * rangeScale, 2);
                 var (range, hitTile, hitTerrain, impactX, impactY) =
                     _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, rawRange);
 
@@ -1241,13 +1277,14 @@ public sealed partial class TickEngine
             else if (string.Equals(technique.TechniqueType, TechniqueTypes.Enforcer, StringComparison.OrdinalIgnoreCase))
             {
                 var enf = TechniqueEffectCatalog.ResolveEnforcer(castAspect, technique.EnforcerTarget, power);
+                var enfDuration = MadraDensityRules.ScaleDurationSeconds(enf.DurationSeconds, core.CoreDensity);
                 player.ActiveEnforcer = new ActiveEnforcerState
                 {
                     Name = technique.Name,
                     Aspect = castAspect,
                     Target = technique.EnforcerTarget,
-                    RemainingSeconds = enf.DurationSeconds,
-                    TotalSeconds = enf.DurationSeconds,
+                    RemainingSeconds = enfDuration,
+                    TotalSeconds = enfDuration,
                     MoveSpeedBonus = enf.MoveSpeedBonus,
                     StrikePowerBonus = enf.StrikePowerBonus,
                     StrainReduction = enf.StrainReduction,
@@ -1257,20 +1294,24 @@ public sealed partial class TickEngine
                     OverhealCapacity = enf.OverhealCapacity
                 };
 
-                message = $"Activated Enforcer: {technique.Name} ({technique.EnforcerTarget}, {enf.DurationSeconds:F0}s).";
+                message = $"Activated Enforcer: {technique.Name} ({technique.EnforcerTarget}, {enfDuration:F0}s).";
             }
             else if (string.Equals(technique.TechniqueType, TechniqueTypes.Forger, StringComparison.OrdinalIgnoreCase))
             {
                 if (TechniqueEffectCatalog.IsPhantomHandsForger(castAspect, technique.ForgerShape))
                 {
-                    SpawnPhantomHandsLocked(player, power);
+                    var phantomDuration = SpawnPhantomHandsLocked(player, power, core.CoreDensity);
                     _auraField.ReleaseAura(ch.ZoneId, ch.X + dirX * 2.0f, ch.Y + dirY * 2.0f, castAspect, madraCost * 0.30f, castAuraDensity, GetAuraRelativeZ(ch));
-                    message = $"Forged Phantom Hands (follow pack, {TechniqueEffectCatalog.PhantomHandsDurationSeconds / 60f:0.#} min).";
+                    message = $"Forged Phantom Hands (follow pack, {phantomDuration / 60f:0.#} min).";
                 }
                 else
                 {
-                    var duration = technique.ForgerShape == ForgerShapes.Blade ? 16f : 18f;
-                    var radius = technique.ForgerShape == ForgerShapes.Shield ? 1.55f : technique.ForgerShape == ForgerShapes.Orb ? 0.95f : 1.15f;
+                    var duration = MadraDensityRules.ScaleDurationSeconds(
+                        technique.ForgerShape == ForgerShapes.Blade ? 16f : 18f,
+                        core.CoreDensity);
+                    var radius = MadraDensityRules.ScaleRange(
+                        technique.ForgerShape == ForgerShapes.Shield ? 1.55f : technique.ForgerShape == ForgerShapes.Orb ? 0.95f : 1.15f,
+                        core.CoreDensity);
                     var spawnX = ch.X + dirX * 2.2f;
                     var spawnY = ch.Y + dirY * 2.2f;
                     var spawnZ = ResolveSpellWorldZLocked(ch.ZoneId, spawnX, spawnY, ch.Z);
@@ -1329,9 +1370,14 @@ public sealed partial class TickEngine
             // Ruler: Consume matching ambient Vital Aura and ignite an expanding Ruler Domain!
             var drawn = _auraField.ConsumeAt(ch.ZoneId, ch.X, ch.Y, RulerAuraConsumeAmount, GetAuraRelativeZ(ch));
             var rulerAspect = requiredAspect;
-            var zoneRadius = MathF.Round(5.5f + Math.Clamp(drawn.Density, 0.4f, 2.5f) * 1.2f * power, 2);
+            var zoneRadius = MadraDensityRules.ScaleRange(
+                MathF.Round(5.5f + Math.Clamp(drawn.Density, 0.4f, 2.5f) * 1.2f * power, 2),
+                core.CoreDensity);
             var isLifeSanctuary = string.Equals(rulerAspect, AuraAspects.Life, StringComparison.OrdinalIgnoreCase);
             var domainZ = ResolveSpellWorldZLocked(ch.ZoneId, ch.X, ch.Y, ch.Z);
+            var rulerDuration = MadraDensityRules.ScaleDurationSeconds(
+                isLifeSanctuary ? 4.5f : 3.2f,
+                core.CoreDensity);
 
                 _rulerZones.Add(new ActiveRulerZone(
                     ZoneEffectId: Guid.NewGuid(),
@@ -1344,7 +1390,7 @@ public sealed partial class TickEngine
                     CenterY: ch.Y,
                     CenterZ: domainZ,
                     Radius: zoneRadius,
-                    DurationSeconds: isLifeSanctuary ? 4.5f : 3.2f,
+                    DurationSeconds: rulerDuration,
                     CasterCoreDensity: core.CoreDensity,
                     PowerMultiplier: power,
                     AspectPotency: aspectPotency,
@@ -1545,6 +1591,12 @@ public sealed partial class TickEngine
 
             var normalized = CyclingTechniques.Normalize(techniqueId);
             var def = CyclingTechniques.Get(normalized);
+
+            if (!player.IsAdmin && !DiscoveryArts.HasCycling(ch, normalized))
+            {
+                message = $"You have not learned {def.DisplayName} yet — find a Sacred Arts teacher.";
+                return false;
+            }
 
             core.ActiveCyclingTechnique = normalized;
             player.Circulator.SelectPreferredPattern(normalized);
@@ -1762,7 +1814,12 @@ public sealed partial class TickEngine
             var core = ch.EnsureActiveCore();
             var coreMix = CoreAspectMix.Parse(core.AspectCompositionJson);
             var negativeFloor = -core.MadraMax * core.UnderchargeLimitRatio;
-            var strikerCost = StrikerMadraCost * _tuning.SkillMadraCostMultiplier;
+            var strikerCost = MadraDensityRules.ResolveDisplayMadraCost(
+                StrikerMadraCost,
+                core.CoreDensity,
+                masteryCostMultiplier: 1f,
+                tuningCostMultiplier: _tuning.SkillMadraCostMultiplier,
+                skillCostMultiplier: 1f);
             if (core.MadraCurrent - strikerCost < negativeFloor)
             {
                 spawnedEffect = null;
@@ -1842,7 +1899,9 @@ public sealed partial class TickEngine
 
             ch.SyncMirrorsFromActiveCore();
 
-            var rawStrikerRange = MathF.Round(trait.StrikerRange * aspectPotency, 2);
+            var rawStrikerRange = MathF.Round(
+                trait.StrikerRange * aspectPotency * MadraDensityRules.ResolveRangeScale(core.CoreDensity),
+                2);
             var (clippedRange, hitTile, hitTerrain, impactX, impactY) =
                 _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, rawStrikerRange);
             var clippedStrikerRange = MathF.Round(clippedRange, 2);
@@ -2218,6 +2277,76 @@ public sealed partial class TickEngine
         lock (_simLock)
         {
             return RemoveInternal(connectionId, out removedSession, out latestCharacter);
+        }
+    }
+
+    /// <summary>
+    /// Travels the live player to a connected Sacred Valley zone (or any known zone when <paramref name="requireConnection"/> is false).
+    /// Updates <see cref="PlayerCharacter.ZoneId"/>, spatial index, and session; spawn settles at (0,0) on local terrain.
+    /// </summary>
+    public bool TryTravelToZone(
+        string connectionId,
+        string targetZoneId,
+        out string message,
+        bool requireConnection = true)
+    {
+        message = "Not in world.";
+        if (string.IsNullOrWhiteSpace(connectionId) || string.IsNullOrWhiteSpace(targetZoneId))
+        {
+            message = "Connection and target zone are required.";
+            return false;
+        }
+
+        var target = targetZoneId.Trim();
+        if (!SacredValleyZoneCatalog.IsKnown(target))
+        {
+            message = $"Unknown Sacred Valley zone '{target}'.";
+            return false;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                message = "Not in world.";
+                return false;
+            }
+
+            var ch = player.Character;
+            if (string.Equals(ch.ZoneId, target, StringComparison.OrdinalIgnoreCase))
+            {
+                message = $"Already in {target}.";
+                return false;
+            }
+
+            if (requireConnection && !SacredValleyZoneCatalog.AreConnected(ch.ZoneId, target))
+            {
+                var fromName = SacredValleyZoneCatalog.Get(ch.ZoneId)?.DisplayName ?? ch.ZoneId;
+                var toName = SacredValleyZoneCatalog.Get(target)?.DisplayName ?? target;
+                message = $"{fromName} does not connect directly to {toName}.";
+                return false;
+            }
+
+            _spatialGrid.Remove(ch.ZoneId, player.CurrentChunk, connectionId);
+
+            ch.ZoneId = SacredValleyZoneCatalog.Get(target)!.ZoneId;
+            ch.X = 0f;
+            ch.Y = 0f;
+            ch.Z = MathF.Round(_worldMap.GetTerrainHeight(ch.ZoneId, ch.X, ch.Y), 3);
+            if (!_worldMap.TryFindSupportZ(ch.ZoneId, ch.X, ch.Y, ch.Z, out var supportZ))
+            {
+                supportZ = ch.Z;
+            }
+
+            ch.Z = supportZ;
+            player.CurrentChunk = ChunkCoord.FromPosition(ch.X, ch.Y);
+            _spatialGrid.Add(ch.ZoneId, player.CurrentChunk, connectionId);
+            player.Session = player.Session with { ZoneId = ch.ZoneId, X = ch.X, Y = ch.Y };
+            player.IsDirtyForPersistence = true;
+
+            var label = SacredValleyZoneCatalog.Get(ch.ZoneId)?.DisplayName ?? ch.ZoneId;
+            message = $"Traveled to {label}.";
+            return true;
         }
     }
 
@@ -4132,7 +4261,7 @@ public sealed partial class TickEngine
         }
     }
 
-    private void SpawnPhantomHandsLocked(SimulatedPlayer player, float power)
+    private float SpawnPhantomHandsLocked(SimulatedPlayer player, float power, float coreDensity)
     {
         var ch = player.Character;
         // Replace any existing Phantom Hands owned by this character.
@@ -4147,7 +4276,9 @@ public sealed partial class TickEngine
 
         var defaults = ContainerTypes.GetDefaults(ContainerTypes.PackAnimal);
         var id = Guid.NewGuid();
-        var duration = TechniqueEffectCatalog.PhantomHandsDurationSeconds;
+        var duration = MadraDensityRules.ScaleDurationSeconds(
+            TechniqueEffectCatalog.PhantomHandsDurationSeconds,
+            coreDensity);
         var capacityScale = Math.Clamp(0.85f + 0.25f * power, 0.85f, 1.35f);
         var hands = new InventoryContainer
         {
@@ -4173,6 +4304,7 @@ public sealed partial class TickEngine
 
         _worldContainers[id] = hands;
         _dirtyContainerIds.Add(id);
+        return duration;
     }
 
     private void StepExpiringHaulersLocked(DateTime now)
@@ -5001,10 +5133,16 @@ public sealed partial class TickEngine
             viewer.BurnSecondsRemaining <= 0f &&
             activeCore.MadraCurrent > 0.05f &&
             activeCore.CoreDensity < stageCeiling;
+        var basicStrikerCost = MadraDensityRules.ResolveDisplayMadraCost(
+            StrikerMadraCost,
+            activeCore.CoreDensity,
+            masteryCostMultiplier: 1f,
+            tuningCostMultiplier: _tuning.SkillMadraCostMultiplier,
+            skillCostMultiplier: 1f);
         var canCastStriker =
             viewer.BurnSecondsRemaining <= 0f &&
             viewer.StrikerCooldownRemaining <= 0f &&
-            activeCore.MadraCurrent - StrikerMadraCost * _tuning.SkillMadraCostMultiplier >= negativeFloor;
+            activeCore.MadraCurrent - basicStrikerCost >= negativeFloor;
         var canSplitCore =
             viewer.BurnSecondsRemaining <= 0f &&
             CanStageSplitCore(ch.Stage) &&
@@ -5033,24 +5171,35 @@ public sealed partial class TickEngine
             .ToArray();
 
         // Show ONLY techniques bound to the currently active core (switching split cores swaps your bound skills!).
+        var casterStatsForCost = PlayerStatRules.Resolve(ch, _tuning);
         var techniqueSummaries = ch.Techniques
             .Where(t => t.CoreId == activeCore.Id)
             .OrderBy(t => t.SlotIndex)
-            .Select(t => new PlayerTechniqueSummarySnapshot(
-                Id: t.Id,
-                CoreId: t.CoreId,
-                SlotIndex: t.SlotIndex,
-                Name: t.Name,
-                TechniqueType: t.TechniqueType,
-                Aspect: t.Aspect,
-                EnforcerTarget: t.EnforcerTarget,
-                ForgerShape: t.ForgerShape,
-                PathPointsJson: t.PathPointsJson,
-                ResonanceScore: MathF.Round(t.ResonanceScore, 1),
-                BindingMastery: MathF.Round(t.BindingMastery, 1),
-                MadraCost: MathF.Round(t.MadraCost, 1),
-                StrainCost: MathF.Round(t.StrainCost, 1),
-                PowerMultiplier: MathF.Round(t.PowerMultiplier, 2)))
+            .Select(t =>
+            {
+                var masteryFrac = Math.Clamp(t.BindingMastery / 100f, 0f, 1f);
+                var displayCost = MadraDensityRules.ResolveDisplayMadraCost(
+                    t.MadraCost,
+                    activeCore.CoreDensity,
+                    masteryCostMultiplier: 1f - 0.20f * masteryFrac,
+                    tuningCostMultiplier: _tuning.SkillMadraCostMultiplier,
+                    skillCostMultiplier: PlayerStatRules.ResolveMadraCostSkillMultiplier(casterStatsForCost));
+                return new PlayerTechniqueSummarySnapshot(
+                    Id: t.Id,
+                    CoreId: t.CoreId,
+                    SlotIndex: t.SlotIndex,
+                    Name: t.Name,
+                    TechniqueType: t.TechniqueType,
+                    Aspect: t.Aspect,
+                    EnforcerTarget: t.EnforcerTarget,
+                    ForgerShape: t.ForgerShape,
+                    PathPointsJson: t.PathPointsJson,
+                    ResonanceScore: MathF.Round(t.ResonanceScore, 1),
+                    BindingMastery: MathF.Round(t.BindingMastery, 1),
+                    MadraCost: MathF.Round(displayCost, 1),
+                    StrainCost: MathF.Round(t.StrainCost, 1),
+                    PowerMultiplier: MathF.Round(t.PowerMultiplier, 2));
+            })
             .ToArray();
 
         var activeEnforcerSnap = viewer.ActiveEnforcer is { RemainingSeconds: > 0f } enf
@@ -5213,7 +5362,8 @@ public sealed partial class TickEngine
             TerrainVertices: visibleTerrain.Count > 0 ? visibleTerrain : null,
             DamageEvents: visibleDamageEvents,
             WorldContainers: visibleWorldContainers.Count > 0 ? visibleWorldContainers : null,
-            Npcs: visibleNpcs.Count > 0 ? visibleNpcs : null);
+            Npcs: visibleNpcs.Count > 0 ? visibleNpcs : null,
+            WorldTimeOfDayHours: MathF.Round(_worldTimeOfDayHours, 2));
 
         return ruleSet.FilterSnapshot(raw);
     }
@@ -5248,7 +5398,7 @@ public sealed partial class TickEngine
             Weaver = new TechniqueWeaver(PathSignature);
         }
 
-        public ActiveSession Session { get; }
+        public ActiveSession Session { get; set; }
         public PlayerCharacter Character { get; }
         /// <summary>Copied from <see cref="Account.IsAdmin"/> at EnterWorld — visibility-only for craft book, etc.</summary>
         public bool IsAdmin { get; set; }

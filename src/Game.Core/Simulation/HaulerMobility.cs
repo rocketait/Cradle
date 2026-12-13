@@ -25,6 +25,11 @@ public static class HaulerMobilityProfiles
     public const string WaterChicken = "WaterChicken";
     public const string EarthCow = "EarthCow";
 
+    /// <summary>Soulsmith construct companion — follows, carries, and harries foes.</summary>
+    public const string SoulConstructHound = "SoulConstructHound";
+    /// <summary>Tamed sacred Wind Fox companion.</summary>
+    public const string TamedWindFox = "TamedWindFox";
+
     public static string Normalize(string? profile) =>
         string.IsNullOrWhiteSpace(profile) ? PackMule : profile.Trim();
 
@@ -128,6 +133,18 @@ public static class HaulerMobility
                 CanFollowOntoElevatedSurfaces: false,
                 FollowSpeed: 2.9f,
                 MaxOwnerElevationGap: 0.45f),
+            HaulerMobilityProfiles.SoulConstructHound => new(
+                CanUseStairs: true,
+                CanUseRamps: true,
+                CanFollowOntoElevatedSurfaces: true,
+                FollowSpeed: 4.0f,
+                MaxOwnerElevationGap: 2.2f),
+            HaulerMobilityProfiles.TamedWindFox => new(
+                CanUseStairs: true,
+                CanUseRamps: true,
+                CanFollowOntoElevatedSurfaces: true,
+                FollowSpeed: 4.4f,
+                MaxOwnerElevationGap: 2.8f),
             _ => new(
                 CanUseStairs: false,
                 CanUseRamps: false,

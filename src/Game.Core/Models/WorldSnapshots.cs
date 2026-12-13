@@ -247,6 +247,22 @@ public sealed record CraftBookSnapshot(
     bool CraftExecutionEnabled,
     bool IsAdminView = false);
 
+/// <summary>One known rune for the flat Runes page (no paper doll).</summary>
+public sealed record RuneCardSnapshot(
+    string Id,
+    string Name,
+    string Role,
+    string Description,
+    string InscribedItemId,
+    string CanonicalPointsJson,
+    float SoftGateSkillLevel,
+    bool IsKnown);
+
+/// <summary>Climb-first rune book for the flat draw UI.</summary>
+public sealed record RuneBookSnapshot(
+    IReadOnlyList<RuneCardSnapshot> Runes,
+    bool IsAdminView = false);
+
 /// <summary>
 /// One action from an equipped weapon/tool, surfaced on the 1–8 ability hotbar after bound techniques.
 /// </summary>
@@ -410,4 +426,6 @@ public sealed record WorldStateSnapshot(
     IReadOnlyList<TerrainVertexSnapshot>? TerrainVertices = null,
     IReadOnlyList<DamageEventSnapshot>? DamageEvents = null,
     IReadOnlyList<WorldContainerSnapshot>? WorldContainers = null,
-    IReadOnlyList<WorldNpcSnapshot>? Npcs = null);
+    IReadOnlyList<WorldNpcSnapshot>? Npcs = null,
+    /// <summary>In-game hour of day 0–24 (20 real minutes ≈ 1 day).</summary>
+    float WorldTimeOfDayHours = 0f);

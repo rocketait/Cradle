@@ -119,6 +119,27 @@ await using (var scope = app.Services.CreateAsyncScope())
     var seededTiles = await worldTileRepository.SeedZoneIfEmptyAsync(
         gameSettings.StartingZoneId,
         WorldMap.BuildStarterValleyTiles(gameSettings.StartingZoneId));
+    var seededFactionZoneTiles = 0;
+    foreach (var zone in SacredValleyZoneCatalog.SeedableZones)
+    {
+        var flagKey = $"StarterTilesSeeded:{zone.ZoneId}";
+        var flag = await configRepository.GetValueAsync(flagKey);
+        if (string.Equals(flag, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            continue;
+        }
+
+        var added = await worldTileRepository.SeedZoneIfEmptyAsync(
+            zone.ZoneId,
+            SacredValleyZoneCatalog.BuildZoneTiles(zone.ZoneId));
+        if (added)
+        {
+            seededFactionZoneTiles++;
+        }
+
+        await configRepository.SetValueAsync(flagKey, "true");
+    }
+
     var resourceNodesFlag = await configRepository.GetValueAsync("StarterResourceNodesSeeded");
     var seededResourceNodes = 0;
     if (!string.Equals(resourceNodesFlag, "true", StringComparison.OrdinalIgnoreCase))
@@ -201,6 +222,28 @@ await using (var scope = app.Services.CreateAsyncScope())
             VitalAuraField.BuildStarterValleySources(gameSettings.StartingZoneId));
         await configRepository.SetValueAsync("StarterAuraSourcesSeeded", "true");
     }
+
+    var seededFactionAuraZones = 0;
+    foreach (var zone in SacredValleyZoneCatalog.SeedableZones)
+    {
+        var flagKey = $"StarterAuraSourcesSeeded:{zone.ZoneId}";
+        var flag = await configRepository.GetValueAsync(flagKey);
+        if (string.Equals(flag, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            continue;
+        }
+
+        var added = await auraSourceRepository.SeedZoneIfEmptyAsync(
+            zone.ZoneId,
+            SacredValleyZoneCatalog.BuildZoneAuraSources(zone.ZoneId));
+        if (added)
+        {
+            seededFactionAuraZones++;
+        }
+
+        await configRepository.SetValueAsync(flagKey, "true");
+    }
+
     var allAuraSources = await auraSourceRepository.GetAllAsync();
     tickEngine.LoadAuraSources(allAuraSources);
 
@@ -252,18 +295,20 @@ await using (var scope = app.Services.CreateAsyncScope())
     tickEngine.LoadWorldContainers(allWorldContainers);
 
     app.Logger.LogInformation(
-        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded resource nodes: {SeededResourceNodes}, seeded extra flora: {SeededExtraFlora}, seeded sacred flora: {SeededSacredFlora}, seeded hitch posts: {SeededHitchPosts}, seeded auras: {SeededAuras}, seeded containers: {SeededContainers}, seeded craft stations: {SeededCraftStations}, seeded craft mats: {SeededCraftMats}, seeded livestock: {SeededDomesticAnimals}).",
+        "Loaded {TileCount} persistent 3D world tiles, {VertexCount} terrain vertices, {AuraSourceCount} SQL aura sources, {ItemCount} item defs, and {ContainerCount} world containers into TickEngine (seeded tiles: {SeededTiles}, seeded faction zones: {SeededFactionZones}, seeded resource nodes: {SeededResourceNodes}, seeded extra flora: {SeededExtraFlora}, seeded sacred flora: {SeededSacredFlora}, seeded hitch posts: {SeededHitchPosts}, seeded auras: {SeededAuras}, seeded faction auras: {SeededFactionAuras}, seeded containers: {SeededContainers}, seeded craft stations: {SeededCraftStations}, seeded craft mats: {SeededCraftMats}, seeded livestock: {SeededDomesticAnimals}).",
         allWorldTiles.Count,
         allTerrainVertices.Count,
         allAuraSources.Count,
         allItemDefs.Count,
         allWorldContainers.Count,
         seededTiles,
+        seededFactionZoneTiles,
         seededResourceNodes,
         seededExtraFlora,
         seededSacredFlora,
         seededHitchPosts,
         seededAuras,
+        seededFactionAuraZones,
         seededContainers,
         seededCraftStations,
         seededCraftMats,
@@ -384,6 +429,39 @@ app.MapGet("/api/accounts/{accountId:guid}/characters", async (
     return Results.Ok(characters);
 });
 
+app.MapGet("/api/affiliations", () =>
+{
+    static AffiliationDto ToDto(AffiliationDefinition def) => new(
+        def.Id,
+        def.Name,
+        def.Kind.ToString(),
+        def.PathName,
+        def.Summary,
+        def.PathGoalWeights,
+        def.SignatureTechniqueIds,
+        def.PrimaryColor,
+        def.SecondaryColor);
+
+    return Results.Ok(new
+    {
+        clans = AffiliationCatalog.Clans.Select(ToDto).ToArray(),
+        schools = AffiliationCatalog.Schools.Select(ToDto).ToArray()
+    });
+});
+
+app.MapGet("/api/zones/sacred-valley", () =>
+{
+    var zones = SacredValleyZoneCatalog.All.Select(z => new SacredValleyZoneDto(
+        z.ZoneId,
+        z.DisplayName,
+        z.Kind.ToString(),
+        z.Summary,
+        z.AffiliationId,
+        z.PrimaryAuraAspects,
+        z.ConnectedZoneIds)).ToArray();
+    return Results.Ok(zones);
+});
+
 app.MapPost("/api/characters", async (
     CreateCharacterRequest request,
     IAccountRepository accounts,
@@ -401,6 +479,19 @@ app.MapPost("/api/characters", async (
         return Results.BadRequest(new { error = "Character Name is required." });
     }
 
+    // Player create: Wei/Li/Kazan only (blank → Wei-weighted roll). Schools are mid-game joins.
+    if (!string.IsNullOrWhiteSpace(request.SchoolId))
+    {
+        return Results.BadRequest(new { error = "Schools are joined in-world — pick Wei, Li, or Kazan at create." });
+    }
+
+    if (AffiliationCatalog.ResolveStartingClanId(request.ClanId) is null &&
+        !string.IsNullOrWhiteSpace(request.ClanId) &&
+        !string.Equals(request.ClanId.Trim(), AffiliationCatalog.Ids.Clanless, StringComparison.OrdinalIgnoreCase))
+    {
+        return Results.BadRequest(new { error = $"Starting clan must be wei, li, or kazan (got '{request.ClanId}')." });
+    }
+
     var account = await accounts.GetByIdAsync(request.AccountId, ct);
     if (account is null)
     {
@@ -413,9 +504,15 @@ app.MapPost("/api/characters", async (
             request.AccountId,
             request.Name,
             settings.StartingZoneId,
+            request.ClanId,
+            schoolId: null,
             ct);
 
         return Results.Ok(created);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
     }
     catch (DuplicateNameException ex)
     {
@@ -1002,6 +1099,40 @@ adminGroup.MapPut("/characters/{characterId:guid}/cultivation", async (
         }
     }
 
+    // Admin-only Path affiliation pickers (players learn Paths from teachers in the world).
+    if (!string.IsNullOrWhiteSpace(request.ClanId))
+    {
+        var clan = AffiliationCatalog.NormalizeClanId(request.ClanId);
+        if (clan is null)
+        {
+            return Results.BadRequest(new { error = $"Unknown clan id '{request.ClanId}'." });
+        }
+
+        character.ClanId = clan;
+    }
+
+    if (request.ClearSchool)
+    {
+        character.SchoolId = null;
+    }
+    else if (!string.IsNullOrWhiteSpace(request.SchoolId))
+    {
+        if (!AffiliationCatalog.TryNormalizeSchoolId(request.SchoolId, out var school))
+        {
+            return Results.BadRequest(new { error = $"Unknown school id '{request.SchoolId}'." });
+        }
+
+        character.SchoolId = school;
+    }
+
+    if (!string.IsNullOrWhiteSpace(request.ClanId) ||
+        !string.IsNullOrWhiteSpace(request.SchoolId) ||
+        request.ClearSchool)
+    {
+        var goalJson = AffiliationCatalog.BuildPathGoalJson(character.ClanId, character.SchoolId);
+        character.EnsureActiveCore().TargetAspectRatioJson = goalJson;
+    }
+
     character.SyncMirrorsFromActiveCore();
     character.LastSeenAt = DateTime.UtcNow;
     players.MarkStateUpdated(character);
@@ -1338,6 +1469,19 @@ adminGroup.MapPut("/npcs/guard-threshold", (
 {
     tickEngine.TrySetGuardAggroThreshold(request.Threshold, out var message);
     return Results.Ok(new { message, state = tickEngine.GetNpcAdminState() });
+});
+
+adminGroup.MapPut("/npcs/world-time", (
+    WorldTimeOfDayRequest request,
+    TickEngine tickEngine) =>
+{
+    tickEngine.SetWorldTimeOfDayHours(request.Hours);
+    var hours = tickEngine.GetWorldTimeOfDayHours();
+    return Results.Ok(new
+    {
+        message = $"World time set to {hours:0.##}h (duties refreshed).",
+        state = tickEngine.GetNpcAdminState()
+    });
 });
 
 adminGroup.MapPost("/npcs/reset", (TickEngine tickEngine) =>

@@ -14,7 +14,36 @@ public sealed record UpdateTickRateRequest(int TickRatePerSecond);
 
 public sealed record ServerSettingsDto(int TickRatePerSecond, string StartingZoneId);
 
-public sealed record CreateCharacterRequest(Guid AccountId, string Name);
+public sealed record CreateCharacterRequest(
+    Guid AccountId,
+    string Name,
+    string? ClanId = null,
+    string? SchoolId = null);
+
+public sealed record AffiliationDto(
+    string Id,
+    string Name,
+    string Kind,
+    string PathName,
+    string Summary,
+    IReadOnlyDictionary<string, float> PathGoalWeights,
+    IReadOnlyList<string> SignatureTechniqueIds,
+    string PrimaryColor,
+    string SecondaryColor);
+
+public sealed record SacredValleyZoneDto(
+    string ZoneId,
+    string DisplayName,
+    string Kind,
+    string Summary,
+    string? AffiliationId,
+    IReadOnlyList<string> PrimaryAuraAspects,
+    IReadOnlyList<string> ConnectedZoneIds);
+
+public sealed record TravelZoneResult(
+    bool Success,
+    string Message,
+    PlayerCharacter? Character);
 
 public sealed record EnterWorldResult(
     bool Success,
@@ -48,4 +77,7 @@ public sealed record UpdateCultivationRequest(
     float? X = null,
     float? Y = null,
     float? Z = null,
-    bool ActivateCore = false);
+    bool ActivateCore = false,
+    string? ClanId = null,
+    string? SchoolId = null,
+    bool ClearSchool = false);

@@ -112,30 +112,16 @@
                 />
 
                 <div class="creation-section">
-                    <span class="field-label">Starting Origin</span>
-                    <div class="origin-grid">
-                        <div class="origin-card origin-selected">
-                            <div class="origin-head">
-                                <strong>Isolated Valley</strong>
-                                <span class="badge badge-ok">Unlocked</span>
-                            </div>
-                            <p class="origin-desc">StartingValley_Center &bull; 0.2x ambient Vital Aura. Default origin for Foundation legacy.</p>
-                        </div>
-                        <div class="origin-card origin-locked">
-                            <div class="origin-head">
-                                <strong>Frontier Sect</strong>
-                                <span class="badge badge-warn">Gold Legacy</span>
-                            </div>
-                            <p class="origin-desc">1.5x ambient Vital Aura. Unlocks when any character on your account reaches Gold.</p>
-                        </div>
-                        <div class="origin-card origin-locked">
-                            <div class="origin-head">
-                                <strong>Heartland Empire</strong>
-                                <span class="badge badge-warn">Lord Legacy</span>
-                            </div>
-                            <p class="origin-desc">3.0x+ ambient Vital Aura. Unlocks when your account legacy reaches Lord.</p>
-                        </div>
-                    </div>
+                    <label class="field-label" for="create-char-clan-select">Starting Clan</label>
+                    <select id="create-char-clan-select" class="compact-select">
+                        <option value="wei" selected>Wei Clan (recommended)</option>
+                        <option value="li">Li Clan</option>
+                        <option value="kazan">Kazan Clan</option>
+                    </select>
+                    <p class="origin-desc" style="margin-top:0.45rem;">
+                        Most artists begin Wei. Li and Kazan are open too. Core stays Pure — Path Goal follows your clan.
+                        Mountain schools join later via quests. Clan hearts are safer; borders and peaks grow harder.
+                    </p>
                 </div>
 
                 <div class="creation-section">
@@ -175,6 +161,14 @@
                     <span id="hud-zone-label" class="hud-zone">StartingValley_Center</span>
                 </div>
                 <div id="hud-stage-pips" class="stage-pips"></div>
+                <div class="hud-travel-row">
+                    <span id="hud-world-clock" class="badge badge-ok" title="Sacred Valley day/night">Dawn</span>
+                    <label class="field-label" for="hud-travel-select">Travel</label>
+                    <select id="hud-travel-select" class="compact-select" aria-label="Travel to connected zone">
+                        <option value="">Connected zones…</option>
+                    </select>
+                    <button type="button" id="btn-travel-zone" class="btn-secondary btn-compact" title="Travel to selected Sacred Valley zone">Go</button>
+                </div>
             </div>
 
             <div class="hud-overlay hud-controls">
@@ -184,6 +178,7 @@
                 <button type="button" id="btn-open-inventory" class="btn-secondary" title="Open Multi-Container Inventory (I)">Bag (I)</button>
                 <button type="button" id="btn-open-skills" class="btn-secondary" title="Open trade skills tree (K)">Skills (K)</button>
                 <button type="button" id="btn-open-craft" class="btn-secondary" title="Open mundane craft book (R)">Craft (R)</button>
+                <button type="button" id="btn-open-runes" class="btn-secondary" title="Open flat Runes plate (U)">Runes (U)</button>
                 <button type="button" id="btn-open-quests" class="btn-secondary" title="Open quest log (J)">Quests (J)</button>
                 <button type="button" id="btn-open-character" class="btn-primary">Character (C)</button>
                 <button type="button" id="world-leave-btn" class="btn-danger">Leave World</button>
@@ -352,6 +347,10 @@
                             <option value="Life">Life</option>
                             <option value="Sword">Sword</option>
                             <option value="Force">Force</option>
+                            <option value="Light">Light</option>
+                            <option value="Dreams">Dreams</option>
+                            <option value="Venom">Venom</option>
+                            <option value="Heat">Heat</option>
                             <option value="Pure">Pure</option>
                         </select>
                         <select id="goal-secondary-select" class="compact-select hud-purify-select" aria-label="Goal Secondary Aspect">
@@ -363,6 +362,10 @@
                             <option value="Life">Life</option>
                             <option value="Sword">Sword</option>
                             <option value="Force">Force</option>
+                            <option value="Light">Light</option>
+                            <option value="Dreams">Dreams</option>
+                            <option value="Venom">Venom</option>
+                            <option value="Heat">Heat</option>
                             <option value="Pure">Pure</option>
                         </select>
                     </div>
@@ -580,6 +583,10 @@
                                         <option value="Life">Life</option>
                                         <option value="Sword">Sword</option>
                                         <option value="Force">Force</option>
+                                        <option value="Light">Light</option>
+                                        <option value="Dreams">Dreams</option>
+                                        <option value="Venom">Venom</option>
+                                        <option value="Heat">Heat</option>
                                     </select>
                                 </div>
                                 <p id="cyc-guide-hint" class="guide-hint"></p>
@@ -658,6 +665,30 @@
                 </div>
                 <p id="craft-feedback" class="feedback"></p>
                 <div id="craft-list" class="craft-list"></div>
+            </div>
+        </div>
+
+        <!-- Flat Runes plate (no paper doll) -->
+        <div id="rune-modal" class="char-modal craft-modal hidden" role="dialog" aria-modal="true" aria-labelledby="rune-modal-title">
+            <div class="char-modal-card craft-modal-card">
+                <div class="char-modal-header">
+                    <div class="char-modal-title-group">
+                        <h2 id="rune-modal-title">Runes</h2>
+                        <span class="badge badge-muted">Flat plate · madra flow</span>
+                    </div>
+                    <div class="char-modal-header-actions">
+                        <button type="button" id="btn-refresh-runes" class="btn-secondary btn-compact">Refresh</button>
+                        <button type="button" id="btn-close-runes" class="btn-secondary btn-compact">Close</button>
+                    </div>
+                </div>
+                <p id="rune-selected-label" class="guide-hint">Select a rune</p>
+                <div id="rune-list" class="craft-list"></div>
+                <canvas id="rune-canvas" class="rune-canvas" width="320" height="240" aria-label="Flat rune drawing plate"></canvas>
+                <div class="char-modal-header-actions" style="margin-top:0.5rem;gap:0.4rem;">
+                    <button type="button" id="btn-clear-rune" class="btn-secondary btn-compact">Clear</button>
+                    <button type="button" id="btn-practice-rune" class="btn-primary btn-compact">Practice</button>
+                </div>
+                <p id="rune-feedback" class="feedback"></p>
             </div>
         </div>
 

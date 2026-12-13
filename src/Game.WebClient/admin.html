@@ -454,6 +454,10 @@
                         <option value="Life">Life</option>
                         <option value="Sword">Sword</option>
                         <option value="Force">Force</option>
+                        <option value="Light">Light</option>
+                        <option value="Dreams">Dreams</option>
+                        <option value="Venom">Venom</option>
+                        <option value="Heat">Heat</option>
                     </select>
                 </div>
 
@@ -468,6 +472,10 @@
                         <option value="Life">Life</option>
                         <option value="Sword">Sword</option>
                         <option value="Force">Force</option>
+                        <option value="Light">Light</option>
+                        <option value="Dreams">Dreams</option>
+                        <option value="Venom">Venom</option>
+                        <option value="Heat">Heat</option>
                     </select>
                 </div>
 
@@ -545,7 +553,10 @@
                 Changes apply immediately to the running simulation (climb-first; invisible quests stay anti-wiki).
             </p>
             <p id="admin-npc-message" class="feedback"></p>
-            <p class="tuning-hint">World time: <strong id="admin-npc-world-time">--</strong>h · Guard vandalism threshold
+            <p class="tuning-hint">World time: <strong id="admin-npc-world-time">--</strong>h
+                <input id="admin-npc-world-time-input" type="number" inputmode="decimal" min="0" max="23.99" step="any" value="9" style="width:4.5rem;margin:0 0.25rem;" title="In-game hour 0–24" />
+                <button type="button" id="admin-npc-world-time-save" class="btn-secondary btn-compact">Set Time</button>
+                · Guard vandalism threshold
                 <input id="admin-guard-threshold" type="number" inputmode="decimal" min="1" max="500" step="any" value="55" style="width:5rem;margin:0 0.35rem;" />
                 <button type="button" id="admin-guard-threshold-save" class="btn-secondary btn-compact">Save</button>
             </p>

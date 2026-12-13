@@ -14,9 +14,18 @@ public static class InventoryRules
 
     /// <summary>
     /// Starter SQL item definitions seeded once on a brand-new database (<c>dbo.ItemDefinitions</c>).
-    /// Covers Tiny/Small (Pockets), Medium (Backpack/Soulspace), and Large/Huge (Hands/Cart/Chest) items.
+    /// Covers Tiny/Small (Pockets), Medium (Backpack/Soulspace), and Large/Huge (Hands/Cart/Chest) items,
+    /// plus rune / soulsmith MVP catalogs.
     /// </summary>
-    public static IReadOnlyList<ItemDefinition> BuildStarterItemDefinitions() =>
+    public static IReadOnlyList<ItemDefinition> BuildStarterItemDefinitions()
+    {
+        var items = new List<ItemDefinition>(BuildCoreStarterItemDefinitions());
+        items.AddRange(RuneCatalog.BuildItemDefinitions());
+        items.AddRange(SoulsmithCatalog.BuildItemDefinitions());
+        return items;
+    }
+
+    private static IReadOnlyList<ItemDefinition> BuildCoreStarterItemDefinitions() =>
     [
         // --- Tiny & Small (ideal for Pockets!) ---
         new ItemDefinition
@@ -78,6 +87,32 @@ public static class InventoryRules
             EmittedAuraStrength = 0.2f,
             IconGlyph = "💧",
             ColorHex = "#60a5fa"
+        },
+        new ItemDefinition
+        {
+            Id = "white-fox-primer",
+            Name = "White Fox Primer",
+            Description = "Margin notes on Foxfire Flash. Deliver to a Wei teacher for the lesson — not a complete weave.",
+            Category = "Book",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.35f,
+            MaxStack = 5,
+            IconGlyph = "📖",
+            ColorHex = "#c4b5fd"
+        },
+        new ItemDefinition
+        {
+            Id = "still-water-margin",
+            Name = "Still Water Margin Notes",
+            Description = "Found cycling notes. Festival Veilwright Sera unlocks Still Water when you return them.",
+            Category = "Book",
+            SizeCategory = ItemSizeCategories.Small,
+            Bulk = 2,
+            Weight = 0.30f,
+            MaxStack = 5,
+            IconGlyph = "📘",
+            ColorHex = "#93c5fd"
         },
         new ItemDefinition
         {
@@ -1669,6 +1704,8 @@ public static class InventoryRules
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "ancient-sword-rack", Quantity = 1, SlotIndex = 3, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "lowgrade-scale", Quantity = 25, SlotIndex = 4, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "orus-fruit", Quantity = 4, SlotIndex = 5, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "white-fox-primer", Quantity = 1, SlotIndex = 27, UpdatedAt = now },
+            new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "still-water-margin", Quantity = 1, SlotIndex = 28, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "iron-spear", Quantity = 1, SlotIndex = 6, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = "quarry-pickaxe", Quantity = 1, SlotIndex = 7, UpdatedAt = now },
             new InventoryItem { Id = Guid.NewGuid(), ContainerId = chest.Id, ItemDefinitionId = ResourceDropRules.IronHammerId, Quantity = 1, SlotIndex = 8, UpdatedAt = now },

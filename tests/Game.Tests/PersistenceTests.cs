@@ -1,5 +1,6 @@
 using Game.Core.Exceptions;
 using Game.Core.Models;
+using Game.Core.Simulation;
 using Game.Persistence;
 using Game.Persistence.Repositories;
 using Game.Persistence.WriteBehind;
@@ -20,7 +21,10 @@ public sealed class PersistenceTests
         var playerRepo = new PlayerRepository(factory, buffer);
 
         var account = await accountRepo.CreateAccountAsync("SacredArtist");
-        var character = await playerRepo.CreateCharacterAsync(account.Id, "Yerin");
+        var character = await playerRepo.CreateCharacterAsync(
+            account.Id,
+            "Yerin",
+            clanId: AffiliationCatalog.Ids.Wei);
 
         // Verify immediate visibility in a fresh DbContext without flushing the write-behind queue.
         await using var verifyDb = await factory.CreateDbContextAsync();
@@ -34,7 +38,8 @@ public sealed class PersistenceTests
         Assert.NotNull(storedCharacter);
         Assert.Equal("Yerin", storedCharacter!.Name);
         Assert.Equal("Foundation", storedCharacter.Stage);
-        Assert.Equal("StartingValley_Center", storedCharacter.ZoneId);
+        Assert.Equal(AffiliationCatalog.Ids.Wei, storedCharacter.ClanId);
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, storedCharacter.ZoneId);
         Assert.Equal(1, storedCharacter.Version);
     }
 
@@ -155,6 +160,39 @@ public sealed class PersistenceTests
             playerRepo.CreateCharacterAsync(firstAccount.Id, "orthos"));
         await Assert.ThrowsAsync<DuplicateNameException>(() =>
             playerRepo.CreateCharacterAsync(secondAccount.Id, "  ORTHOS "));
+    }
+
+    [Fact]
+    public async Task WriteBehindBuffer_PersistsClanSchoolReputationAndTeachUnlocks()
+    {
+        var factory = new InMemoryGameDbContextFactory();
+        var buffer = new CharacterWriteBehindBuffer(factory, NullLogger<CharacterWriteBehindBuffer>.Instance);
+        var accountRepo = new AccountRepository(factory, buffer);
+        var playerRepo = new PlayerRepository(factory, buffer);
+
+        var account = await accountRepo.CreateAccountAsync("PathJoiner");
+        var created = await playerRepo.CreateCharacterAsync(account.Id, "PathJoinerChar", clanId: AffiliationCatalog.Ids.Wei);
+        Assert.Equal(AffiliationCatalog.Ids.Wei, created.ClanId);
+
+        created.ClanId = AffiliationCatalog.Ids.Clanless;
+        created.SchoolId = AffiliationCatalog.Ids.HeavensGlory;
+        created.FactionReputationJson = """{"wei":12,"heavens-glory":30}""";
+        created.UnlockedTeachIdsJson = """["wei-foxfire-flash"]""";
+        created.EnsureActiveCore().TargetAspectRatioJson =
+            AffiliationCatalog.BuildPathGoalJson(created.ClanId, created.SchoolId);
+
+        playerRepo.MarkStateUpdated(created);
+        await playerRepo.FlushCharacterAsync(created.Id);
+
+        var freshBuffer = new CharacterWriteBehindBuffer(factory, NullLogger<CharacterWriteBehindBuffer>.Instance);
+        var freshRepo = new PlayerRepository(factory, freshBuffer);
+        var reloaded = await freshRepo.GetByIdAsync(created.Id);
+
+        Assert.NotNull(reloaded);
+        Assert.Equal(AffiliationCatalog.Ids.Clanless, reloaded!.ClanId);
+        Assert.Equal(AffiliationCatalog.Ids.HeavensGlory, reloaded.SchoolId);
+        Assert.Contains("heavens-glory", reloaded.FactionReputationJson, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("wei-foxfire-flash", reloaded.UnlockedTeachIdsJson, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

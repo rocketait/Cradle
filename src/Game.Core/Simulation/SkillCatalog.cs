@@ -19,6 +19,7 @@ public static class SkillCatalog
         public const string StoneCutting = "stone-cutting";
         public const string Repairing = "repairing";
         public const string Blacksmithing = "blacksmithing";
+        public const string Soulsmithing = "soulsmithing";
         public const string Farming = "farming";
         public const string Hunting = "hunting";
         public const string Cooking = "cooking";
@@ -27,6 +28,7 @@ public static class SkillCatalog
         public const string Riding = "riding";
         public const string Tailoring = "tailoring";
         public const string ManaManipulation = "mana-manipulation";
+        public const string RuneCrafting = "rune-crafting";
 
         // Combat
         public const string Fighting = "fighting";
@@ -76,6 +78,10 @@ public static class SkillCatalog
         new(Ids.Blacksmithing, "Blacksmithing", Ids.Mining,
             "Forging tools and shaping scrap metal. Mundane crafts only — not Soulsmithing.",
             SkillEffectFlags.Speed | SkillEffectFlags.Quality, SoftGateLevel: 1f, SortOrder: 90),
+        new(Ids.Soulsmithing, "Soulsmithing", Ids.Blacksmithing,
+            "Binding technique forms, dead matter, and madra gems into tools, prosthetics, and construct pets.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Quality, SoftGateLevel: 3f,
+            RevealRequiresParentLevel: 5f, SortOrder: 92),
 
         new(Ids.Farming, "Farming", Ids.Digging,
             "Planting seeds, tilling soil, and reaping grain. Soft gates planting casts; does not rewrite cultivation.",
@@ -122,6 +128,9 @@ public static class SkillCatalog
         new(Ids.ManaManipulation, "Mana Manipulation", null,
             "How readily you settle new techniques into your spirit. Soft Madra-cost relief only — does not rewrite technique tables.",
             SkillEffectFlags.None, SoftGateLevel: 1f, IsSacredArtsMirror: true, SortOrder: 200),
+        new(Ids.RuneCrafting, "Rune Crafting", Ids.ManaManipulation,
+            "Drawing madra glyphs on a flat plate — keep-away, straighten, linking seals for soulsmithing.",
+            SkillEffectFlags.Speed | SkillEffectFlags.Quality, SoftGateLevel: 1f, SortOrder: 205),
         new(Ids.MadraRegen, "Madra Regen", null,
             "Passive core recovery from cycling practice. Small skill ceiling — Wellspring and elixirs matter more.",
             SkillEffectFlags.None, SoftGateLevel: 1f, SortOrder: 210),
@@ -158,6 +167,8 @@ public static class SkillCatalog
         new(SkillActionKinds.CraftFood, Ids.Cooking, Difficulty: 1.15f, DefaultCastSeconds: 3.2f),
         new(SkillActionKinds.CraftPotion, Ids.Alchemy, Difficulty: 1.25f, DefaultCastSeconds: 3.6f),
         new(SkillActionKinds.CraftCloth, Ids.Tailoring, Difficulty: 1.2f, DefaultCastSeconds: 3.4f),
+        new(SkillActionKinds.CraftRune, Ids.RuneCrafting, Difficulty: 1.15f, DefaultCastSeconds: 2.8f),
+        new(SkillActionKinds.CraftSoulsmith, Ids.Soulsmithing, Difficulty: 1.35f, DefaultCastSeconds: 4.2f),
         new(SkillActionKinds.SetTrap, Ids.Trapping, Difficulty: 1.1f, DefaultCastSeconds: 2.4f),
         new(SkillActionKinds.RideMount, Ids.Riding, Difficulty: 1.05f, DefaultCastSeconds: 1.8f),
         new(SkillActionKinds.RepairWood, Ids.Repairing, Difficulty: 1.1f, DefaultCastSeconds: ResourceDropRules.DefaultRepairCastSeconds),

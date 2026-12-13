@@ -53,7 +53,7 @@ public static class NpcCatalog
             Schedule:
             [
                 new NpcScheduleEntry(6f, 20f, NpcDutyKinds.Idle, 4.5f, 1.2f),
-                new NpcScheduleEntry(20f, 6f, NpcDutyKinds.Idle, 5.5f, -3.5f)
+                new NpcScheduleEntry(20f, 6f, NpcDutyKinds.Sleep, 4.5f, 1.2f)
             ],
             Greeting: "The valley is quiet these days. Kindness still matters, even when no one is watching.",
             IconGlyph: "👵",
@@ -77,7 +77,7 @@ public static class NpcCatalog
             Schedule:
             [
                 new NpcScheduleEntry(5f, 18f, NpcDutyKinds.Farm, 0.5f, 3.5f),
-                new NpcScheduleEntry(18f, 5f, NpcDutyKinds.Idle, 1.5f, 2.5f)
+                new NpcScheduleEntry(18f, 5f, NpcDutyKinds.Sleep, 1.5f, 2.5f)
             ],
             Greeting: "Soil remembers patience. So should Sacred Artists.",
             IconGlyph: "🧑‍🌾",
@@ -101,7 +101,7 @@ public static class NpcCatalog
             Schedule:
             [
                 new NpcScheduleEntry(7f, 19f, NpcDutyKinds.Craft, 13.5f, -4.5f),
-                new NpcScheduleEntry(19f, 7f, NpcDutyKinds.Idle, 10.5f, -3.5f)
+                new NpcScheduleEntry(19f, 7f, NpcDutyKinds.Sleep, 13.5f, -4.5f)
             ],
             Greeting: "Stations make honest work faster. Hands still teach the craft.",
             IconGlyph: "🛠️",
@@ -150,7 +150,7 @@ public static class NpcCatalog
             Schedule:
             [
                 new NpcScheduleEntry(7f, 21f, NpcDutyKinds.Shop, 12.5f, -1.5f),
-                new NpcScheduleEntry(21f, 7f, NpcDutyKinds.Idle, 9.5f, -3.5f)
+                new NpcScheduleEntry(21f, 7f, NpcDutyKinds.Sleep, 12.5f, -1.5f)
             ],
             Greeting: "Scales for goods, goods for scales. Fair trade keeps the valley fed.",
             IconGlyph: "🏪",
@@ -215,6 +215,12 @@ public static class NpcCatalog
         CurrentDuty = NpcDutyKinds.Idle,
         TargetX = def.HomeX,
         TargetY = def.HomeY,
-        TargetZ = def.HomeZ
+        TargetZ = def.HomeZ,
+        TeachRecipeIds = def.TeachRecipeIds ?? Array.Empty<string>(),
+        TeachTechniqueIds = def.TeachTechniqueIds ?? Array.Empty<string>(),
+        TeachCyclingIds = def.TeachCyclingIds ?? Array.Empty<string>(),
+        TeachClanId = def.TeachClanId,
+        TeachSchoolId = def.TeachSchoolId,
+        TeachFeeScales = def.TeachFeeScales
     };
 }
