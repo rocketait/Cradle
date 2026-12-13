@@ -170,10 +170,16 @@ public class SacredValleyFactionsTests
         var kazanTiles = SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Kazan);
         Assert.Equal(kazanTiles.Count, SacredValleyZoneCatalog.BuildKazanVillage().Count);
         Assert.All(kazanTiles, t => Assert.Equal(SacredValleyZoneCatalog.Ids.Kazan, t.ZoneId));
-        // Compact mine village — denser than Li camp, still far below Wei forest ring.
+        // Mountain mine dugouts — denser than Li camp, still below Wei forest ring.
         Assert.True(kazanTiles.Count > liTiles.Count);
         Assert.True(weiTiles.Count > kazanTiles.Count + 50);
-        Assert.Contains(kazanTiles, t => t.TileX == -2 && t.TileY == 4 && WorldTileTypes.IsFloor(t.TileType));
+        Assert.Contains(kazanTiles, t =>
+            t.TileX == -2 && t.TileY == 4 && t.TileType == WorldTileTypes.StoneFloor);
+        Assert.Contains(kazanTiles, t =>
+            t.TileX == -8 && t.TileY == 0 && t.TileType == WorldTileTypes.StoneFloor); // main adit
+        Assert.Contains(kazanTiles, t =>
+            t.TileX == -11 && t.TileY == 0 && t.TileType == WorldTileTypes.StoneFloor); // Heartstone
+        Assert.Contains(kazanTiles, t => t.Z >= 0.9f && t.TileType == WorldTileTypes.StoneWall); // cliff mass
         Assert.Contains(kazanTiles, t => WorldTileTypes.IsNaturalProp(t.TileType));
         Assert.NotEmpty(SacredValleyZoneCatalog.BuildKazanVillagePads());
 
@@ -186,27 +192,28 @@ public class SacredValleyFactionsTests
     }
 
     [Fact]
-    public void KazanVillage_PadsFlatten_AndCottageDoorsAreStandable()
+    public void KazanVillage_PadsFlatten_AndMineDugoutsAreStandable()
     {
         var map = new WorldMap();
         map.LoadTiles(SacredValleyZoneCatalog.BuildKazanVillage());
         map.LoadTerrainVertices(SacredValleyZoneCatalog.BuildKazanVillagePads());
         const string zone = SacredValleyZoneCatalog.Ids.Kazan;
 
-        // Mira cottage door (-2,5) and interior (-2,4) share one pad Z.
+        // Mira dugout door (-2,5) and interior (-2,4) share pad Z 0.
         Assert.True(map.CanStandAt(zone, -1.5f, 5.5f, 0f, out var doorZ));
         Assert.True(map.CanStandAt(zone, -1.5f, 4.5f, doorZ, out var insideZ));
         Assert.True(MathF.Abs(insideZ - doorZ) <= WorldMap.MaxStepHeight);
 
-        // Heartstone hall north door mid (~5,-4) into teach floor.
-        Assert.True(map.CanStandAt(zone, 5.5f, -3.5f, 0f, out var hallDoorZ));
-        Assert.True(map.CanStandAt(zone, 5.5f, -5.5f, hallDoorZ, out var hallInsideZ));
-        Assert.True(MathF.Abs(hallInsideZ - hallDoorZ) <= WorldMap.MaxStepHeight);
+        // Plaza → adit mouth → gallery → Heartstone chamber.
+        Assert.True(map.CanStandAt(zone, -3.5f, 0.5f, 0f, out var mouthZ));
+        Assert.True(map.CanStandAt(zone, -8.5f, 0.5f, mouthZ, out var galleryZ));
+        Assert.True(map.CanStandAt(zone, -10.5f, 0.5f, galleryZ, out var heartZ));
+        Assert.True(MathF.Abs(heartZ - mouthZ) <= WorldMap.MaxStepHeight);
 
-        // Pad vertices pin Mira footprint flat.
-        var padZ = SacredValleyZoneCatalog.ResolveKazanPadZ(-2, 5);
-        Assert.Equal(padZ, map.GetTerrainVertexZ(zone, -2, 5));
-        Assert.Equal(padZ, map.GetTerrainVertexZ(zone, -1, 4));
+        // Flat dugout pads; raised mountain mass outside the cut.
+        Assert.Equal(0f, map.GetTerrainVertexZ(zone, -2, 5));
+        Assert.Equal(0f, map.GetTerrainVertexZ(zone, -1, 4));
+        Assert.True(map.GetTerrainVertexZ(zone, -13, 6) >= 1f);
     }
 
     [Fact]

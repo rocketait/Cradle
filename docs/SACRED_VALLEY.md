@@ -87,7 +87,7 @@ Home spawn: `ResolveHomeZoneId(clanId, schoolId)` → school peak if set, else c
 
 - `BuildZoneTiles` / `BuildZoneAuraSources` for every zone except the legacy center (already seeded).
 - **Wei** uses `BuildWeiVillage` (flag `WeiVillageV5Seeded`).
-- **Kazan** uses compact `BuildKazanVillage` + flattened `BuildKazanVillagePads` terrain vertices (flag `KazanVillageV1Seeded`) so cottage/hall doors sit on level pads — does not reseed Wei/Li.
+- **Kazan** uses mountain-cut `BuildKazanVillage` (plaza + west adit, dugout/cave homes, forge & Heartstone chambers) + `BuildKazanVillagePads` (flat gallery floors, raised cliff mass; flag `KazanVillageV2Seeded`) — does not reseed Wei/Li.
 - Other clan/school zones also get cottage floors via `SacredValleyNpcCatalog.BuildSettlementHomes`.
 - Seed once behind the usual starter flags; SQL remains authoritative after.
 

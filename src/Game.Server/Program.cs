@@ -200,8 +200,8 @@ await using (var scope = app.Services.CreateAsyncScope())
         await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Wei}", "true");
     }
 
-    // One-shot Kazan mine village + flattened building pads (does not touch Wei/Li tiles).
-    var kazanVillageFlag = await configRepository.GetValueAsync("KazanVillageV1Seeded");
+    // One-shot Kazan mountain mine + dugouts + flattened pads (does not touch Wei/Li tiles).
+    var kazanVillageFlag = await configRepository.GetValueAsync("KazanVillageV2Seeded");
     if (!string.Equals(kazanVillageFlag, "true", StringComparison.OrdinalIgnoreCase))
     {
         await worldTileRepository.DeleteByZoneAsync(SacredValleyZoneCatalog.Ids.Kazan);
@@ -210,6 +210,7 @@ await using (var scope = app.Services.CreateAsyncScope())
             SacredValleyZoneCatalog.BuildKazanVillage());
         await worldTileRepository.UpsertTerrainVerticesAsync(
             SacredValleyZoneCatalog.BuildKazanVillagePads());
+        await configRepository.SetValueAsync("KazanVillageV2Seeded", "true");
         await configRepository.SetValueAsync("KazanVillageV1Seeded", "true");
         await configRepository.SetValueAsync($"StarterTilesSeeded:{SacredValleyZoneCatalog.Ids.Kazan}", "true");
     }

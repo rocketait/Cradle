@@ -137,19 +137,19 @@ public static class SacredValleyNpcCatalog
             "Eat from the family chest, then dip the bowl of madra — your type comes before Venom coils.",
             quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.LiMadraBowlId)),
 
-        // --- Kazan Clan (W mines — compact village around mine plaza) ---
+        // --- Kazan Clan (W — dugouts + mine gallery into Mount Venture) ---
         Teacher(
             KazanCrafterId, "kazan-crafter-orepit", "Orepit Jor", NpcRoles.CrafterTeacher,
-            SacredValleyZoneCatalog.Ids.Kazan, homeX: -7f, homeY: -1f, teachX: 7f, teachY: -1.5f,
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: -8f, homeY: -2f, teachX: -9.5f, teachY: -4f,
             "#b45309", "⛏️",
-            "Venture stone remembers hammers. Forge patterns stay in the mountain unless I share them.",
+            "We sleep in the stone we work. Forge patterns stay in the mountain unless I share them.",
             recipes: ["combine-hafted-spear", "combine-hafted-cleaver"],
             techniques: null, cycling: null, clanId: null, schoolId: null),
         Teacher(
             KazanTeacherId, "kazan-teacher-heartstone", "Heartstone Elder Brann", NpcRoles.SacredArtsTeacher,
-            SacredValleyZoneCatalog.Ids.Kazan, homeX: -7f, homeY: 2f, teachX: 5.5f, teachY: -6f,
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: -8f, homeY: 2f, teachX: -10.5f, teachY: 0f,
             "#92400e", "🪨",
-            "Mountain's Heart is Earth through bone. Dip Mira's bowl, walk your type line, tithe ore — then ask for a hammer lesson.",
+            "Mountain's Heart is Earth through bone — dugouts and deep galleries. Dip Mira's bowl, walk your type, tithe ore, then the hammer lesson.",
             recipes: null,
             techniques:
             [
@@ -163,7 +163,7 @@ public static class SacredValleyNpcCatalog
             KazanVillagerId, "kazan-villager-mira", "Mira Kazan",
             SacredValleyZoneCatalog.Ids.Kazan, homeX: -2f, homeY: 4f, workX: 0f, workY: 1f,
             "#fdba74",
-            "Family chest holds trail bread and flasks. Dip the bowl of madra, then follow your type before Brann's tithe.",
+            "Family dugout holds the chest and the bowl. Eat, dip madra, then follow your type before Brann's tithe in the Heartstone chamber.",
             quests: QuestCatalog.FamilyStarterQuestIds(QuestCatalog.KazanMadraBowlId)),
         new NpcDefinition(
             Id: KazanGateWatchId,
@@ -173,7 +173,7 @@ public static class SacredValleyNpcCatalog
             ZoneId: SacredValleyZoneCatalog.Ids.Kazan,
             HomeX: 0f,
             HomeY: 8f,
-            HomeZ: GroundZ(SacredValleyZoneCatalog.Ids.Kazan, 0f, 8f),
+            HomeZ: 0f,
             MaxHealth: 115f,
             IsHostile: false,
             CanTalk: true,
@@ -182,29 +182,29 @@ public static class SacredValleyNpcCatalog
             OfferedQuestIds: [],
             Schedule:
             [
-                new NpcScheduleEntry(6f, 14f, NpcDutyKinds.GuardPost, 0f, 8.5f, GroundZ(SacredValleyZoneCatalog.Ids.Kazan, 0f, 8.5f)),
-                new NpcScheduleEntry(14f, 22f, NpcDutyKinds.Patrol, -5f, 0f, GroundZ(SacredValleyZoneCatalog.Ids.Kazan, -5f, 0f)),
-                new NpcScheduleEntry(22f, 6f, NpcDutyKinds.Sleep, 0f, 8f, GroundZ(SacredValleyZoneCatalog.Ids.Kazan, 0f, 8f))
+                new NpcScheduleEntry(6f, 14f, NpcDutyKinds.GuardPost, 0f, 8.5f, 0f),
+                new NpcScheduleEntry(14f, 22f, NpcDutyKinds.Patrol, -4f, 0f, 0f),
+                new NpcScheduleEntry(22f, 6f, NpcDutyKinds.Sleep, 0f, 8f, 0f)
             ],
-            Greeting: "Plaza south, Venture road north. Don't leave cottage doors half-buried in slope — pads are cut for a reason.",
+            Greeting: "Plaza in the cut, adit west into Venture, road north. Homes are dug into the mountain — mind the mouth lintel.",
             IconGlyph: "🛡️",
             ColorHex: "#b45309"),
         Villager(
             KazanAuntId, "kazan-villager-ressa", "Aunt Stonekettle Ressa",
-            SacredValleyZoneCatalog.Ids.Kazan, homeX: -6f, homeY: 5f, workX: -2f, workY: 0f,
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: -7f, homeY: 5f, workX: -2f, workY: 0f,
             "#f59e0b",
-            "Stew for miners, tea for kids. Mira keeps the bowl; I keep the pot."),
+            "Stew for miners in a rock kitchen. Mira keeps the bowl; I keep the pot warm against the stone."),
         Villager(
             KazanCousinId, "kazan-villager-tam", "Cousin Tam the Ore-Sorter",
-            SacredValleyZoneCatalog.Ids.Kazan, homeX: 2f, homeY: 6f, workX: 6f, workY: 1f,
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: 2f, homeY: 6f, workX: 5f, workY: 0f,
             "#d97706",
-            "Sort grit from heartstone. Bring me a stone chip if you want something to do with your hands.",
+            "Sort grit from heartstone at the yard. Bring me a stone chip if you want something to do with your hands.",
             quests: ["kazan-sort-ore"]),
         Villager(
             KazanApprenticeId, "kazan-villager-pell", "Apprentice Pell",
-            SacredValleyZoneCatalog.Ids.Kazan, homeX: 6f, homeY: 3f, workX: -5f, workY: -1f,
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: 5f, homeY: 3f, workX: -1f, workY: -4f,
             "#fbbf24",
-            "Orepit says practice the posts before the forge. Brann says practice the bowl before the posts."),
+            "Bunk in the east bank dugout. Practice the south niches, then Orepit's forge spur — bowl first, always."),
 
         // --- Heaven's Glory (Mt Samara) ---
         Teacher(
