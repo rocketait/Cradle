@@ -417,6 +417,7 @@ const characterRoster = byId<HTMLElement>("character-roster");
 // Character Creation elements
 const createCharacterForm = byId<HTMLFormElement>("create-character-form");
 const createCharNameInput = byId<HTMLInputElement>("create-char-name-input");
+const createCharClanSelect = byId<HTMLSelectElement>("create-char-clan-select");
 const createCharMessage = byId<HTMLParagraphElement>("create-char-message");
 const backToRosterButton = byId<HTMLButtonElement>("back-to-roster-btn");
 const cancelCreateCharButton = byId<HTMLButtonElement>("cancel-create-char-btn");
@@ -1864,8 +1865,10 @@ async function handleCreateCharacterSubmit(): Promise<void> {
 
     try {
         // Players always start clanless Pure in the basin; Paths come from teachers.
-        const created = await createCharacter(state.currentAccount.id, name, "clanless", null);
+        const clanId = createCharClanSelect.value || "wei";
+        const created = await createCharacter(state.currentAccount.id, name, clanId, null);
         createCharNameInput.value = "";
+        createCharClanSelect.value = "wei";
         setFeedback(rosterMessage, `Created "${created.name}" in ${created.zoneId}. Seek teachers for Paths.`);
         navigateTo("character-select");
         await refreshCharacters();

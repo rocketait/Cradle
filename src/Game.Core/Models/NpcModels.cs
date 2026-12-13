@@ -92,7 +92,9 @@ public sealed record NpcDefinition(
     IReadOnlyList<string>? TeachTechniqueIds = null,
     IReadOnlyList<string>? TeachCyclingIds = null,
     string? TeachClanId = null,
-    string? TeachSchoolId = null);
+    string? TeachSchoolId = null,
+    /// <summary>Lowgrade Scales fee for technique/cycling Learn offers (0 = quest/unlock only).</summary>
+    int TeachFeeScales = 0);
 
 /// <summary>Live in-memory NPC simulated inside <c>TickEngine</c>.</summary>
 public sealed class NpcActor
@@ -140,6 +142,7 @@ public sealed class NpcActor
     public IReadOnlyList<string> TeachCyclingIds { get; set; } = Array.Empty<string>();
     public string? TeachClanId { get; set; }
     public string? TeachSchoolId { get; set; }
+    public int TeachFeeScales { get; set; }
     public ChunkCoord Chunk => ChunkCoord.FromPosition(X, Y);
 
     public WorldNpcSnapshot ToSnapshot() => new(
@@ -204,7 +207,13 @@ public sealed record QuestDefinition(
     int RewardQuantity,
     int RewardScales,
     bool IsInvisible,
-    string CompletionMessage);
+    string CompletionMessage,
+    string? RewardReputationFactionId = null,
+    int RewardReputationAmount = 0,
+    IReadOnlyList<string>? RewardTechniqueIds = null,
+    IReadOnlyList<string>? RewardCyclingIds = null,
+    string? RewardUnlockTeachId = null,
+    string? UnlocksFactionJoinId = null);
 
 /// <summary>Persisted per-character quest row inside <c>QuestProgressJson</c>.</summary>
 public sealed class PlayerQuestProgress
@@ -254,7 +263,9 @@ public sealed record NpcTeachOfferSnapshot(
     string Id,
     string Label,
     string Summary,
-    bool AlreadyKnown);
+    bool AlreadyKnown,
+    int FeeScales = 0,
+    string? LockedReason = null);
 
 public sealed record NpcInteractResult(
     bool Success,

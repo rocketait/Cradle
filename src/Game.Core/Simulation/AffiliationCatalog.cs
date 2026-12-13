@@ -224,6 +224,50 @@ public static class AffiliationCatalog
     public static bool IsValidSchoolId(string? id) =>
         string.IsNullOrWhiteSpace(id) || Get(id) is { Kind: AffiliationKind.School };
 
+    /// <summary>Clans available at character create (schools join mid-game).</summary>
+    public static IReadOnlyList<string> StartingClanIds { get; } = [Ids.Wei, Ids.Li, Ids.Kazan];
+
+    /// <summary>Relative weights: Wei-heavy, Li/Kazan still selectable.</summary>
+    public static IReadOnlyDictionary<string, int> StartingClanWeights { get; } =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            [Ids.Wei] = 70,
+            [Ids.Li] = 15,
+            [Ids.Kazan] = 15
+        };
+
+    public static bool IsStartingClan(string? clanId) =>
+        !string.IsNullOrWhiteSpace(clanId) &&
+        StartingClanIds.Any(id => string.Equals(id, clanId.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Resolves create-time clan: explicit Wei/Li/Kazan kept; blank/clanless rolls Wei-weighted;
+    /// other clans rejected (null).
+    /// </summary>
+    public static string? ResolveStartingClanId(string? requestedClanId, Random? rng = null)
+    {
+        if (!string.IsNullOrWhiteSpace(requestedClanId) &&
+            !string.Equals(requestedClanId.Trim(), Ids.Clanless, StringComparison.OrdinalIgnoreCase))
+        {
+            return IsStartingClan(requestedClanId) ? NormalizeClanId(requestedClanId) : null;
+        }
+
+        rng ??= Random.Shared;
+        var total = StartingClanWeights.Values.Sum();
+        var roll = rng.Next(0, Math.Max(1, total));
+        var cursor = 0;
+        foreach (var id in StartingClanIds)
+        {
+            cursor += StartingClanWeights[id];
+            if (roll < cursor)
+            {
+                return id;
+            }
+        }
+
+        return Ids.Wei;
+    }
+
     /// <summary>
     /// Normalizes clan selection. Null/blank → clanless. Invalid ids return null (caller should reject).
     /// </summary>

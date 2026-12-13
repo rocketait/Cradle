@@ -220,6 +220,7 @@ public static class NpcCatalog
         TeachTechniqueIds = def.TeachTechniqueIds ?? Array.Empty<string>(),
         TeachCyclingIds = def.TeachCyclingIds ?? Array.Empty<string>(),
         TeachClanId = def.TeachClanId,
-        TeachSchoolId = def.TeachSchoolId
+        TeachSchoolId = def.TeachSchoolId,
+        TeachFeeScales = def.TeachFeeScales
     };
 }

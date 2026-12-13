@@ -102,8 +102,21 @@ public sealed class PlayerCharacter
 
     /// <summary>
     /// Optional mountain school affiliation id (<c>heavens-glory</c> / <c>golden-sword</c> / <c>fallen-leaf</c> / <c>holy-wind</c>).
+    /// When set, school is the single primary faction and <see cref="ClanId"/> is forced clanless.
     /// </summary>
     public string? SchoolId { get; set; }
+
+    /// <summary>
+    /// JSON object of Sacred Valley faction id → reputation
+    /// (e.g. <c>{"wei":12,"heavens-glory":5}</c>). Enables return/switch after leaving a primary.
+    /// </summary>
+    public string FactionReputationJson { get; set; } = "{}";
+
+    /// <summary>
+    /// JSON array of teach-unlock keys (technique/cycling ids or primers) from quests/books
+    /// that gate <c>LearnFromNpc</c> lessons.
+    /// </summary>
+    public string UnlockedTeachIdsJson { get; set; } = "[]";
 
     // --- Per-Character Cultivation Stats & Multipliers ---
 
@@ -327,6 +340,8 @@ public sealed class PlayerCharacter
         ResonanceSeed = ResonanceSeed,
         ClanId = ClanId,
         SchoolId = SchoolId,
+        FactionReputationJson = FactionReputationJson,
+        UnlockedTeachIdsJson = UnlockedTeachIdsJson,
         CoreSwingThreshold = CoreSwingThreshold,
         OverchargeLimitRatio = OverchargeLimitRatio,
         UnderchargeLimitRatio = UnderchargeLimitRatio,

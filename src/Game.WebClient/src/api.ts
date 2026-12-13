@@ -99,7 +99,7 @@ export async function createCharacter(
     const response = await fetch("/api/characters", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accountId, name, clanId: clanId ?? "clanless", schoolId: schoolId || null })
+        body: JSON.stringify({ accountId, name, clanId: clanId ?? "wei", schoolId: schoolId || null })
     });
     return parseJsonOrThrow<PlayerCharacterDto>(response);
 }

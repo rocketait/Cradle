@@ -243,6 +243,42 @@ public static class SacredValleyZoneCatalog
     }
 
     /// <summary>
+    /// Relative danger vs clan hearts (1.0 = basin baseline).
+    /// Easiest in clan centers; harder toward borders, school peaks, and outer connectors.
+    /// </summary>
+    public static float GetDangerMultiplier(string? zoneId)
+    {
+        var def = Get(zoneId);
+        if (def is null)
+        {
+            return 1f;
+        }
+
+        return def.Kind switch
+        {
+            SacredValleyZoneKind.Clan => 0.85f,
+            SacredValleyZoneKind.Basin => 1.0f,
+            SacredValleyZoneKind.Festival => 1.05f,
+            SacredValleyZoneKind.Border => 1.25f,
+            SacredValleyZoneKind.School => 1.4f,
+            _ => 1f
+        };
+    }
+
+    public static string DescribeDangerTier(string? zoneId)
+    {
+        var mult = GetDangerMultiplier(zoneId);
+        return mult switch
+        {
+            <= 0.9f => "Clan heart (safer)",
+            <= 1.02f => "Basin roads",
+            <= 1.1f => "Gathering grounds",
+            <= 1.3f => "Border skirmish",
+            _ => "School peaks / wild approaches"
+        };
+    }
+
+    /// <summary>
     /// Home zone for a new character: school peak if chosen, else clan lands, else central basin.
     /// </summary>
     public static string ResolveHomeZoneId(string? clanId, string? schoolId)

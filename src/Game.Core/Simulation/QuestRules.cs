@@ -138,7 +138,7 @@ public static class QuestRules
         row.Status = QuestStatuses.Completed;
         QuestCatalog.SaveRow(character, row);
 
-        GrantRewards(def, tryGrantItem, tryGrantScales);
+        GrantRewards(character, def, tryGrantItem, tryGrantScales);
         message = def.CompletionMessage;
         return true;
     }
@@ -173,12 +173,13 @@ public static class QuestRules
         row.Status = QuestStatuses.Completed;
         row.Discovered = true;
         QuestCatalog.SaveRow(character, row);
-        GrantRewards(def, tryGrantItem, tryGrantScales);
+        GrantRewards(character, def, tryGrantItem, tryGrantScales);
         message = def.CompletionMessage;
         return true;
     }
 
     private static void GrantRewards(
+        PlayerCharacter character,
         QuestDefinition def,
         Func<string, int, bool> tryGrantItem,
         Func<int, bool> tryGrantScales)
@@ -191,6 +192,32 @@ public static class QuestRules
         if (!string.IsNullOrWhiteSpace(def.RewardItemDefinitionId) && def.RewardQuantity > 0)
         {
             tryGrantItem(def.RewardItemDefinitionId, def.RewardQuantity);
+        }
+
+        if (!string.IsNullOrWhiteSpace(def.RewardReputationFactionId) && def.RewardReputationAmount != 0)
+        {
+            FactionReputationRules.Add(character, def.RewardReputationFactionId, def.RewardReputationAmount);
+        }
+
+        if (def.RewardTechniqueIds is { Count: > 0 })
+        {
+            foreach (var techId in def.RewardTechniqueIds)
+            {
+                DiscoveryArts.TryDiscoverTechnique(character, techId);
+            }
+        }
+
+        if (def.RewardCyclingIds is { Count: > 0 })
+        {
+            foreach (var cyclingId in def.RewardCyclingIds)
+            {
+                DiscoveryArts.TryDiscoverCycling(character, cyclingId);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(def.RewardUnlockTeachId))
+        {
+            FactionReputationRules.TryAddTeachUnlock(character, def.RewardUnlockTeachId);
         }
     }
 

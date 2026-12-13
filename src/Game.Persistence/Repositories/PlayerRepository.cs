@@ -124,15 +124,27 @@ public sealed class PlayerRepository : IPlayerRepository
             throw new ArgumentException("Character name is required.", nameof(name));
         }
 
-        var normalizedClanId = AffiliationCatalog.NormalizeClanId(clanId)
-            ?? throw new ArgumentException($"Unknown clan id '{clanId}'.", nameof(clanId));
+        // One primary faction: school enrollment clears clan to clanless.
         if (!AffiliationCatalog.TryNormalizeSchoolId(schoolId, out var normalizedSchoolId))
         {
             throw new ArgumentException($"Unknown school id '{schoolId}'.", nameof(schoolId));
         }
 
-        // Players start clanless Pure in the basin; teachers induct Paths in-world.
-        // Admin/create tooling may still pass clan/school to seed Path Goal + home zone.
+        string normalizedClanId;
+        if (normalizedSchoolId is not null)
+        {
+            // Admin seeding a school as primary — clan forced clanless.
+            normalizedClanId = AffiliationCatalog.Ids.Clanless;
+        }
+        else
+        {
+            // Player create: Wei/Li/Kazan (Wei-weighted roll when blank/clanless).
+            normalizedClanId = AffiliationCatalog.ResolveStartingClanId(clanId)
+                ?? throw new ArgumentException(
+                    $"Starting clan must be wei, li, or kazan (got '{clanId}').",
+                    nameof(clanId));
+        }
+
         var pathGoalJson = AffiliationCatalog.BuildPathGoalJson(normalizedClanId, normalizedSchoolId);
         var homeZoneId = SacredValleyZoneCatalog.ResolveHomeZoneId(normalizedClanId, normalizedSchoolId);
         if (!string.IsNullOrWhiteSpace(startingZoneId) &&
@@ -140,6 +152,18 @@ public sealed class PlayerRepository : IPlayerRepository
             normalizedSchoolId is null)
         {
             homeZoneId = startingZoneId.Trim();
+        }
+
+        // Starting clan already has standing so early join/return gates aren't hostile.
+        var startingRepFaction = normalizedSchoolId ?? normalizedClanId;
+        var startingRepJson = "{}";
+        if (!string.Equals(startingRepFaction, AffiliationCatalog.Ids.Clanless, StringComparison.OrdinalIgnoreCase))
+        {
+            startingRepJson = FactionReputationRules.Serialize(
+                new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [startingRepFaction] = FactionReputationRules.JoinReputationThreshold
+                });
         }
 
         var normalized = trimmedName.ToLowerInvariant();
@@ -194,6 +218,8 @@ public sealed class PlayerRepository : IPlayerRepository
             ResonanceSeed = Random.Shared.Next(1, int.MaxValue),
             ClanId = normalizedClanId,
             SchoolId = normalizedSchoolId,
+            FactionReputationJson = startingRepJson,
+            UnlockedTeachIdsJson = "[]",
             CoreSwingThreshold = 0.50f,
             OverchargeLimitRatio = 1.25f,
             UnderchargeLimitRatio = 0.25f,

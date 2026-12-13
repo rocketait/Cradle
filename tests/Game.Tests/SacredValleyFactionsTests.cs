@@ -183,7 +183,7 @@ public class SacredValleyFactionsTests
     }
 
     [Fact]
-    public void Teacher_LearnPathAndTechnique_RequiresDiscovery_NotDropdown()
+    public void Teacher_JoinAndTechnique_RequireQuestOrRep_NotDropdown()
     {
         var engine = new TickEngine(tickRatePerSecond: 30);
         engine.LoadNpcs(SacredValleyNpcCatalog.BuildAll());
@@ -214,22 +214,30 @@ public class SacredValleyFactionsTests
                 }
             ]
         };
-        engine.EnterWorld("conn-learn", character);
 
-        var talk = engine.TalkToNpc("conn-learn", SacredValleyNpcCatalog.WeiTeacherId);
-        Assert.True(talk.Success);
-        Assert.NotNull(talk.TeachOffers);
-        Assert.Contains(talk.TeachOffers!, o => o.Kind == NpcTeachKinds.ClanPath);
+        // Blocked before join standing.
+        engine.EnterWorld("conn-learn-blocked", character.Clone());
+        var blocked = engine.LearnFromNpc(
+            "conn-learn-blocked",
+            SacredValleyNpcCatalog.WeiTeacherId,
+            NpcTeachKinds.ClanPath,
+            AffiliationCatalog.Ids.Wei);
+        Assert.False(blocked.Success);
+
+        FactionReputationRules.Add(character, AffiliationCatalog.Ids.Wei, FactionReputationRules.JoinReputationThreshold);
+        FactionReputationRules.TryAddTeachUnlock(character, "wei-foxfire-flash");
+        engine.EnterWorld("conn-learn", character);
 
         var learnPath = engine.LearnFromNpc(
             "conn-learn",
             SacredValleyNpcCatalog.WeiTeacherId,
             NpcTeachKinds.ClanPath,
             AffiliationCatalog.Ids.Wei);
-        Assert.True(learnPath.Success);
+        Assert.True(learnPath.Success, learnPath.Message);
 
         Assert.True(engine.TryGetCharacterState("conn-learn", out var afterPath));
         Assert.Equal(AffiliationCatalog.Ids.Wei, afterPath!.ClanId);
+        Assert.Null(afterPath.SchoolId);
         Assert.False(string.IsNullOrWhiteSpace(afterPath.EnsureActiveCore().TargetAspectRatioJson));
 
         var learnTech = engine.LearnFromNpc(
@@ -237,21 +245,55 @@ public class SacredValleyFactionsTests
             SacredValleyNpcCatalog.WeiTeacherId,
             NpcTeachKinds.Technique,
             "wei-foxfire-flash");
-        Assert.True(learnTech.Success);
-        Assert.True(DiscoveryArts.HasTechnique(afterPath, "wei-foxfire-flash") ||
-                    DiscoveryArts.HasTechnique(
-                        engine.TryGetCharacterState("conn-learn", out var refreshed) ? refreshed! : afterPath,
-                        "wei-foxfire-flash"));
+        Assert.True(learnTech.Success, learnTech.Message);
+        Assert.True(engine.TryGetCharacterState("conn-learn", out var afterTech));
+        Assert.True(DiscoveryArts.HasTechnique(afterTech!, "wei-foxfire-flash"));
+    }
 
-        Assert.False(DiscoveryArts.HasCycling(afterPath, CyclingTechniques.StillWater));
-        var learnCycle = engine.LearnFromNpc(
-            "conn-learn",
-            SacredValleyNpcCatalog.WeiTeacherId,
-            NpcTeachKinds.Cycling,
-            CyclingTechniques.StillWater);
-        Assert.True(learnCycle.Success);
-        Assert.True(engine.TryGetCharacterState("conn-learn", out var afterCycle));
-        Assert.True(DiscoveryArts.HasCycling(afterCycle!, CyclingTechniques.StillWater));
+    [Fact]
+    public void StartingClanRoll_IsWeiHeavy_AndOnlyValleyClans()
+    {
+        Assert.True(AffiliationCatalog.IsStartingClan(AffiliationCatalog.Ids.Wei));
+        Assert.False(AffiliationCatalog.IsStartingClan(AffiliationCatalog.Ids.HeavensGlory));
+        Assert.Equal(AffiliationCatalog.Ids.Wei, AffiliationCatalog.ResolveStartingClanId("wei"));
+        Assert.Null(AffiliationCatalog.ResolveStartingClanId("heavens-glory"));
+
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var rng = new Random(42);
+        for (var i = 0; i < 1000; i++)
+        {
+            var id = AffiliationCatalog.ResolveStartingClanId(null, rng)!;
+            counts[id] = counts.GetValueOrDefault(id) + 1;
+        }
+
+        Assert.True(counts[AffiliationCatalog.Ids.Wei] > counts[AffiliationCatalog.Ids.Li]);
+        Assert.True(counts[AffiliationCatalog.Ids.Wei] > counts[AffiliationCatalog.Ids.Kazan]);
+    }
+
+    [Fact]
+    public void ZoneDanger_IsLowestInClanHearts_HighestAtSchools()
+    {
+        var clan = SacredValleyZoneCatalog.GetDangerMultiplier(SacredValleyZoneCatalog.Ids.Wei);
+        var border = SacredValleyZoneCatalog.GetDangerMultiplier(SacredValleyZoneCatalog.Ids.BorderSamara);
+        var school = SacredValleyZoneCatalog.GetDangerMultiplier(SacredValleyZoneCatalog.Ids.HeavensGlory);
+        Assert.True(clan < border);
+        Assert.True(border < school);
+    }
+
+    [Fact]
+    public void PrimaryFaction_JoinClearsSchool_AndSwitchKeepsRep()
+    {
+        var ch = new PlayerCharacter { ClanId = AffiliationCatalog.Ids.Clanless };
+        FactionReputationRules.Add(ch, AffiliationCatalog.Ids.Wei, 30);
+        Assert.True(FactionReputationRules.TrySetPrimaryFaction(ch, AffiliationCatalog.Ids.Wei, out _));
+        Assert.Equal(AffiliationCatalog.Ids.Wei, ch.ClanId);
+        Assert.Null(ch.SchoolId);
+
+        FactionReputationRules.Add(ch, AffiliationCatalog.Ids.HeavensGlory, 30);
+        Assert.True(FactionReputationRules.TrySetPrimaryFaction(ch, AffiliationCatalog.Ids.HeavensGlory, out _));
+        Assert.Equal(AffiliationCatalog.Ids.Clanless, ch.ClanId);
+        Assert.Equal(AffiliationCatalog.Ids.HeavensGlory, ch.SchoolId);
+        Assert.True(FactionReputationRules.Get(ch, AffiliationCatalog.Ids.Wei) >= FactionReputationRules.SwitchBonusToFormer);
     }
 
     [Fact]

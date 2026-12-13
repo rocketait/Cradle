@@ -37,6 +37,10 @@ public static class SacredValleyNpcCatalog
     public static readonly Guid FestivalHostId = Guid.Parse("a2000001-0000-4000-8000-000000000071");
     public static readonly Guid FestivalStewardId = Guid.Parse("a2000001-0000-4000-8000-000000000072");
     public static readonly Guid FestivalCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000073");
+    /// <summary>Year-round festival duplicate of Aunt Whisper-Taught (same template for join/lesson quests).</summary>
+    public static readonly Guid FestivalWeiTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000074");
+    /// <summary>Year-round festival duplicate of Sewi the crafter.</summary>
+    public static readonly Guid FestivalWeiCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000075");
 
     public static IReadOnlyList<NpcDefinition> BuildAll() =>
     [
@@ -52,11 +56,12 @@ public static class SacredValleyNpcCatalog
             WeiTeacherId, "wei-teacher-whisper", "Aunt Whisper-Taught", NpcRoles.SacredArtsTeacher,
             SacredValleyZoneCatalog.Ids.Wei, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
             "#a855f7", "🦊",
-            "The White Fox walks in light and dream. I can set your Path Goal — the rest you find by feel.",
+            "The White Fox walks in light and dream. Finish Fox Favor before induction — Foxfire is a lesson, not a dropdown.",
             recipes: null,
             techniques: ["wei-foxfire-flash", "wei-whisper-veil", "wei-white-fox-mirage"],
             cycling: [CyclingTechniques.StillWater, CyclingTechniques.AspectImprint],
-            clanId: AffiliationCatalog.Ids.Wei, schoolId: null),
+            clanId: AffiliationCatalog.Ids.Wei, schoolId: null,
+            quests: ["wei-join-fox-favor", "wei-lesson-foxfire"]),
         Villager(
             WeiVillagerId, "wei-villager-kelsa", "Kelsa Wei",
             SacredValleyZoneCatalog.Ids.Wei, homeX: -3f, homeY: 4f, workX: 2f, workY: 1f,
@@ -75,11 +80,12 @@ public static class SacredValleyNpcCatalog
             LiTeacherId, "li-teacher-markuthline", "Cousin Markuth-Line", NpcRoles.SacredArtsTeacher,
             SacredValleyZoneCatalog.Ids.Li, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
             "#16a34a", "🐍",
-            "Li blood carries Venom. I can name the Path — your channels must still earn every coil.",
+            "Li blood carries Venom. Bring a Serpent Gift before induction — coils aren't wiki pages.",
             recipes: null,
             techniques: ["li-serpents-fang", "li-toxic-coil", "li-venom-orb"],
             cycling: [CyclingTechniques.RavenousDraw, CyclingTechniques.RefiningFilter],
-            clanId: AffiliationCatalog.Ids.Li, schoolId: null),
+            clanId: AffiliationCatalog.Ids.Li, schoolId: null,
+            quests: ["li-join-serpent-gift"]),
         Villager(
             LiVillagerId, "li-villager-saet", "Saet Li",
             SacredValleyZoneCatalog.Ids.Li, homeX: -3f, homeY: 4f, workX: 1f, workY: 2f,
@@ -98,11 +104,12 @@ public static class SacredValleyNpcCatalog
             KazanTeacherId, "kazan-teacher-heartstone", "Heartstone Elder Brann", NpcRoles.SacredArtsTeacher,
             SacredValleyZoneCatalog.Ids.Kazan, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
             "#92400e", "🪨",
-            "Mountain's Heart is Earth through bone. I'll aim your Path Goal — quakes come later.",
+            "Mountain's Heart is Earth through bone. Tithe ore before induction — quakes come later.",
             recipes: null,
             techniques: ["kazan-stone-hammer", "kazan-titans-shell", "kazan-obsidian-bulwark"],
             cycling: [CyclingTechniques.PurificationWheel, CyclingTechniques.Wellspring],
-            clanId: AffiliationCatalog.Ids.Kazan, schoolId: null),
+            clanId: AffiliationCatalog.Ids.Kazan, schoolId: null,
+            quests: ["kazan-join-ore-tithe"]),
         Villager(
             KazanVillagerId, "kazan-villager-mira", "Mira Kazan",
             SacredValleyZoneCatalog.Ids.Kazan, homeX: -3f, homeY: 4f, workX: 0f, workY: 2f,
@@ -121,11 +128,12 @@ public static class SacredValleyNpcCatalog
             GloryTeacherId, "glory-teacher-samara", "Disciple Halen of Samara", NpcRoles.SacredArtsTeacher,
             SacredValleyZoneCatalog.Ids.HeavensGlory, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
             "#f59e0b", "☀️",
-            "Heaven's Glory is Light and Heat. I can open the Path — beams burn the impatient.",
+            "Heaven's Glory is Light and Heat. Glass Offering first — beams burn the impatient.",
             recipes: null,
             techniques: ["heavens-glory-beam", "heavens-glory-solar-cloak", "heavens-glory-golden-glass"],
             cycling: [CyclingTechniques.AspectImprint, CyclingTechniques.RavenousDraw],
-            clanId: null, schoolId: AffiliationCatalog.Ids.HeavensGlory),
+            clanId: null, schoolId: AffiliationCatalog.Ids.HeavensGlory,
+            quests: ["glory-join-glass-offering"]),
 
         // --- Golden Sword (Mt Venture) ---
         Teacher(
@@ -139,11 +147,12 @@ public static class SacredValleyNpcCatalog
             SwordTeacherId, "sword-teacher-venture", "Blade Instructor Sairen", NpcRoles.SacredArtsTeacher,
             SacredValleyZoneCatalog.Ids.GoldenSword, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
             "#fde68a", "🗡️",
-            "Golden Sword means Sword Madra in the arm. I'll set the Path — sparring teaches the rest.",
+            "Golden Sword means Sword Madra in the arm. Edge Tribute before enrollment — sparring teaches the rest.",
             recipes: null,
             techniques: ["golden-sword-rippling", "golden-sword-dancers-grip", "golden-sword-spirit-blade"],
             cycling: [CyclingTechniques.StillWater, CyclingTechniques.PurificationWheel],
-            clanId: null, schoolId: AffiliationCatalog.Ids.GoldenSword),
+            clanId: null, schoolId: AffiliationCatalog.Ids.GoldenSword,
+            quests: ["sword-join-edge-tribute"]),
 
         // --- Fallen Leaf (Yoma) ---
         Teacher(
@@ -157,11 +166,12 @@ public static class SacredValleyNpcCatalog
             LeafTeacherId, "leaf-teacher-yoma", "Leaf Adept Orun", NpcRoles.SacredArtsTeacher,
             SacredValleyZoneCatalog.Ids.FallenLeaf, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
             "#15803d", "🍃",
-            "Fallen Leaf is Life. Growth and overheal tension — I'll name the Path, not your limits.",
+            "Fallen Leaf is Life. Grove Gift first — I'll name the Path, not your limits.",
             recipes: null,
             techniques: ["fallen-leaf-vital-pulse", "fallen-leaf-verdant-surge", "fallen-leaf-blossom"],
             cycling: [CyclingTechniques.Wellspring, CyclingTechniques.RefiningFilter],
-            clanId: null, schoolId: AffiliationCatalog.Ids.FallenLeaf),
+            clanId: null, schoolId: AffiliationCatalog.Ids.FallenLeaf,
+            quests: ["leaf-join-grove-gift"]),
 
         // --- Holy Wind (Greatfather) ---
         Teacher(
@@ -175,19 +185,20 @@ public static class SacredValleyNpcCatalog
             WindTeacherId, "wind-teacher-greatfather", "Storm Disciple Yara", NpcRoles.SacredArtsTeacher,
             SacredValleyZoneCatalog.Ids.HolyWind, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
             "#7dd3fc", "💨",
-            "Holy Wind is sudden weather: Wind, Light, Dream. I'll open the Path — storms don't wiki well.",
+            "Holy Wind is sudden weather: Wind, Light, Dream. Cordage Oath first — storms don't wiki well.",
             recipes: null,
             techniques: ["holy-wind-gale-cutter", "holy-wind-whisper-step", "holy-wind-tempest-domain"],
             cycling: [CyclingTechniques.RavenousDraw, CyclingTechniques.StillWater],
-            clanId: null, schoolId: AffiliationCatalog.Ids.HolyWind),
+            clanId: null, schoolId: AffiliationCatalog.Ids.HolyWind,
+            quests: ["wind-join-cordage-oath"]),
 
-        // --- Seven-Year Festival (Wei-hosted, open to all clans) ---
+        // --- Seven-Year Festival (always open; Wei-hosted grounds, all clans welcome) ---
         Villager(
             FestivalHostId, "festival-host-orus", "Host Elder Orus-Wei",
             SacredValleyZoneCatalog.Ids.SevenYearFestival, homeX: -8f, homeY: 3f, workX: 0f, workY: -9f,
             "#e9d5ff",
-            "Every seven years the three clans gather here. Wei built this white Orus arena — seats for each clan, " +
-            "a gallery for the four schools. Compete with honor; Spiritual Origin tests are a different day."),
+            "The Orus arena stays open year-round — Wei hosts, every clan may gather. " +
+            "Spiritual Origin tests are a different day."),
         Villager(
             FestivalStewardId, "festival-steward-ring", "Arena Steward Kelan",
             SacredValleyZoneCatalog.Ids.SevenYearFestival, homeX: -8f, homeY: 5f, workX: 0f, workY: 4f,
@@ -197,8 +208,30 @@ public static class SacredValleyNpcCatalog
             FestivalCrafterId, "festival-crafter-veils", "Festival Veilwright Sera", NpcRoles.CrafterTeacher,
             SacredValleyZoneCatalog.Ids.SevenYearFestival, homeX: -5f, homeY: 4f, teachX: -3f, teachY: -10f,
             "#ddd6fe", "🎭",
-            "Veils and festival cord for every clan color. One pattern from me — the rest you earn with your hands.",
+            "Veils for every clan color. Bring Still Water margin-notes to unlock the cadence — or pay scales after.",
             recipes: ["combine-fine-haft"],
+            techniques: null,
+            cycling: [CyclingTechniques.StillWater],
+            clanId: null, schoolId: null,
+            quests: ["festival-book-still-water"],
+            feeScales: 5),
+        // Duplicates of Wei teachers so festival grounds stay useful year-round.
+        Teacher(
+            FestivalWeiTeacherId, "wei-teacher-whisper", "Aunt Whisper-Taught (Festival)", NpcRoles.SacredArtsTeacher,
+            SacredValleyZoneCatalog.Ids.SevenYearFestival, homeX: -8f, homeY: 6f, teachX: 2f, teachY: -9f,
+            "#a855f7", "🦊",
+            "Even between seven-year cycles I keep a booth here. Fox Favor and Foxfire Sketch — same lessons as at home.",
+            recipes: null,
+            techniques: ["wei-foxfire-flash", "wei-whisper-veil", "wei-white-fox-mirage"],
+            cycling: [CyclingTechniques.StillWater, CyclingTechniques.AspectImprint],
+            clanId: AffiliationCatalog.Ids.Wei, schoolId: null,
+            quests: ["wei-join-fox-favor", "wei-lesson-foxfire"]),
+        Teacher(
+            FestivalWeiCrafterId, "wei-crafter-sewi", "Sewi of the Fox Tailors (Festival)", NpcRoles.CrafterTeacher,
+            SacredValleyZoneCatalog.Ids.SevenYearFestival, homeX: -7f, homeY: 5f, teachX: -2f, teachY: -10f,
+            "#c4b5fd", "🧵",
+            "Festival stall and home loft — same patterns either place.",
+            recipes: ["combine-fine-haft", "combine-herb-tonic"],
             techniques: null, cycling: null, clanId: null, schoolId: null)
     ];
 
@@ -369,7 +402,9 @@ public static class SacredValleyNpcCatalog
         IReadOnlyList<string>? techniques,
         IReadOnlyList<string>? cycling,
         string? clanId,
-        string? schoolId) =>
+        string? schoolId,
+        IReadOnlyList<string>? quests = null,
+        int feeScales = 0) =>
         new(
             Id: id,
             TemplateId: templateId,
@@ -384,7 +419,7 @@ public static class SacredValleyNpcCatalog
             CanTalk: true,
             OffersShop: false,
             ShopId: null,
-            OfferedQuestIds: [],
+            OfferedQuestIds: quests ?? Array.Empty<string>(),
             Schedule:
             [
                 new NpcScheduleEntry(7f, 19f, NpcDutyKinds.Teach, teachX, teachY),
@@ -397,5 +432,6 @@ public static class SacredValleyNpcCatalog
             TeachTechniqueIds: techniques,
             TeachCyclingIds: cycling,
             TeachClanId: clanId,
-            TeachSchoolId: schoolId);
+            TeachSchoolId: schoolId,
+            TeachFeeScales: feeScales);
 }

@@ -24,6 +24,8 @@ CREATE TABLE [dbo].[Characters]
     [ResonanceSeed] INT              NOT NULL CONSTRAINT [DF_Characters_ResonanceSeed] DEFAULT (0),
     [ClanId]        NVARCHAR(32)     NOT NULL CONSTRAINT [DF_Characters_ClanId] DEFAULT (N'clanless'),
     [SchoolId]      NVARCHAR(32)     NULL,
+    [FactionReputationJson] NVARCHAR(4000) NOT NULL CONSTRAINT [DF_Characters_FactionReputationJson] DEFAULT (N'{}'),
+    [UnlockedTeachIdsJson]  NVARCHAR(4000) NOT NULL CONSTRAINT [DF_Characters_UnlockedTeachIdsJson] DEFAULT (N'[]'),
     [CoreSwingThreshold]        REAL NOT NULL CONSTRAINT [DF_Characters_CoreSwingThreshold] DEFAULT (0.5),
     [OverchargeLimitRatio]      REAL NOT NULL CONSTRAINT [DF_Characters_OverchargeLimitRatio] DEFAULT (1.25),
     [UnderchargeLimitRatio]     REAL NOT NULL CONSTRAINT [DF_Characters_UnderchargeLimitRatio] DEFAULT (0.25),

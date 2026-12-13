@@ -30,6 +30,7 @@ public sealed partial class TickEngine
         {
             var actor = NpcCatalog.CreateActor(def);
             EnsureNightHomeSleepLocked(actor);
+            ApplyZoneDangerToNpcLocked(actor);
             _npcAdmin.ApplyToActor(actor);
             _npcs[def.Id] = actor;
         }
@@ -39,6 +40,7 @@ public sealed partial class TickEngine
             var actor = NpcCatalog.CreateActor(def);
             // Teachers/villagers sleep at Home; daytime Teach/work posts use schedule waypoints.
             EnsureNightHomeSleepLocked(actor);
+            ApplyZoneDangerToNpcLocked(actor);
             _npcAdmin.ApplyToActor(actor);
             _npcs[def.Id] = actor;
         }
@@ -292,6 +294,27 @@ public sealed partial class TickEngine
     }
 
     /// <summary>
+    /// Hostile NPCs grow tougher farther from clan hearts (borders / school peaks).
+    /// </summary>
+    private static void ApplyZoneDangerToNpcLocked(NpcActor actor)
+    {
+        if (!actor.IsHostile)
+        {
+            return;
+        }
+
+        var danger = SacredValleyZoneCatalog.GetDangerMultiplier(actor.ZoneId);
+        if (MathF.Abs(danger - 1f) < 0.01f)
+        {
+            return;
+        }
+
+        actor.MaxHealth = MathF.Max(1f, actor.MaxHealth * danger);
+        actor.Health = actor.MaxHealth;
+        actor.KillXp = MathF.Max(0f, actor.KillXp * danger);
+    }
+
+    /// <summary>
     /// Civilians without a Sleep window get a night home window so they return to <see cref="NpcActor.HomeX"/> /
     /// <see cref="NpcActor.HomeY"/>. Guards keep night patrol; vermin/hostiles stay prowling.
     /// </summary>
@@ -384,7 +407,8 @@ public sealed partial class TickEngine
             ? GuardRules.GuardStandoffDistance
             : GuardRules.VerminStandoffDistance;
         var attackRange = isGuard ? GuardRules.GuardAttackRange : GuardRules.VerminAttackRange;
-        var attackDamage = isGuard ? GuardRules.GuardAttackDamage : GuardRules.VerminAttackDamage;
+        var danger = SacredValleyZoneCatalog.GetDangerMultiplier(npc.ZoneId);
+        var attackDamage = (isGuard ? GuardRules.GuardAttackDamage : GuardRules.VerminAttackDamage) * danger;
         var attackCooldown = isGuard ? GuardRules.GuardAttackCooldown : GuardRules.VerminAttackCooldown;
 
         npc.CurrentDuty = isGuard ? NpcDutyKinds.Patrol : npc.CurrentDuty;
@@ -402,7 +426,7 @@ public sealed partial class TickEngine
                 target,
                 AuraAspects.Force,
                 attackDamage,
-                casterCoreDensity: isGuard ? 40f : 10f,
+                casterCoreDensity: (isGuard ? 40f : 10f) * danger,
                 powerMultiplier: 1f,
                 aspectPotency: 1f,
                 DateTime.UtcNow);
@@ -952,11 +976,11 @@ public sealed partial class TickEngine
             var known = CraftRecipeCatalog.GetDiscoveredRecipeIds(character)
                 .Contains(recipeId);
             offers.Add(new NpcTeachOfferSnapshot(
-                NpcTeachKinds.Recipe,
-                recipe.Id,
-                recipe.Name,
-                "A craft pattern taught by hand — not a street rumor.",
-                known));
+                Kind: NpcTeachKinds.Recipe,
+                Id: recipe.Id,
+                Label: recipe.Name,
+                Summary: "A craft pattern taught by hand — not a street rumor.",
+                AlreadyKnown: known));
         }
 
         foreach (var techId in npc.TeachTechniqueIds)
@@ -967,12 +991,30 @@ public sealed partial class TickEngine
                 continue;
             }
 
+            var known = DiscoveryArts.HasTechnique(character, bp.Id);
+            var unlocked = FactionReputationRules.HasTeachUnlock(character, bp.Id);
+            string? locked = null;
+            var fee = 0;
+            if (!known && !unlocked)
+            {
+                if (npc.TeachFeeScales > 0)
+                {
+                    fee = npc.TeachFeeScales;
+                }
+                else
+                {
+                    locked = "Complete their lesson quest (or bring a primer) first.";
+                }
+            }
+
             offers.Add(new NpcTeachOfferSnapshot(
-                NpcTeachKinds.Technique,
-                bp.Id,
-                bp.Name,
-                $"{bp.Aspect} {bp.TechniqueType} — Path signature outline only; resonance is yours to find.",
-                DiscoveryArts.HasTechnique(character, bp.Id)));
+                Kind: NpcTeachKinds.Technique,
+                Id: bp.Id,
+                Label: bp.Name,
+                Summary: $"{bp.Aspect} {bp.TechniqueType} — lesson outline only; resonance is yours.",
+                AlreadyKnown: known,
+                FeeScales: fee,
+                LockedReason: locked));
         }
 
         foreach (var cyclingId in npc.TeachCyclingIds)
@@ -983,36 +1025,64 @@ public sealed partial class TickEngine
             }
 
             var def = CyclingTechniques.Get(cyclingId);
+            var known = DiscoveryArts.HasCycling(character, def.Id);
+            var unlocked = FactionReputationRules.HasTeachUnlock(character, def.Id);
+            string? locked = null;
+            var fee = 0;
+            if (!known && !unlocked)
+            {
+                if (npc.TeachFeeScales > 0)
+                {
+                    fee = npc.TeachFeeScales;
+                }
+                else
+                {
+                    locked = "Unlock via lesson quest or found book first.";
+                }
+            }
+            else if (!known && unlocked && npc.TeachFeeScales > 0)
+            {
+                fee = npc.TeachFeeScales;
+            }
+
             offers.Add(new NpcTeachOfferSnapshot(
-                NpcTeachKinds.Cycling,
-                def.Id,
-                def.DisplayName,
-                "A cycling method — feel the cadence yourself after it's unlocked.",
-                DiscoveryArts.HasCycling(character, def.Id)));
+                Kind: NpcTeachKinds.Cycling,
+                Id: def.Id,
+                Label: def.DisplayName,
+                Summary: "A cycling method — feel the cadence yourself after it's unlocked.",
+                AlreadyKnown: known,
+                FeeScales: fee,
+                LockedReason: locked));
         }
 
         if (!string.IsNullOrWhiteSpace(npc.TeachClanId) &&
             AffiliationCatalog.Get(npc.TeachClanId) is { Kind: AffiliationKind.Clan } clan)
         {
-            var known = string.Equals(character.ClanId, clan.Id, StringComparison.OrdinalIgnoreCase);
+            var primary = FactionReputationRules.GetPrimaryFactionId(character);
+            var known = string.Equals(primary, clan.Id, StringComparison.OrdinalIgnoreCase);
+            var canJoin = FactionReputationRules.CanJoin(character, clan.Id, out var joinReason);
             offers.Add(new NpcTeachOfferSnapshot(
-                NpcTeachKinds.ClanPath,
-                clan.Id,
-                clan.PathName,
-                $"{clan.Name}: sets Path Goal aspects. Mastery stays in the channels.",
-                known));
+                Kind: NpcTeachKinds.ClanPath,
+                Id: clan.Id,
+                Label: clan.PathName,
+                Summary: $"{clan.Name}: single primary Path. Finish join quest or earn rep first.",
+                AlreadyKnown: known,
+                LockedReason: known || canJoin ? null : joinReason));
         }
 
         if (!string.IsNullOrWhiteSpace(npc.TeachSchoolId) &&
             AffiliationCatalog.Get(npc.TeachSchoolId) is { Kind: AffiliationKind.School } school)
         {
-            var known = string.Equals(character.SchoolId, school.Id, StringComparison.OrdinalIgnoreCase);
+            var primary = FactionReputationRules.GetPrimaryFactionId(character);
+            var known = string.Equals(primary, school.Id, StringComparison.OrdinalIgnoreCase);
+            var canJoin = FactionReputationRules.CanJoin(character, school.Id, out var joinReason);
             offers.Add(new NpcTeachOfferSnapshot(
-                NpcTeachKinds.SchoolPath,
-                school.Id,
-                school.PathName,
-                $"{school.Name}: school Path Goal. Personal weave patterns stay unwritten.",
-                known));
+                Kind: NpcTeachKinds.SchoolPath,
+                Id: school.Id,
+                Label: school.PathName,
+                Summary: $"{school.Name}: single primary Path. Join quest or rep grind required.",
+                AlreadyKnown: known,
+                LockedReason: known || canJoin ? null : joinReason));
         }
 
         return offers;
@@ -1079,7 +1149,24 @@ public sealed partial class TickEngine
                     return new NpcInteractResult(false, "They will not outline that technique.", npc.Id, npc.Name, npc.Role);
                 }
 
-                if (!DiscoveryArts.TryDiscoverTechnique(ch, id))
+                if (DiscoveryArts.HasTechnique(ch, id))
+                {
+                    message = "You already carry that technique outline.";
+                }
+                else if (!FactionReputationRules.HasTeachUnlock(ch, id) && npc.TeachFeeScales <= 0)
+                {
+                    return new NpcInteractResult(
+                        false,
+                        "Complete their lesson quest or bring a primer before they will sketch that move.",
+                        npc.Id, npc.Name, npc.Role);
+                }
+                else if (!FactionReputationRules.HasTeachUnlock(ch, id) &&
+                         npc.TeachFeeScales > 0 &&
+                         !TrySpendScalesLocked(player, npc.TeachFeeScales, out var feeMsg))
+                {
+                    return new NpcInteractResult(false, feeMsg, npc.Id, npc.Name, npc.Role);
+                }
+                else if (!DiscoveryArts.TryDiscoverTechnique(ch, id))
                 {
                     message = "You already carry that technique outline.";
                 }
@@ -1097,7 +1184,23 @@ public sealed partial class TickEngine
                     return new NpcInteractResult(false, "They will not teach that cycling method.", npc.Id, npc.Name, npc.Role);
                 }
 
-                if (!DiscoveryArts.TryDiscoverCycling(ch, id))
+                if (DiscoveryArts.HasCycling(ch, id))
+                {
+                    message = "You already know that cycling method.";
+                }
+                else if (!FactionReputationRules.HasTeachUnlock(ch, id) && npc.TeachFeeScales <= 0)
+                {
+                    return new NpcInteractResult(
+                        false,
+                        "Unlock that cadence with a lesson quest or found book first.",
+                        npc.Id, npc.Name, npc.Role);
+                }
+                else if (npc.TeachFeeScales > 0 &&
+                         !TrySpendScalesLocked(player, npc.TeachFeeScales, out var cycleFeeMsg))
+                {
+                    return new NpcInteractResult(false, cycleFeeMsg, npc.Id, npc.Name, npc.Role);
+                }
+                else if (!DiscoveryArts.TryDiscoverCycling(ch, id))
                 {
                     message = "You already know that cycling method.";
                 }
@@ -1111,27 +1214,35 @@ public sealed partial class TickEngine
             else if (string.Equals(kind, NpcTeachKinds.ClanPath, StringComparison.OrdinalIgnoreCase))
             {
                 if (!string.Equals(npc.TeachClanId, id, StringComparison.OrdinalIgnoreCase) ||
-                    AffiliationCatalog.Get(id) is not { Kind: AffiliationKind.Clan } clan)
+                    AffiliationCatalog.Get(id) is not { Kind: AffiliationKind.Clan })
                 {
                     return new NpcInteractResult(false, "They cannot induct you into that clan Path.", npc.Id, npc.Name, npc.Role);
                 }
 
-                ch.ClanId = clan.Id;
+                if (!FactionReputationRules.TrySetPrimaryFaction(ch, id, out message))
+                {
+                    return new NpcInteractResult(false, message, npc.Id, npc.Name, npc.Role);
+                }
+
                 ApplyAffiliationPathGoalLocked(ch);
-                message = $"{npc.Name} sets your Path toward {clan.PathName}. Core stays Pure until you cycle the aspects.";
+                message = $"{npc.Name} inducts you — primary Path set. Core stays Pure until you cycle the aspects.";
                 player.IsDirtyForPersistence = true;
             }
             else if (string.Equals(kind, NpcTeachKinds.SchoolPath, StringComparison.OrdinalIgnoreCase))
             {
                 if (!string.Equals(npc.TeachSchoolId, id, StringComparison.OrdinalIgnoreCase) ||
-                    AffiliationCatalog.Get(id) is not { Kind: AffiliationKind.School } school)
+                    AffiliationCatalog.Get(id) is not { Kind: AffiliationKind.School })
                 {
                     return new NpcInteractResult(false, "They cannot enroll you in that school Path.", npc.Id, npc.Name, npc.Role);
                 }
 
-                ch.SchoolId = school.Id;
+                if (!FactionReputationRules.TrySetPrimaryFaction(ch, id, out message))
+                {
+                    return new NpcInteractResult(false, message, npc.Id, npc.Name, npc.Role);
+                }
+
                 ApplyAffiliationPathGoalLocked(ch);
-                message = $"{npc.Name} opens {school.PathName}. Peak aura will pull harder than basin air.";
+                message = $"{npc.Name} enrolls you as primary affiliation. Peak aura will pull harder than basin air.";
                 player.IsDirtyForPersistence = true;
             }
             else
@@ -1155,6 +1266,25 @@ public sealed partial class TickEngine
         var core = ch.EnsureActiveCore();
         core.TargetAspectRatioJson = goalJson;
         ch.SyncMirrorsFromActiveCore();
+    }
+
+    private bool TrySpendScalesLocked(SimulatedPlayer player, int amount, out string message)
+    {
+        if (amount <= 0)
+        {
+            message = string.Empty;
+            return true;
+        }
+
+        var inv = InventoryForLocked(player);
+        if (!inv.TrySpend(ShopCatalog.CurrencyItemId, amount).Success)
+        {
+            message = $"Need {amount} Lowgrade Scales.";
+            return false;
+        }
+
+        message = string.Empty;
+        return true;
     }
 
     public NpcInteractResult AcceptNpcQuest(string connectionId, Guid npcId, string questId)

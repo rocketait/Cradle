@@ -255,6 +255,11 @@ namespace Game.Persistence.Migrations
                         .HasColumnType("nvarchar(32)")
                         .HasDefaultValue("clanless");
 
+                    b.Property<string>("FactionReputationJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<float>("ChannelRecoveryRate")
                         .HasColumnType("real");
 
@@ -297,6 +302,11 @@ namespace Game.Persistence.Migrations
                         .HasColumnType("nvarchar(4000)");
 
                     b.Property<string>("QuestProgressJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("UnlockedTeachIdsJson")
                         .IsRequired()
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");

@@ -479,14 +479,17 @@ app.MapPost("/api/characters", async (
         return Results.BadRequest(new { error = "Character Name is required." });
     }
 
-    if (AffiliationCatalog.NormalizeClanId(request.ClanId) is null)
+    // Player create: Wei/Li/Kazan only (blank → Wei-weighted roll). Schools are mid-game joins.
+    if (!string.IsNullOrWhiteSpace(request.SchoolId))
     {
-        return Results.BadRequest(new { error = $"Unknown clan id '{request.ClanId}'." });
+        return Results.BadRequest(new { error = "Schools are joined in-world — pick Wei, Li, or Kazan at create." });
     }
 
-    if (!AffiliationCatalog.TryNormalizeSchoolId(request.SchoolId, out _))
+    if (AffiliationCatalog.ResolveStartingClanId(request.ClanId) is null &&
+        !string.IsNullOrWhiteSpace(request.ClanId) &&
+        !string.Equals(request.ClanId.Trim(), AffiliationCatalog.Ids.Clanless, StringComparison.OrdinalIgnoreCase))
     {
-        return Results.BadRequest(new { error = $"Unknown school id '{request.SchoolId}'." });
+        return Results.BadRequest(new { error = $"Starting clan must be wei, li, or kazan (got '{request.ClanId}')." });
     }
 
     var account = await accounts.GetByIdAsync(request.AccountId, ct);
@@ -502,7 +505,7 @@ app.MapPost("/api/characters", async (
             request.Name,
             settings.StartingZoneId,
             request.ClanId,
-            request.SchoolId,
+            schoolId: null,
             ct);
 
         return Results.Ok(created);
