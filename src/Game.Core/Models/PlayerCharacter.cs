@@ -94,6 +94,17 @@ public sealed class PlayerCharacter
     /// </summary>
     public int ResonanceSeed { get; set; }
 
+    /// <summary>
+    /// Sacred Valley clan affiliation id (<c>wei</c> / <c>li</c> / <c>kazan</c> / <c>clanless</c>).
+    /// Sets Path Goal + signature technique visibility; core still starts Pure.
+    /// </summary>
+    public string ClanId { get; set; } = "clanless";
+
+    /// <summary>
+    /// Optional mountain school affiliation id (<c>heavens-glory</c> / <c>golden-sword</c> / <c>fallen-leaf</c> / <c>holy-wind</c>).
+    /// </summary>
+    public string? SchoolId { get; set; }
+
     // --- Per-Character Cultivation Stats & Multipliers ---
 
     /// <summary>
@@ -186,9 +197,20 @@ public sealed class PlayerCharacter
     public List<PlayerSkill> Skills { get; set; } = new();
 
     /// <summary>
-    /// JSON array of mundane craft recipe ids discovered via station storage (e.g. <c>["combine-fine-haft"]</c>).
+    /// JSON array of mundane craft recipe ids discovered via station storage or NPC teachers
+    /// (e.g. <c>["combine-fine-haft"]</c>).
     /// </summary>
     public string DiscoveredRecipesJson { get; set; } = "[]";
+
+    /// <summary>
+    /// JSON array of Sacred Arts technique blueprint ids taught by NPCs (Path signatures, etc.).
+    /// </summary>
+    public string DiscoveredTechniqueIdsJson { get; set; } = "[]";
+
+    /// <summary>
+    /// JSON array of cycling technique ids taught by NPCs. <c>Balanced</c> is always available.
+    /// </summary>
+    public string DiscoveredCyclingIdsJson { get; set; } = "[]";
 
     /// <summary>
     /// JSON array of quest progress rows (<see cref="PlayerQuestProgress"/>). Invisible quests stay Hidden until discovered.
@@ -303,6 +325,8 @@ public sealed class PlayerCharacter
         CoreDensity = CoreDensity,
         ChannelHeat = ChannelHeat,
         ResonanceSeed = ResonanceSeed,
+        ClanId = ClanId,
+        SchoolId = SchoolId,
         CoreSwingThreshold = CoreSwingThreshold,
         OverchargeLimitRatio = OverchargeLimitRatio,
         UnderchargeLimitRatio = UnderchargeLimitRatio,
@@ -321,6 +345,8 @@ public sealed class PlayerCharacter
         Techniques = Techniques.Select(t => t.Clone()).ToList(),
         Skills = Skills.Select(s => s.Clone()).ToList(),
         DiscoveredRecipesJson = DiscoveredRecipesJson,
+        DiscoveredTechniqueIdsJson = DiscoveredTechniqueIdsJson,
+        DiscoveredCyclingIdsJson = DiscoveredCyclingIdsJson,
         QuestProgressJson = QuestProgressJson,
         Version = Version,
         CreatedAt = CreatedAt,

@@ -33,6 +33,22 @@ public sealed partial class TickEngine
             _npcs[def.Id] = actor;
         }
 
+        foreach (var def in SacredValleyNpcCatalog.BuildAll())
+        {
+            var actor = NpcCatalog.CreateActor(def);
+            // Teachers sleep at Home; daytime Teach posts use schedule waypoints.
+            if (actor.Schedule.All(e =>
+                    !string.Equals(e.DutyKind, NpcDutyKinds.Sleep, StringComparison.OrdinalIgnoreCase)))
+            {
+                // Safety: ensure every settlement NPC has a night home window.
+                actor.Schedule = actor.Schedule
+                    .Append(new NpcScheduleEntry(20f, 7f, NpcDutyKinds.Sleep, actor.HomeX, actor.HomeY, actor.HomeZ))
+                    .ToArray();
+            }
+
+            _npcs[def.Id] = actor;
+        }
+
         ResyncShopStockFromAdminLocked(resetQuantities: true);
     }
 
@@ -277,11 +293,7 @@ public sealed partial class TickEngine
             }
 
             // Sleeping NPCs stay put; eating/other duties walk to waypoints.
-            if (string.Equals(npc.CurrentDuty, NpcDutyKinds.Sleep, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
+            // Sleep/Eat still walk to their home/meal waypoint; once arrived, StepTowardTarget no-ops.
             NpcDutyRules.StepTowardTarget(npc, dt);
         }
     }
@@ -879,9 +891,19 @@ public sealed partial class TickEngine
                     _shopStock[shop.Id]);
             }
 
+            // Teachers only teach during daytime Teach duty (or always if already at post).
+            var teachOffers = BuildTeachOffersLocked(player.Character, npc);
+
+            var greeting = npc.Greeting;
+            if (string.Equals(npc.CurrentDuty, NpcDutyKinds.Sleep, StringComparison.OrdinalIgnoreCase))
+            {
+                greeting = $"{npc.Name} is asleep at home. Come back after dawn.";
+                teachOffers = Array.Empty<NpcTeachOfferSnapshot>();
+            }
+
             return new NpcInteractResult(
                 Success: true,
-                Message: npc.Greeting,
+                Message: greeting,
                 NpcId: npc.Id,
                 NpcName: npc.Name,
                 Role: npc.Role,
@@ -893,8 +915,229 @@ public sealed partial class TickEngine
                 QuestLog: QuestRules.BuildVisibleQuestLog(
                     player.Character,
                     templateId => _npcs.Values.FirstOrDefault(n =>
-                        string.Equals(n.TemplateId, templateId, StringComparison.OrdinalIgnoreCase))?.Name));
+                        string.Equals(n.TemplateId, templateId, StringComparison.OrdinalIgnoreCase))?.Name),
+                TeachOffers: teachOffers.Count > 0 ? teachOffers : null);
         }
+    }
+
+    private IReadOnlyList<NpcTeachOfferSnapshot> BuildTeachOffersLocked(PlayerCharacter character, NpcActor npc)
+    {
+        var offers = new List<NpcTeachOfferSnapshot>();
+
+        foreach (var recipeId in npc.TeachRecipeIds)
+        {
+            var recipe = CraftRecipeCatalog.GetRecipe(recipeId);
+            if (recipe is null)
+            {
+                continue;
+            }
+
+            var known = CraftRecipeCatalog.GetDiscoveredRecipeIds(character)
+                .Contains(recipeId);
+            offers.Add(new NpcTeachOfferSnapshot(
+                NpcTeachKinds.Recipe,
+                recipe.Id,
+                recipe.Name,
+                "A craft pattern taught by hand — not a street rumor.",
+                known));
+        }
+
+        foreach (var techId in npc.TeachTechniqueIds)
+        {
+            var bp = TechniqueCatalog.GetById(techId);
+            if (bp is null)
+            {
+                continue;
+            }
+
+            offers.Add(new NpcTeachOfferSnapshot(
+                NpcTeachKinds.Technique,
+                bp.Id,
+                bp.Name,
+                $"{bp.Aspect} {bp.TechniqueType} — Path signature outline only; resonance is yours to find.",
+                DiscoveryArts.HasTechnique(character, bp.Id)));
+        }
+
+        foreach (var cyclingId in npc.TeachCyclingIds)
+        {
+            if (!CyclingTechniques.IsValid(cyclingId))
+            {
+                continue;
+            }
+
+            var def = CyclingTechniques.Get(cyclingId);
+            offers.Add(new NpcTeachOfferSnapshot(
+                NpcTeachKinds.Cycling,
+                def.Id,
+                def.DisplayName,
+                "A cycling method — feel the cadence yourself after it's unlocked.",
+                DiscoveryArts.HasCycling(character, def.Id)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(npc.TeachClanId) &&
+            AffiliationCatalog.Get(npc.TeachClanId) is { Kind: AffiliationKind.Clan } clan)
+        {
+            var known = string.Equals(character.ClanId, clan.Id, StringComparison.OrdinalIgnoreCase);
+            offers.Add(new NpcTeachOfferSnapshot(
+                NpcTeachKinds.ClanPath,
+                clan.Id,
+                clan.PathName,
+                $"{clan.Name}: sets Path Goal aspects. Mastery stays in the channels.",
+                known));
+        }
+
+        if (!string.IsNullOrWhiteSpace(npc.TeachSchoolId) &&
+            AffiliationCatalog.Get(npc.TeachSchoolId) is { Kind: AffiliationKind.School } school)
+        {
+            var known = string.Equals(character.SchoolId, school.Id, StringComparison.OrdinalIgnoreCase);
+            offers.Add(new NpcTeachOfferSnapshot(
+                NpcTeachKinds.SchoolPath,
+                school.Id,
+                school.PathName,
+                $"{school.Name}: school Path Goal. Personal weave patterns stay unwritten.",
+                known));
+        }
+
+        return offers;
+    }
+
+    /// <summary>
+    /// Learn a recipe / technique / cycling method / Path from a teacher NPC (Talk → Learn).
+    /// </summary>
+    public NpcInteractResult LearnFromNpc(string connectionId, Guid npcId, string teachKind, string teachId)
+    {
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                return new NpcInteractResult(false, "No active character session.");
+            }
+
+            InitializeStarterNpcsLocked();
+            if (!_npcs.TryGetValue(npcId, out var npc) ||
+                npc.RespawnSecondsRemaining > 0f ||
+                !npc.CanTalk)
+            {
+                return new NpcInteractResult(false, "Nobody answers.");
+            }
+
+            if (!string.Equals(npc.ZoneId, player.Character.ZoneId, StringComparison.OrdinalIgnoreCase) ||
+                !IsWithinNpcReach(player.Character, npc))
+            {
+                return new NpcInteractResult(false, "Too far to learn.");
+            }
+
+            if (string.Equals(npc.CurrentDuty, NpcDutyKinds.Sleep, StringComparison.OrdinalIgnoreCase))
+            {
+                return new NpcInteractResult(false, $"{npc.Name} is asleep. Return after dawn.", npc.Id, npc.Name, npc.Role);
+            }
+
+            var kind = teachKind?.Trim() ?? string.Empty;
+            var id = teachId?.Trim() ?? string.Empty;
+            var ch = player.Character;
+            string message;
+
+            if (string.Equals(kind, NpcTeachKinds.Recipe, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!npc.TeachRecipeIds.Any(r => string.Equals(r, id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return new NpcInteractResult(false, "They will not share that pattern.", npc.Id, npc.Name, npc.Role);
+                }
+
+                if (!CraftRecipeCatalog.TryMarkDiscovered(ch, id))
+                {
+                    message = "You already know that craft pattern.";
+                }
+                else
+                {
+                    var recipe = CraftRecipeCatalog.GetRecipe(id);
+                    message = $"{npc.Name} teaches you {recipe?.Name ?? id}. Hands remember what ledgers forget.";
+                    player.IsDirtyForPersistence = true;
+                }
+            }
+            else if (string.Equals(kind, NpcTeachKinds.Technique, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!npc.TeachTechniqueIds.Any(t => string.Equals(t, id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return new NpcInteractResult(false, "They will not outline that technique.", npc.Id, npc.Name, npc.Role);
+                }
+
+                if (!DiscoveryArts.TryDiscoverTechnique(ch, id))
+                {
+                    message = "You already carry that technique outline.";
+                }
+                else
+                {
+                    var bp = TechniqueCatalog.GetById(id);
+                    message = $"{npc.Name} sketches {bp?.Name ?? id}. Your PersonalPathSignature still decides the true line.";
+                    player.IsDirtyForPersistence = true;
+                }
+            }
+            else if (string.Equals(kind, NpcTeachKinds.Cycling, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!npc.TeachCyclingIds.Any(c => string.Equals(c, id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return new NpcInteractResult(false, "They will not teach that cycling method.", npc.Id, npc.Name, npc.Role);
+                }
+
+                if (!DiscoveryArts.TryDiscoverCycling(ch, id))
+                {
+                    message = "You already know that cycling method.";
+                }
+                else
+                {
+                    var def = CyclingTechniques.Get(id);
+                    message = $"{npc.Name} unlocks {def.DisplayName}. Find the cadence on the Paper Doll — no wiki for the feel.";
+                    player.IsDirtyForPersistence = true;
+                }
+            }
+            else if (string.Equals(kind, NpcTeachKinds.ClanPath, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!string.Equals(npc.TeachClanId, id, StringComparison.OrdinalIgnoreCase) ||
+                    AffiliationCatalog.Get(id) is not { Kind: AffiliationKind.Clan } clan)
+                {
+                    return new NpcInteractResult(false, "They cannot induct you into that clan Path.", npc.Id, npc.Name, npc.Role);
+                }
+
+                ch.ClanId = clan.Id;
+                ApplyAffiliationPathGoalLocked(ch);
+                message = $"{npc.Name} sets your Path toward {clan.PathName}. Core stays Pure until you cycle the aspects.";
+                player.IsDirtyForPersistence = true;
+            }
+            else if (string.Equals(kind, NpcTeachKinds.SchoolPath, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!string.Equals(npc.TeachSchoolId, id, StringComparison.OrdinalIgnoreCase) ||
+                    AffiliationCatalog.Get(id) is not { Kind: AffiliationKind.School } school)
+                {
+                    return new NpcInteractResult(false, "They cannot enroll you in that school Path.", npc.Id, npc.Name, npc.Role);
+                }
+
+                ch.SchoolId = school.Id;
+                ApplyAffiliationPathGoalLocked(ch);
+                message = $"{npc.Name} opens {school.PathName}. Peak aura will pull harder than basin air.";
+                player.IsDirtyForPersistence = true;
+            }
+            else
+            {
+                return new NpcInteractResult(false, "Unknown teaching.", npc.Id, npc.Name, npc.Role);
+            }
+
+            return new NpcInteractResult(
+                true,
+                message,
+                npc.Id,
+                npc.Name,
+                npc.Role,
+                TeachOffers: BuildTeachOffersLocked(ch, npc));
+        }
+    }
+
+    private static void ApplyAffiliationPathGoalLocked(PlayerCharacter ch)
+    {
+        var goalJson = AffiliationCatalog.BuildPathGoalJson(ch.ClanId, ch.SchoolId);
+        var core = ch.EnsureActiveCore();
+        core.TargetAspectRatioJson = goalJson;
+        ch.SyncMirrorsFromActiveCore();
     }
 
     public NpcInteractResult AcceptNpcQuest(string connectionId, Guid npcId, string questId)

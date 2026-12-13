@@ -593,6 +593,34 @@ input[type="text"]:focus {
     color: var(--muted);
 }
 
+.origin-card[role="button"],
+.origin-card.selectable {
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.hud-travel-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.35rem;
+}
+
+.hud-travel-row .field-label {
+    margin: 0;
+    font-size: 0.72rem;
+}
+
+.hud-travel-row .compact-select {
+    min-width: min(100%, 11rem);
+    flex: 1 1 auto;
+}
+
+body.valley-night #world-view {
+    filter: brightness(0.82) saturate(0.92);
+}
+
 /* Stage Pips */
 .stage-pips {
     display: flex;

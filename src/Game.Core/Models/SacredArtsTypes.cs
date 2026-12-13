@@ -43,6 +43,18 @@ public static class AuraAspects
     public const string Force = "Force";
     public const string Life = "Life";
     public const string Sword = "Sword";
+    public const string Light = "Light";
+    public const string Dreams = "Dreams";
+    public const string Venom = "Venom";
+    public const string Heat = "Heat";
+
+    /// <summary>Lore aliases accepted by <see cref="Normalize"/> / <see cref="IsValid"/>.</summary>
+    private static readonly Dictionary<string, string> Aliases =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Dream"] = Dreams,
+            ["Poison"] = Venom
+        };
 
     private static readonly Dictionary<string, AuraAspectTrait> TraitMap =
         new(StringComparer.OrdinalIgnoreCase)
@@ -55,12 +67,17 @@ public static class AuraAspects
             [Wind] = new(Wind, OppositeAspect: Earth, StrikerStyle: "Slash", StrikerLabel: "Gale Crescent", StrikerRange: 8.5f),
             [Life] = new(Life, OppositeAspect: Sword, StrikerStyle: "Beam", StrikerLabel: "Verdant Ray", StrikerRange: 7.5f),
             [Sword] = new(Sword, OppositeAspect: Life, StrikerStyle: "Slash", StrikerLabel: "Endless Edge", StrikerRange: 8.0f),
-            [Force] = new(Force, OppositeAspect: null, StrikerStyle: "Blast", StrikerLabel: "Kinetic Pulse", StrikerRange: 7.0f)
+            [Force] = new(Force, OppositeAspect: null, StrikerStyle: "Blast", StrikerLabel: "Kinetic Pulse", StrikerRange: 7.0f),
+            // Sacred Valley aspects: Light/Dreams/Heat mix freely (Wei, Heaven's Glory, Holy Wind); Venom stands alone.
+            [Light] = new(Light, OppositeAspect: null, StrikerStyle: "Beam", StrikerLabel: "Foxfire Lance", StrikerRange: 8.0f),
+            [Dreams] = new(Dreams, OppositeAspect: null, StrikerStyle: "Blast", StrikerLabel: "Mirage Pulse", StrikerRange: 7.0f),
+            [Venom] = new(Venom, OppositeAspect: null, StrikerStyle: "Blast", StrikerLabel: "Serpent Fang", StrikerRange: 6.5f),
+            [Heat] = new(Heat, OppositeAspect: Water, StrikerStyle: "Flame", StrikerLabel: "Glory Beam", StrikerRange: 7.0f)
         };
 
     public static readonly IReadOnlyList<string> All =
     [
-        Pure, Fire, Earth, Wind, Water, Force, Life, Sword
+        Pure, Fire, Earth, Wind, Water, Force, Life, Sword, Light, Dreams, Venom, Heat
     ];
 
     /// <summary>
@@ -68,24 +85,44 @@ public static class AuraAspects
     /// </summary>
     public static readonly IReadOnlyList<string> WorldAuraAspects =
     [
-        Fire, Earth, Wind, Water, Force, Life, Sword
+        Fire, Earth, Wind, Water, Force, Life, Sword, Light, Dreams, Venom, Heat
     ];
 
-    public static bool IsValid(string? aspect) =>
-        !string.IsNullOrWhiteSpace(aspect) && TraitMap.ContainsKey(aspect.Trim());
+    public static bool IsValid(string? aspect)
+    {
+        if (string.IsNullOrWhiteSpace(aspect))
+        {
+            return false;
+        }
+
+        var key = aspect.Trim();
+        return TraitMap.ContainsKey(key) || Aliases.ContainsKey(key);
+    }
 
     public static bool IsValidWorldAura(string? aspect) =>
-        IsValid(aspect) && !string.Equals(aspect!.Trim(), Pure, StringComparison.OrdinalIgnoreCase);
+        IsValid(aspect) && !string.Equals(Normalize(aspect), Pure, StringComparison.OrdinalIgnoreCase);
 
-    public static string Normalize(string? aspect) =>
-        !string.IsNullOrWhiteSpace(aspect) && TraitMap.TryGetValue(aspect.Trim(), out var trait)
-            ? trait.Name
-            : Pure;
+    public static string Normalize(string? aspect)
+    {
+        if (string.IsNullOrWhiteSpace(aspect))
+        {
+            return Pure;
+        }
 
-    public static AuraAspectTrait GetTrait(string? aspect) =>
-        !string.IsNullOrWhiteSpace(aspect) && TraitMap.TryGetValue(aspect.Trim(), out var trait)
-            ? trait
-            : TraitMap[Pure];
+        var key = aspect.Trim();
+        if (Aliases.TryGetValue(key, out var alias))
+        {
+            key = alias;
+        }
+
+        return TraitMap.TryGetValue(key, out var trait) ? trait.Name : Pure;
+    }
+
+    public static AuraAspectTrait GetTrait(string? aspect)
+    {
+        var normalized = Normalize(aspect);
+        return TraitMap.TryGetValue(normalized, out var trait) ? trait : TraitMap[Pure];
+    }
 
     /// <summary>
     /// Returns true if two aspects are fundamentally opposed and cannot be cycled into each other.

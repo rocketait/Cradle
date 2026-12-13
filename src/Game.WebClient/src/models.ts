@@ -20,6 +20,33 @@ export interface PlayerCoreDto {
     coreDensity: number;
 }
 
+export interface AffiliationDto {
+    id: string;
+    name: string;
+    kind: string;
+    pathName: string;
+    summary: string;
+    pathGoalWeights: Record<string, number>;
+    signatureTechniqueIds: string[];
+    primaryColor: string;
+    secondaryColor: string;
+}
+
+export interface AffiliationsResponse {
+    clans: AffiliationDto[];
+    schools: AffiliationDto[];
+}
+
+export interface SacredValleyZoneDto {
+    zoneId: string;
+    displayName: string;
+    kind: string;
+    summary: string;
+    affiliationId?: string | null;
+    primaryAuraAspects: string[];
+    connectedZoneIds: string[];
+}
+
 export interface PlayerCharacterDto {
     id: string;
     accountId: string;
@@ -39,6 +66,10 @@ export interface PlayerCharacterDto {
     coreDensity: number;
     channelHeat: number;
     resonanceSeed: number;
+    clanId?: string;
+    schoolId?: string | null;
+    discoveredTechniqueIdsJson?: string;
+    discoveredCyclingIdsJson?: string;
     coreSwingThreshold: number;
     overchargeLimitRatio: number;
     underchargeLimitRatio: number;
@@ -812,6 +843,14 @@ export interface ShopOfferSnapshot {
     stockRemaining: number;
 }
 
+export interface NpcTeachOfferSnapshot {
+    kind: string;
+    id: string;
+    label: string;
+    summary: string;
+    alreadyKnown: boolean;
+}
+
 export interface NpcInteractResult {
     success: boolean;
     message: string;
@@ -824,6 +863,7 @@ export interface NpcInteractResult {
     activeQuests?: QuestLogEntrySnapshot[] | null;
     shopOffers?: ShopOfferSnapshot[] | null;
     questLog?: QuestLogEntrySnapshot[] | null;
+    teachOffers?: NpcTeachOfferSnapshot[] | null;
 }
 
 export interface WorldStateSnapshot {
@@ -844,6 +884,7 @@ export interface WorldStateSnapshot {
     damageEvents?: DamageEventSnapshot[] | null;
     worldContainers?: WorldContainerSnapshot[] | null;
     npcs?: WorldNpcSnapshot[] | null;
+    worldTimeOfDayHours?: number;
 }
 
 export interface WorldEntityView {

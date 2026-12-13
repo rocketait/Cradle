@@ -76,6 +76,6 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
 4. **Iron & Jade Stage Advancement (`IStageRuleSet`):**
    - Distinct Iron Body quests/bonuses, Jade spiritual sense range/detection, and multi-stage breakthrough trials.
 5. **Multi-Zone Travel & Persistence:**
-   - Portals/zone transitions beyond `StartingValley_Center`, loading per-zone tiles, terrain, aura sources, and containers.
+   - Sacred Valley clan/school/border zones are seeded with aspect-matched aura; `TravelToZone` walks the connection graph. Still missing: on-map portal props, empire/wilds horizons beyond the Valley ceiling, and richer per-zone flora/containers.
 6. **Production Auth (Passwords / Tokens):**
    - Replace display-name login and `X-Account-Id` admin header with hashed passwords + signed session cookies/JWT.

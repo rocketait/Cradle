@@ -33,12 +33,13 @@ Because `CoreDensity` is continuous, **Vital Aura density comparison**, **affini
 - All personal multipliers (passive regen, strain sensitivity, swing threshold, rapid-switch strain) are stored as character/core stats in SQL rather than hardcoded constants.
 
 ### Aspects, Mixed Cores, Pure Madra & Multi-Core Splitting
-- **8 Aspects (`SacredArtsTypes.cs`):** `Pure`, `Fire`, `Water`, `Earth`, `Wind`, `Life`, `Sword`, `Force`.
+- **Aspects (`SacredArtsTypes.cs`):** `Pure`, `Fire`, `Water`, `Earth`, `Wind`, `Life`, `Sword`, `Force`, plus Sacred Valley aspects `Light`, `Dreams`, `Venom`, `Heat` (aliases: `Dream`→`Dreams`, `Poison`→`Venom`).
 - **Opposite Pairs (Cannot Mix / Cannot Cycle Into Each Other):**
   - `Fire` ↔ `Water`
+  - `Heat` ↔ `Water`
   - `Earth` ↔ `Wind`
   - `Life` ↔ `Sword`
-  - `Pure` and `Force` have no opposite.
+  - `Pure`, `Force`, `Light`, `Dreams`, and `Venom` have no opposite (so Wei Light+Dreams and Heaven's Glory Light+Heat can mix).
 - **No Pure Vital Aura in the World:** `AuraAspects.WorldAuraAspects` excludes `Pure`. Pure Madra only enters a core via internal passive regeneration.
 - **Pure Watering-Down Rule:** Pure Madra acts like water inside a mixed core — it boosts effective Madra pool usability for the core's non-Pure aspects while diluting/watering down aspect purity.
 - **Mixed Aspect Cores & Path Goals (`CoreAspectMix.cs`):**

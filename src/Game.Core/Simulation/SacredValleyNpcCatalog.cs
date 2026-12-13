@@ -1,0 +1,321 @@
+using Game.Core.Models;
+
+namespace Game.Core.Simulation;
+
+/// <summary>
+/// Book-flavored Sacred Valley settlements: townsfolk, crafter teachers, and Sacred Arts teachers
+/// per clan/school zone. Schedules teach by day and Sleep at HomeX/Y at night.
+/// Keep personal mastery out of wiki dumps — teachers share Path identity and recipe hints only.
+/// </summary>
+public static class SacredValleyNpcCatalog
+{
+    // Stable GUIDs per settlement NPC (a2xxxxxx range avoids starter valley a1xxxxxx).
+    public static readonly Guid WeiCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000001");
+    public static readonly Guid WeiTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000002");
+    public static readonly Guid WeiVillagerId = Guid.Parse("a2000001-0000-4000-8000-000000000003");
+
+    public static readonly Guid LiCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000011");
+    public static readonly Guid LiTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000012");
+    public static readonly Guid LiVillagerId = Guid.Parse("a2000001-0000-4000-8000-000000000013");
+
+    public static readonly Guid KazanCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000021");
+    public static readonly Guid KazanTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000022");
+    public static readonly Guid KazanVillagerId = Guid.Parse("a2000001-0000-4000-8000-000000000023");
+
+    public static readonly Guid GloryCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000031");
+    public static readonly Guid GloryTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000032");
+
+    public static readonly Guid SwordCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000041");
+    public static readonly Guid SwordTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000042");
+
+    public static readonly Guid LeafCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000051");
+    public static readonly Guid LeafTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000052");
+
+    public static readonly Guid WindCrafterId = Guid.Parse("a2000001-0000-4000-8000-000000000061");
+    public static readonly Guid WindTeacherId = Guid.Parse("a2000001-0000-4000-8000-000000000062");
+
+    public static IReadOnlyList<NpcDefinition> BuildAll() =>
+    [
+        // --- Wei Clan (NE tower lands) ---
+        Teacher(
+            WeiCrafterId, "wei-crafter-sewi", "Sewi of the Fox Tailors", NpcRoles.CrafterTeacher,
+            SacredValleyZoneCatalog.Ids.Wei, homeX: -4f, homeY: 3f, teachX: 6f, teachY: -3f,
+            "#c4b5fd", "🧵",
+            "Cloth and dye for festival veils. Bring patience — patterns aren't shouted in the street.",
+            recipes: ["combine-fine-haft", "combine-herb-tonic"],
+            techniques: null, cycling: null, clanId: null, schoolId: null),
+        Teacher(
+            WeiTeacherId, "wei-teacher-whisper", "Aunt Whisper-Taught", NpcRoles.SacredArtsTeacher,
+            SacredValleyZoneCatalog.Ids.Wei, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
+            "#a855f7", "🦊",
+            "The White Fox walks in light and dream. I can set your Path Goal — the rest you find by feel.",
+            recipes: null,
+            techniques: ["wei-foxfire-flash", "wei-whisper-veil", "wei-white-fox-mirage"],
+            cycling: [CyclingTechniques.StillWater, CyclingTechniques.AspectImprint],
+            clanId: AffiliationCatalog.Ids.Wei, schoolId: null),
+        Villager(
+            WeiVillagerId, "wei-villager-kelsa", "Kelsa Wei",
+            SacredValleyZoneCatalog.Ids.Wei, homeX: -3f, homeY: 4f, workX: 2f, workY: 1f,
+            "#e9d5ff",
+            "First Elder's tower watches the NE road. Don't shame the clan with loud boasts."),
+
+        // --- Li Clan (S / Dragon River) ---
+        Teacher(
+            LiCrafterId, "li-crafter-venomkettle", "Venomkettle Fen", NpcRoles.CrafterTeacher,
+            SacredValleyZoneCatalog.Ids.Li, homeX: -4f, homeY: 3f, teachX: 6f, teachY: -3f,
+            "#4ade80", "🧪",
+            "Serpent and tree. Compost and tonics — I'll show a recipe if you listen, not if you demand.",
+            recipes: ["combine-rich-compost", "combine-herb-tonic"],
+            techniques: null, cycling: null, clanId: null, schoolId: null),
+        Teacher(
+            LiTeacherId, "li-teacher-markuthline", "Cousin Markuth-Line", NpcRoles.SacredArtsTeacher,
+            SacredValleyZoneCatalog.Ids.Li, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
+            "#16a34a", "🐍",
+            "Li blood carries Venom. I can name the Path — your channels must still earn every coil.",
+            recipes: null,
+            techniques: ["li-serpents-fang", "li-toxic-coil", "li-venom-orb"],
+            cycling: [CyclingTechniques.RavenousDraw, CyclingTechniques.RefiningFilter],
+            clanId: AffiliationCatalog.Ids.Li, schoolId: null),
+        Villager(
+            LiVillagerId, "li-villager-saet", "Saet Li",
+            SacredValleyZoneCatalog.Ids.Li, homeX: -3f, homeY: 4f, workX: 1f, workY: 2f,
+            "#86efac",
+            "River mist keeps the south green. Watch your step near the Tears."),
+
+        // --- Kazan Clan (W mines) ---
+        Teacher(
+            KazanCrafterId, "kazan-crafter-orepit", "Orepit Jor", NpcRoles.CrafterTeacher,
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: -4f, homeY: 3f, teachX: 6f, teachY: -3f,
+            "#b45309", "⛏️",
+            "Venture stone remembers hammers. Forge patterns stay in the mountain unless I share them.",
+            recipes: ["combine-hafted-spear", "combine-hafted-cleaver"],
+            techniques: null, cycling: null, clanId: null, schoolId: null),
+        Teacher(
+            KazanTeacherId, "kazan-teacher-heartstone", "Heartstone Elder Brann", NpcRoles.SacredArtsTeacher,
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
+            "#92400e", "🪨",
+            "Mountain's Heart is Earth through bone. I'll aim your Path Goal — quakes come later.",
+            recipes: null,
+            techniques: ["kazan-stone-hammer", "kazan-titans-shell", "kazan-obsidian-bulwark"],
+            cycling: [CyclingTechniques.PurificationWheel, CyclingTechniques.Wellspring],
+            clanId: AffiliationCatalog.Ids.Kazan, schoolId: null),
+        Villager(
+            KazanVillagerId, "kazan-villager-mira", "Mira Kazan",
+            SacredValleyZoneCatalog.Ids.Kazan, homeX: -3f, homeY: 4f, workX: 0f, workY: 2f,
+            "#fdba74",
+            "We split Venture's ore with Golden Sword. Don't start a feud over a cart."),
+
+        // --- Heaven's Glory (Mt Samara) ---
+        Teacher(
+            GloryCrafterId, "glory-crafter-glassforge", "Glassforge Ren", NpcRoles.CrafterTeacher,
+            SacredValleyZoneCatalog.Ids.HeavensGlory, homeX: -4f, homeY: 3f, teachX: 6f, teachY: -3f,
+            "#fbbf24", "🪟",
+            "Golden glass wants a hot forge and a quiet mouth. I'll tip one recipe — practice the rest.",
+            recipes: ["combine-hafted-spear"],
+            techniques: null, cycling: null, clanId: null, schoolId: null),
+        Teacher(
+            GloryTeacherId, "glory-teacher-samara", "Disciple Halen of Samara", NpcRoles.SacredArtsTeacher,
+            SacredValleyZoneCatalog.Ids.HeavensGlory, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
+            "#f59e0b", "☀️",
+            "Heaven's Glory is Light and Heat. I can open the Path — beams burn the impatient.",
+            recipes: null,
+            techniques: ["heavens-glory-beam", "heavens-glory-solar-cloak", "heavens-glory-golden-glass"],
+            cycling: [CyclingTechniques.AspectImprint, CyclingTechniques.RavenousDraw],
+            clanId: null, schoolId: AffiliationCatalog.Ids.HeavensGlory),
+
+        // --- Golden Sword (Mt Venture) ---
+        Teacher(
+            SwordCrafterId, "sword-crafter-goldsteel", "Goldsteel Smith Vek", NpcRoles.CrafterTeacher,
+            SacredValleyZoneCatalog.Ids.GoldenSword, homeX: -4f, homeY: 3f, teachX: 6f, teachY: -3f,
+            "#eab308", "⚔️",
+            "Blades before boasting. One forge pattern from me; edge-sense you earn alone.",
+            recipes: ["combine-hafted-cleaver", "combine-fine-haft"],
+            techniques: null, cycling: null, clanId: null, schoolId: null),
+        Teacher(
+            SwordTeacherId, "sword-teacher-venture", "Blade Instructor Sairen", NpcRoles.SacredArtsTeacher,
+            SacredValleyZoneCatalog.Ids.GoldenSword, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
+            "#fde68a", "🗡️",
+            "Golden Sword means Sword Madra in the arm. I'll set the Path — sparring teaches the rest.",
+            recipes: null,
+            techniques: ["golden-sword-rippling", "golden-sword-dancers-grip", "golden-sword-spirit-blade"],
+            cycling: [CyclingTechniques.StillWater, CyclingTechniques.PurificationWheel],
+            clanId: null, schoolId: AffiliationCatalog.Ids.GoldenSword),
+
+        // --- Fallen Leaf (Yoma) ---
+        Teacher(
+            LeafCrafterId, "leaf-crafter-grove", "Grove Brewer Ansa", NpcRoles.CrafterTeacher,
+            SacredValleyZoneCatalog.Ids.FallenLeaf, homeX: -4f, homeY: 3f, teachX: 6f, teachY: -3f,
+            "#22c55e", "🌿",
+            "Spirit-fruit and tonic. Recipes hide in the leaves unless a grove-keeper shares them.",
+            recipes: ["combine-herb-tonic", "combine-rich-compost"],
+            techniques: null, cycling: null, clanId: null, schoolId: null),
+        Teacher(
+            LeafTeacherId, "leaf-teacher-yoma", "Leaf Adept Orun", NpcRoles.SacredArtsTeacher,
+            SacredValleyZoneCatalog.Ids.FallenLeaf, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
+            "#15803d", "🍃",
+            "Fallen Leaf is Life. Growth and overheal tension — I'll name the Path, not your limits.",
+            recipes: null,
+            techniques: ["fallen-leaf-vital-pulse", "fallen-leaf-verdant-surge", "fallen-leaf-blossom"],
+            cycling: [CyclingTechniques.Wellspring, CyclingTechniques.RefiningFilter],
+            clanId: null, schoolId: AffiliationCatalog.Ids.FallenLeaf),
+
+        // --- Holy Wind (Greatfather) ---
+        Teacher(
+            WindCrafterId, "wind-crafter-tears", "Tears Cordage Kin", NpcRoles.CrafterTeacher,
+            SacredValleyZoneCatalog.Ids.HolyWind, homeX: -4f, homeY: 3f, teachX: 6f, teachY: -3f,
+            "#38bdf8", "🪢",
+            "Storm rope and haft work. I teach with my hands — ask once, then practice.",
+            recipes: ["combine-fine-haft"],
+            techniques: null, cycling: null, clanId: null, schoolId: null),
+        Teacher(
+            WindTeacherId, "wind-teacher-greatfather", "Storm Disciple Yara", NpcRoles.SacredArtsTeacher,
+            SacredValleyZoneCatalog.Ids.HolyWind, homeX: -5f, homeY: 2f, teachX: 5f, teachY: -4f,
+            "#7dd3fc", "💨",
+            "Holy Wind is sudden weather: Wind, Light, Dream. I'll open the Path — storms don't wiki well.",
+            recipes: null,
+            techniques: ["holy-wind-gale-cutter", "holy-wind-whisper-step", "holy-wind-tempest-domain"],
+            cycling: [CyclingTechniques.RavenousDraw, CyclingTechniques.StillWater],
+            clanId: null, schoolId: AffiliationCatalog.Ids.HolyWind)
+    ];
+
+    /// <summary>
+    /// Compact home cottages near settlement homes (west of spawn) for each faction zone.
+    /// </summary>
+    public static IReadOnlyList<WorldTile> BuildSettlementHomes(string zoneId)
+    {
+        var def = SacredValleyZoneCatalog.Get(zoneId);
+        if (def is null ||
+            (def.Kind != SacredValleyZoneKind.Clan && def.Kind != SacredValleyZoneKind.School))
+        {
+            return Array.Empty<WorldTile>();
+        }
+
+        var list = new List<WorldTile>();
+        var now = DateTime.UtcNow;
+
+        void Add(int x, int y, float z, string type)
+        {
+            var maxHp = WorldTileTypes.GetDefaultMaxHealth(type);
+            list.Add(new WorldTile
+            {
+                Id = Guid.NewGuid(),
+                ZoneId = zoneId,
+                TileX = x,
+                TileY = y,
+                Z = WorldTileTypes.SnapZ(z),
+                TileType = type,
+                Health = maxHp,
+                MaxHealth = maxHp,
+                UpdatedAt = now
+            });
+        }
+
+        // Three small cottages west of spawn (matches teacher/villager Home coords ~ -5..-3, 2..4)
+        void Cottage(int ox, int oy)
+        {
+            for (var x = ox; x <= ox + 2; x++)
+            {
+                for (var y = oy; y <= oy + 2; y++)
+                {
+                    var edge = x == ox || x == ox + 2 || y == oy || y == oy + 2;
+                    var door = y == oy + 2 && x == ox + 1;
+                    if (edge && !door)
+                    {
+                        Add(x, y, 0f, WorldTileTypes.WoodWall);
+                    }
+                    else
+                    {
+                        Add(x, y, 0f, WorldTileTypes.WoodFloor);
+                    }
+                }
+            }
+        }
+
+        Cottage(-6, 2);
+        Cottage(-3, 3);
+        Cottage(-6, 5);
+        return list;
+    }
+
+    private static NpcDefinition Villager(
+        Guid id,
+        string templateId,
+        string name,
+        string zoneId,
+        float homeX,
+        float homeY,
+        float workX,
+        float workY,
+        string color,
+        string greeting) =>
+        new(
+            Id: id,
+            TemplateId: templateId,
+            Name: name,
+            Role: NpcRoles.Villager,
+            ZoneId: zoneId,
+            HomeX: homeX,
+            HomeY: homeY,
+            HomeZ: 0f,
+            MaxHealth: 70f,
+            IsHostile: false,
+            CanTalk: true,
+            OffersShop: false,
+            ShopId: null,
+            OfferedQuestIds: [],
+            Schedule:
+            [
+                new NpcScheduleEntry(7f, 20f, NpcDutyKinds.Idle, workX, workY),
+                new NpcScheduleEntry(20f, 7f, NpcDutyKinds.Sleep, homeX, homeY)
+            ],
+            Greeting: greeting,
+            IconGlyph: "👤",
+            ColorHex: color);
+
+    private static NpcDefinition Teacher(
+        Guid id,
+        string templateId,
+        string name,
+        string role,
+        string zoneId,
+        float homeX,
+        float homeY,
+        float teachX,
+        float teachY,
+        string color,
+        string glyph,
+        string greeting,
+        IReadOnlyList<string>? recipes,
+        IReadOnlyList<string>? techniques,
+        IReadOnlyList<string>? cycling,
+        string? clanId,
+        string? schoolId) =>
+        new(
+            Id: id,
+            TemplateId: templateId,
+            Name: name,
+            Role: role,
+            ZoneId: zoneId,
+            HomeX: homeX,
+            HomeY: homeY,
+            HomeZ: 0f,
+            MaxHealth: 90f,
+            IsHostile: false,
+            CanTalk: true,
+            OffersShop: false,
+            ShopId: null,
+            OfferedQuestIds: [],
+            Schedule:
+            [
+                new NpcScheduleEntry(7f, 19f, NpcDutyKinds.Teach, teachX, teachY),
+                new NpcScheduleEntry(19f, 7f, NpcDutyKinds.Sleep, homeX, homeY)
+            ],
+            Greeting: greeting,
+            IconGlyph: glyph,
+            ColorHex: color,
+            TeachRecipeIds: recipes,
+            TeachTechniqueIds: techniques,
+            TeachCyclingIds: cycling,
+            TeachClanId: clanId,
+            TeachSchoolId: schoolId);
+}

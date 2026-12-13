@@ -821,7 +821,23 @@ public sealed partial class TickEngine
 
             var core = player.Character.EnsureActiveCore();
             var ownedAspects = GetOwnedCoreAspects(core);
-            return TechniqueCatalog.GetPersonalizedForAspects(ownedAspects, player.PathSignature);
+            // Anti-wiki: Path signature techniques only appear after an NPC teacher unlocks them
+            // (admins still see full affiliation signature set for tooling).
+            IEnumerable<string>? extraIds = DiscoveryArts.ParseIds(player.Character.DiscoveredTechniqueIdsJson);
+            if (player.IsAdmin)
+            {
+                var adminExtras = AffiliationCatalog.ResolveSignatureTechniqueIds(
+                    player.Character.ClanId,
+                    player.Character.SchoolId)
+                    .Concat(extraIds)
+                    .Distinct(StringComparer.OrdinalIgnoreCase);
+                extraIds = adminExtras;
+            }
+
+            return TechniqueCatalog.GetPersonalizedForAspects(
+                ownedAspects,
+                player.PathSignature,
+                extraIds);
         }
     }
 
@@ -1546,6 +1562,12 @@ public sealed partial class TickEngine
             var normalized = CyclingTechniques.Normalize(techniqueId);
             var def = CyclingTechniques.Get(normalized);
 
+            if (!player.IsAdmin && !DiscoveryArts.HasCycling(ch, normalized))
+            {
+                message = $"You have not learned {def.DisplayName} yet — find a Sacred Arts teacher.";
+                return false;
+            }
+
             core.ActiveCyclingTechnique = normalized;
             player.Circulator.SelectPreferredPattern(normalized);
 
@@ -2218,6 +2240,76 @@ public sealed partial class TickEngine
         lock (_simLock)
         {
             return RemoveInternal(connectionId, out removedSession, out latestCharacter);
+        }
+    }
+
+    /// <summary>
+    /// Travels the live player to a connected Sacred Valley zone (or any known zone when <paramref name="requireConnection"/> is false).
+    /// Updates <see cref="PlayerCharacter.ZoneId"/>, spatial index, and session; spawn settles at (0,0) on local terrain.
+    /// </summary>
+    public bool TryTravelToZone(
+        string connectionId,
+        string targetZoneId,
+        out string message,
+        bool requireConnection = true)
+    {
+        message = "Not in world.";
+        if (string.IsNullOrWhiteSpace(connectionId) || string.IsNullOrWhiteSpace(targetZoneId))
+        {
+            message = "Connection and target zone are required.";
+            return false;
+        }
+
+        var target = targetZoneId.Trim();
+        if (!SacredValleyZoneCatalog.IsKnown(target))
+        {
+            message = $"Unknown Sacred Valley zone '{target}'.";
+            return false;
+        }
+
+        lock (_simLock)
+        {
+            if (!_players.TryGetValue(connectionId, out var player))
+            {
+                message = "Not in world.";
+                return false;
+            }
+
+            var ch = player.Character;
+            if (string.Equals(ch.ZoneId, target, StringComparison.OrdinalIgnoreCase))
+            {
+                message = $"Already in {target}.";
+                return false;
+            }
+
+            if (requireConnection && !SacredValleyZoneCatalog.AreConnected(ch.ZoneId, target))
+            {
+                var fromName = SacredValleyZoneCatalog.Get(ch.ZoneId)?.DisplayName ?? ch.ZoneId;
+                var toName = SacredValleyZoneCatalog.Get(target)?.DisplayName ?? target;
+                message = $"{fromName} does not connect directly to {toName}.";
+                return false;
+            }
+
+            _spatialGrid.Remove(ch.ZoneId, player.CurrentChunk, connectionId);
+
+            ch.ZoneId = SacredValleyZoneCatalog.Get(target)!.ZoneId;
+            ch.X = 0f;
+            ch.Y = 0f;
+            ch.Z = MathF.Round(_worldMap.GetTerrainHeight(ch.ZoneId, ch.X, ch.Y), 3);
+            if (!_worldMap.TryFindSupportZ(ch.ZoneId, ch.X, ch.Y, ch.Z, out var supportZ))
+            {
+                supportZ = ch.Z;
+            }
+
+            ch.Z = supportZ;
+            player.CurrentChunk = ChunkCoord.FromPosition(ch.X, ch.Y);
+            _spatialGrid.Add(ch.ZoneId, player.CurrentChunk, connectionId);
+            player.Session = player.Session with { ZoneId = ch.ZoneId, X = ch.X, Y = ch.Y };
+            player.IsDirtyForPersistence = true;
+
+            var label = SacredValleyZoneCatalog.Get(ch.ZoneId)?.DisplayName ?? ch.ZoneId;
+            message = $"Traveled to {label}.";
+            return true;
         }
     }
 
@@ -5213,7 +5305,8 @@ public sealed partial class TickEngine
             TerrainVertices: visibleTerrain.Count > 0 ? visibleTerrain : null,
             DamageEvents: visibleDamageEvents,
             WorldContainers: visibleWorldContainers.Count > 0 ? visibleWorldContainers : null,
-            Npcs: visibleNpcs.Count > 0 ? visibleNpcs : null);
+            Npcs: visibleNpcs.Count > 0 ? visibleNpcs : null,
+            WorldTimeOfDayHours: MathF.Round(_worldTimeOfDayHours, 2));
 
         return ruleSet.FilterSnapshot(raw);
     }
@@ -5248,7 +5341,7 @@ public sealed partial class TickEngine
             Weaver = new TechniqueWeaver(PathSignature);
         }
 
-        public ActiveSession Session { get; }
+        public ActiveSession Session { get; set; }
         public PlayerCharacter Character { get; }
         /// <summary>Copied from <see cref="Account.IsAdmin"/> at EnterWorld — visibility-only for craft book, etc.</summary>
         public bool IsAdmin { get; set; }

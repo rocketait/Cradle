@@ -248,6 +248,13 @@ namespace Game.Persistence.Migrations
                     b.Property<float>("ChannelHeat")
                         .HasColumnType("real");
 
+                    b.Property<string>("ClanId")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
+                        .HasDefaultValue("clanless");
+
                     b.Property<float>("ChannelRecoveryRate")
                         .HasColumnType("real");
 
@@ -275,6 +282,16 @@ namespace Game.Persistence.Migrations
                         .HasColumnType("real");
 
                     b.Property<string>("DiscoveredRecipesJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("DiscoveredCyclingIdsJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("DiscoveredTechniqueIdsJson")
                         .IsRequired()
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
@@ -333,6 +350,10 @@ namespace Game.Persistence.Migrations
 
                     b.Property<int>("ResonanceSeed")
                         .HasColumnType("int");
+
+                    b.Property<string>("SchoolId")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("Stage")
                         .IsRequired()

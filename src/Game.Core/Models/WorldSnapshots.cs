@@ -410,4 +410,6 @@ public sealed record WorldStateSnapshot(
     IReadOnlyList<TerrainVertexSnapshot>? TerrainVertices = null,
     IReadOnlyList<DamageEventSnapshot>? DamageEvents = null,
     IReadOnlyList<WorldContainerSnapshot>? WorldContainers = null,
-    IReadOnlyList<WorldNpcSnapshot>? Npcs = null);
+    IReadOnlyList<WorldNpcSnapshot>? Npcs = null,
+    /// <summary>In-game hour of day 0–24 (20 real minutes ≈ 1 day).</summary>
+    float WorldTimeOfDayHours = 0f);

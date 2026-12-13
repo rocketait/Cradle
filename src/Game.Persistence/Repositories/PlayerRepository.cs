@@ -114,12 +114,32 @@ public sealed class PlayerRepository : IPlayerRepository
         Guid accountId,
         string name,
         string startingZoneId = "StartingValley_Center",
+        string? clanId = null,
+        string? schoolId = null,
         CancellationToken ct = default)
     {
         var trimmedName = name?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(trimmedName))
         {
             throw new ArgumentException("Character name is required.", nameof(name));
+        }
+
+        var normalizedClanId = AffiliationCatalog.NormalizeClanId(clanId)
+            ?? throw new ArgumentException($"Unknown clan id '{clanId}'.", nameof(clanId));
+        if (!AffiliationCatalog.TryNormalizeSchoolId(schoolId, out var normalizedSchoolId))
+        {
+            throw new ArgumentException($"Unknown school id '{schoolId}'.", nameof(schoolId));
+        }
+
+        // Players start clanless Pure in the basin; teachers induct Paths in-world.
+        // Admin/create tooling may still pass clan/school to seed Path Goal + home zone.
+        var pathGoalJson = AffiliationCatalog.BuildPathGoalJson(normalizedClanId, normalizedSchoolId);
+        var homeZoneId = SacredValleyZoneCatalog.ResolveHomeZoneId(normalizedClanId, normalizedSchoolId);
+        if (!string.IsNullOrWhiteSpace(startingZoneId) &&
+            string.Equals(normalizedClanId, AffiliationCatalog.Ids.Clanless, StringComparison.OrdinalIgnoreCase) &&
+            normalizedSchoolId is null)
+        {
+            homeZoneId = startingZoneId.Trim();
         }
 
         var normalized = trimmedName.ToLowerInvariant();
@@ -140,6 +160,7 @@ public sealed class PlayerRepository : IPlayerRepository
             CoreIndex = 0,
             Name = "Primary Core",
             AspectCompositionJson = CoreAspectMix.SingleAspectJson(AuraAspects.Pure),
+            TargetAspectRatioJson = pathGoalJson,
             ActiveCyclingTechnique = CyclingTechniques.Balanced,
             MadraCurrent = 50f,
             MadraMax = 100f,
@@ -162,7 +183,7 @@ public sealed class PlayerRepository : IPlayerRepository
             AccountId = accountId,
             Name = trimmedName,
             Stage = "Foundation",
-            ZoneId = string.IsNullOrWhiteSpace(startingZoneId) ? "StartingValley_Center" : startingZoneId,
+            ZoneId = homeZoneId,
             X = 0f,
             Y = 0f,
             CoreAspect = AuraAspects.Pure,
@@ -171,6 +192,8 @@ public sealed class PlayerRepository : IPlayerRepository
             CoreDensity = 0f,
             ChannelHeat = 0f,
             ResonanceSeed = Random.Shared.Next(1, int.MaxValue),
+            ClanId = normalizedClanId,
+            SchoolId = normalizedSchoolId,
             CoreSwingThreshold = 0.50f,
             OverchargeLimitRatio = 1.25f,
             UnderchargeLimitRatio = 0.25f,

@@ -869,9 +869,48 @@ public sealed class GameHub : Hub
         return new BreakthroughResult(true, message, updated);
     }
 
-    /// <summary>Talk to a nearby NPC (dialogue, offered quests, shop preview).</summary>
+    /// <summary>
+    /// Travels to a connected Sacred Valley zone (clan/school/border). Spawns at local (0,0).
+    /// </summary>
+    public async Task<TravelZoneResult> TravelToZone(string zoneId)
+    {
+        if (!_tickEngine.TryTravelToZone(Context.ConnectionId, zoneId, out var message, requireConnection: true) ||
+            !_tickEngine.TryGetCharacterState(Context.ConnectionId, out var updated) ||
+            updated is null)
+        {
+            return new TravelZoneResult(false, message, null);
+        }
+
+        _playerRepository.MarkStateUpdated(updated);
+        await _playerRepository.FlushCharacterAsync(updated.Id).ConfigureAwait(false);
+
+        var freshSnapshot = _tickEngine.BuildWorldSnapshotForConnection(Context.ConnectionId);
+        if (freshSnapshot is not null)
+        {
+            await Clients.Caller.SendAsync(WorldStateEvent, freshSnapshot).ConfigureAwait(false);
+        }
+
+        return new TravelZoneResult(true, message, updated);
+    }
+
+    /// <summary>Talk to a nearby NPC (dialogue, offered quests, shop preview, teach offers).</summary>
     public Task<NpcInteractResult> TalkToNpc(Guid npcId) =>
         Task.FromResult(_tickEngine.TalkToNpc(Context.ConnectionId, npcId));
+
+    /// <summary>Learn a recipe / technique / cycling method / Path from a teacher NPC.</summary>
+    public async Task<NpcInteractResult> LearnFromNpc(Guid npcId, string teachKind, string teachId)
+    {
+        var result = _tickEngine.LearnFromNpc(Context.ConnectionId, npcId, teachKind, teachId);
+        if (result.Success &&
+            _tickEngine.TryGetCharacterState(Context.ConnectionId, out var updated) &&
+            updated is not null)
+        {
+            _playerRepository.MarkStateUpdated(updated);
+            await _playerRepository.FlushCharacterAsync(updated.Id).ConfigureAwait(false);
+        }
+
+        return result;
+    }
 
     /// <summary>Accept a visible quest from an NPC.</summary>
     public async Task<NpcInteractResult> AcceptNpcQuest(Guid npcId, string questId)

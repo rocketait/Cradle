@@ -21,6 +21,8 @@ public interface IPlayerRepository
         Guid accountId,
         string name,
         string startingZoneId = "StartingValley_Center",
+        string? clanId = null,
+        string? schoolId = null,
         CancellationToken ct = default);
 
     /// <summary>

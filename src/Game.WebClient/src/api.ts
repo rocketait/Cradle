@@ -1,10 +1,12 @@
 import {
     AccountDto,
     ActiveSessionDto,
+    AffiliationsResponse,
     AuraFieldSpawnResult,
     GameTuningDto,
     NpcAdminStateDto,
     PlayerCharacterDto,
+    SacredValleyZoneDto,
     ServerSettingsDto,
     SkillTuningEntryDto,
     SkillTuningStateDto,
@@ -78,11 +80,26 @@ export async function getCharacters(accountId: string): Promise<PlayerCharacterD
     return parseJsonOrThrow<PlayerCharacterDto[]>(response);
 }
 
-export async function createCharacter(accountId: string, name: string): Promise<PlayerCharacterDto> {
+export async function getAffiliations(): Promise<AffiliationsResponse> {
+    const response = await fetch("/api/affiliations");
+    return parseJsonOrThrow<AffiliationsResponse>(response);
+}
+
+export async function getSacredValleyZones(): Promise<SacredValleyZoneDto[]> {
+    const response = await fetch("/api/zones/sacred-valley");
+    return parseJsonOrThrow<SacredValleyZoneDto[]>(response);
+}
+
+export async function createCharacter(
+    accountId: string,
+    name: string,
+    clanId?: string,
+    schoolId?: string | null
+): Promise<PlayerCharacterDto> {
     const response = await fetch("/api/characters", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accountId, name })
+        body: JSON.stringify({ accountId, name, clanId: clanId ?? "clanless", schoolId: schoolId || null })
     });
     return parseJsonOrThrow<PlayerCharacterDto>(response);
 }
@@ -309,6 +326,9 @@ export interface AdminCultivationUpdatePayload {
     y?: number;
     z?: number;
     activateCore?: boolean;
+    clanId?: string;
+    schoolId?: string | null;
+    clearSchool?: boolean;
 }
 
 export async function adminUpdateCultivation(

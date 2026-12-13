@@ -154,6 +154,8 @@ public sealed class CharacterWriteBehindBuffer
                 Techniques: cachedCopy.Techniques.Select(t => t.Clone()).ToArray(),
                 Skills: cachedCopy.Skills.Select(s => s.Clone()).ToArray(),
                 DiscoveredRecipesJson: cachedCopy.DiscoveredRecipesJson ?? "[]",
+                DiscoveredTechniqueIdsJson: cachedCopy.DiscoveredTechniqueIdsJson ?? "[]",
+                DiscoveredCyclingIdsJson: cachedCopy.DiscoveredCyclingIdsJson ?? "[]",
                 QuestProgressJson: cachedCopy.QuestProgressJson ?? "[]",
                 LastSeenAt: cachedCopy.LastSeenAt,
                 NextVersion: nextVersion);
@@ -303,6 +305,12 @@ public sealed class CharacterWriteBehindBuffer
                 entity.DiscoveredRecipesJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredRecipesJson)
                     ? "[]"
                     : snapshot.DiscoveredRecipesJson;
+                entity.DiscoveredTechniqueIdsJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredTechniqueIdsJson)
+                    ? "[]"
+                    : snapshot.DiscoveredTechniqueIdsJson;
+                entity.DiscoveredCyclingIdsJson = string.IsNullOrWhiteSpace(snapshot.DiscoveredCyclingIdsJson)
+                    ? "[]"
+                    : snapshot.DiscoveredCyclingIdsJson;
                 entity.QuestProgressJson = string.IsNullOrWhiteSpace(snapshot.QuestProgressJson)
                     ? "[]"
                     : snapshot.QuestProgressJson;

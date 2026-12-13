@@ -116,24 +116,10 @@
                     <div class="origin-grid">
                         <div class="origin-card origin-selected">
                             <div class="origin-head">
-                                <strong>Isolated Valley</strong>
+                                <strong>Sacred Valley Basin</strong>
                                 <span class="badge badge-ok">Unlocked</span>
                             </div>
-                            <p class="origin-desc">StartingValley_Center &bull; 0.2x ambient Vital Aura. Default origin for Foundation legacy.</p>
-                        </div>
-                        <div class="origin-card origin-locked">
-                            <div class="origin-head">
-                                <strong>Frontier Sect</strong>
-                                <span class="badge badge-warn">Gold Legacy</span>
-                            </div>
-                            <p class="origin-desc">1.5x ambient Vital Aura. Unlocks when any character on your account reaches Gold.</p>
-                        </div>
-                        <div class="origin-card origin-locked">
-                            <div class="origin-head">
-                                <strong>Heartland Empire</strong>
-                                <span class="badge badge-warn">Lord Legacy</span>
-                            </div>
-                            <p class="origin-desc">3.0x+ ambient Vital Aura. Unlocks when your account legacy reaches Lord.</p>
+                            <p class="origin-desc">Start Pure Madra in StartingValley_Center. Learn clan/school Paths from teachers in the world — not from a menu.</p>
                         </div>
                     </div>
                 </div>
@@ -175,6 +161,14 @@
                     <span id="hud-zone-label" class="hud-zone">StartingValley_Center</span>
                 </div>
                 <div id="hud-stage-pips" class="stage-pips"></div>
+                <div class="hud-travel-row">
+                    <span id="hud-world-clock" class="badge badge-ok" title="Sacred Valley day/night">Dawn</span>
+                    <label class="field-label" for="hud-travel-select">Travel</label>
+                    <select id="hud-travel-select" class="compact-select" aria-label="Travel to connected zone">
+                        <option value="">Connected zones…</option>
+                    </select>
+                    <button type="button" id="btn-travel-zone" class="btn-secondary btn-compact" title="Travel to selected Sacred Valley zone">Go</button>
+                </div>
             </div>
 
             <div class="hud-overlay hud-controls">
@@ -352,6 +346,10 @@
                             <option value="Life">Life</option>
                             <option value="Sword">Sword</option>
                             <option value="Force">Force</option>
+                            <option value="Light">Light</option>
+                            <option value="Dreams">Dreams</option>
+                            <option value="Venom">Venom</option>
+                            <option value="Heat">Heat</option>
                             <option value="Pure">Pure</option>
                         </select>
                         <select id="goal-secondary-select" class="compact-select hud-purify-select" aria-label="Goal Secondary Aspect">
@@ -363,6 +361,10 @@
                             <option value="Life">Life</option>
                             <option value="Sword">Sword</option>
                             <option value="Force">Force</option>
+                            <option value="Light">Light</option>
+                            <option value="Dreams">Dreams</option>
+                            <option value="Venom">Venom</option>
+                            <option value="Heat">Heat</option>
                             <option value="Pure">Pure</option>
                         </select>
                     </div>
@@ -580,6 +582,10 @@
                                         <option value="Life">Life</option>
                                         <option value="Sword">Sword</option>
                                         <option value="Force">Force</option>
+                                        <option value="Light">Light</option>
+                                        <option value="Dreams">Dreams</option>
+                                        <option value="Venom">Venom</option>
+                                        <option value="Heat">Heat</option>
                                     </select>
                                 </div>
                                 <p id="cyc-guide-hint" class="guide-hint"></p>

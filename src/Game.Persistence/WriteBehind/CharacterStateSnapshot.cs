@@ -44,6 +44,8 @@ public sealed record CharacterStateSnapshot(
     IReadOnlyList<PlayerTechnique> Techniques,
     IReadOnlyList<PlayerSkill> Skills,
     string DiscoveredRecipesJson,
+    string DiscoveredTechniqueIdsJson,
+    string DiscoveredCyclingIdsJson,
     string QuestProgressJson,
     DateTime LastSeenAt,
     int NextVersion);

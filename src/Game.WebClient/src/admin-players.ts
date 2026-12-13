@@ -42,7 +42,7 @@ declare const signalR: {
 
 const SESSION_ACCOUNT_KEY = "cradleRpg.accountId";
 
-const AURA_ASPECTS = ["Pure", "Fire", "Earth", "Wind", "Water", "Force", "Life", "Sword"] as const;
+const AURA_ASPECTS = ["Pure", "Fire", "Earth", "Wind", "Water", "Force", "Life", "Sword", "Light", "Dreams", "Venom", "Heat"] as const;
 
 const GRANT_PRESETS: Array<{ id: string; label: string; quantity: number }> = [
     { id: "wooden-bucket", label: "Wooden Bucket", quantity: 1 },
@@ -523,6 +523,25 @@ function renderInspectedCharacters(): void {
                     <span>Z</span>
                     <input class="compact-input" data-field="z" type="number" step="any" value="${(character.z ?? 0).toFixed(3)}" />
                 </label>
+                <label class="admin-field">
+                    <span>Clan (admin)</span>
+                    <select class="compact-select" data-field="clanId">
+                        <option value="clanless" ${(character.clanId ?? "clanless") === "clanless" ? "selected" : ""}>Clanless</option>
+                        <option value="wei" ${character.clanId === "wei" ? "selected" : ""}>Wei</option>
+                        <option value="li" ${character.clanId === "li" ? "selected" : ""}>Li</option>
+                        <option value="kazan" ${character.clanId === "kazan" ? "selected" : ""}>Kazan</option>
+                    </select>
+                </label>
+                <label class="admin-field">
+                    <span>School (admin)</span>
+                    <select class="compact-select" data-field="schoolId">
+                        <option value="" ${!character.schoolId ? "selected" : ""}>None</option>
+                        <option value="heavens-glory" ${character.schoolId === "heavens-glory" ? "selected" : ""}>Heaven's Glory</option>
+                        <option value="golden-sword" ${character.schoolId === "golden-sword" ? "selected" : ""}>Golden Sword</option>
+                        <option value="fallen-leaf" ${character.schoolId === "fallen-leaf" ? "selected" : ""}>Fallen Leaf</option>
+                        <option value="holy-wind" ${character.schoolId === "holy-wind" ? "selected" : ""}>Holy Wind</option>
+                    </select>
+                </label>
             </div>
 
             <div class="admin-inline-actions">
@@ -631,13 +650,17 @@ function readNumber(root: HTMLElement, field: string): number | undefined {
 }
 
 function readBodyForm(li: HTMLElement): AdminCultivationUpdatePayload {
+    const schoolId = li.querySelector<HTMLSelectElement>('[data-field="schoolId"]')?.value ?? "";
     return {
         stage: li.querySelector<HTMLSelectElement>('[data-field="stage"]')?.value,
         health: readNumber(li, "health"),
         channelHeat: readNumber(li, "channelHeat"),
         x: readNumber(li, "x"),
         y: readNumber(li, "y"),
-        z: readNumber(li, "z")
+        z: readNumber(li, "z"),
+        clanId: li.querySelector<HTMLSelectElement>('[data-field="clanId"]')?.value ?? "clanless",
+        schoolId: schoolId || null,
+        clearSchool: !schoolId
     };
 }
 
