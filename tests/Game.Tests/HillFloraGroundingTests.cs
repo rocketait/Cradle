@@ -22,6 +22,11 @@ public sealed class HillFloraGroundingTests
         // Flush props already near the surface stay glued to continuous terrain height.
         Assert.Equal(hillZ, WorldTileTypes.ResolveGroundedPropZ(WorldTileTypes.Bush, 1.75f, hillZ), 3);
 
+        // Legacy Z=0 over a terrain basin (negative heightfield) must ground — not float as a roof.
+        const float basinZ = -1.45f;
+        Assert.Equal(basinZ, WorldTileTypes.ResolveGroundedPropZ(WorldTileTypes.Tree, 0f, basinZ), 3);
+        Assert.Equal(basinZ, WorldTileTypes.ResolveGroundedPropZ(WorldTileTypes.AuraTree, 0.25f, basinZ), 3);
+
         // Roof / platform plants keep their elevated Z.
         Assert.Equal(2f, WorldTileTypes.ResolveGroundedPropZ(WorldTileTypes.Flower, 2f, 0f), 3);
 
@@ -30,6 +35,27 @@ public sealed class HillFloraGroundingTests
 
         // Non-props are unchanged (snapped).
         Assert.Equal(0f, WorldTileTypes.ResolveGroundedPropZ(WorldTileTypes.StoneFloor, 0f, hillZ), 3);
+    }
+
+    [Fact]
+    public void CanStandAt_BlocksLegacyZ0TreeInTerrainBasin()
+    {
+        var map = new WorldMap();
+        // Known Wei basin cell on the base heightfield (NW fringe; same Z=0-over-basin bug as SW sculpted bowls).
+        const string zone = "SacredValley_Wei";
+        const int basinX = -14;
+        const int basinY = 26;
+        var basinZ = map.GetTerrainHeight(zone, basinX + 0.5f, basinY + 0.5f);
+        Assert.True(basinZ < -0.4f, $"Expected negative basin under ({basinX},{basinY}), got {basinZ}");
+
+        map.SetTile(zone, basinX, basinY, 0f, WorldTileTypes.Tree);
+
+        // Player standing on the basin surface must collide with the legacy Z=0 tree.
+        Assert.False(map.CanStandAt(zone, basinX + 0.5f, basinY + 0.5f, basinZ, out _));
+        // And GetPropWorldZ must report the basin, not the floating roof at Z=0.
+        var tile = map.GetTile(zone, basinX, basinY, 0f);
+        Assert.NotNull(tile);
+        Assert.Equal(basinZ, map.GetPropWorldZ(tile!), 3);
     }
 
     [Fact]
