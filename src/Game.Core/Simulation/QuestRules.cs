@@ -26,6 +26,12 @@ public static class QuestRules
             return false;
         }
 
+        if (!QuestCatalog.IsEligibleToOffer(character, def))
+        {
+            message = "That path is not open to you yet.";
+            return false;
+        }
+
         var progress = QuestCatalog.EnsureRow(character, questId);
         if (string.Equals(progress.Status, QuestStatuses.Completed, StringComparison.OrdinalIgnoreCase))
         {
@@ -43,7 +49,9 @@ public static class QuestRules
 
         progress.Status = QuestStatuses.Active;
         progress.Discovered = true;
-        progress.Progress = 0;
+        progress.Progress = string.Equals(def.Kind, QuestKinds.Focus, StringComparison.OrdinalIgnoreCase)
+            ? (int)MathF.Floor(character.EnsureActiveCore().CoreDensity)
+            : 0;
         QuestCatalog.SaveRow(character, progress);
         row = progress;
         message = $"Accepted: {def.Title}";
@@ -77,6 +85,47 @@ public static class QuestRules
             if (row.Progress >= def.RequiredCount)
             {
                 celebration = $"{def.Title}: enough for now — return to the giver.";
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Updates active Focus (First Boil) quests from the character's current peak CoreDensity.
+    /// </summary>
+    public static bool TryRegisterFocusDensity(
+        PlayerCharacter character,
+        float coreDensity,
+        out string? celebration)
+    {
+        celebration = null;
+        var densityFloor = (int)MathF.Floor(MathF.Max(0f, coreDensity));
+        var changed = false;
+        foreach (var def in QuestCatalog.AllQuests)
+        {
+            if (!string.Equals(def.Kind, QuestKinds.Focus, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var row = QuestCatalog.EnsureRow(character, def.Id);
+            if (!string.Equals(row.Status, QuestStatuses.Active, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (densityFloor <= row.Progress)
+            {
+                continue;
+            }
+
+            row.Progress = Math.Min(def.RequiredCount, densityFloor);
+            QuestCatalog.SaveRow(character, row);
+            changed = true;
+            if (row.Progress >= def.RequiredCount)
+            {
+                celebration = $"{def.Title}: your madra boiled — return to family.";
             }
         }
 
@@ -167,6 +216,48 @@ public static class QuestRules
             row.Progress < def.RequiredCount)
         {
             message = $"Progress {row.Progress}/{def.RequiredCount}.";
+            return false;
+        }
+
+        row.Status = QuestStatuses.Completed;
+        row.Discovered = true;
+        QuestCatalog.SaveRow(character, row);
+        GrantRewards(character, def, tryGrantItem, tryGrantScales);
+        message = def.CompletionMessage;
+        return true;
+    }
+
+    public static bool TryCompleteFocusQuest(
+        PlayerCharacter character,
+        QuestDefinition def,
+        Func<string, int, bool> tryGrantItem,
+        Func<int, bool> tryGrantScales,
+        out string message)
+    {
+        if (!string.Equals(def.Kind, QuestKinds.Focus, StringComparison.OrdinalIgnoreCase))
+        {
+            message = "Not a boil quest.";
+            return false;
+        }
+
+        var row = QuestCatalog.EnsureRow(character, def.Id);
+        if (string.Equals(row.Status, QuestStatuses.Completed, StringComparison.OrdinalIgnoreCase))
+        {
+            message = "Already completed.";
+            return false;
+        }
+
+        var densityFloor = (int)MathF.Floor(character.EnsureActiveCore().CoreDensity);
+        if (densityFloor > row.Progress)
+        {
+            row.Progress = Math.Min(def.RequiredCount, densityFloor);
+            QuestCatalog.SaveRow(character, row);
+        }
+
+        if (!string.Equals(row.Status, QuestStatuses.Active, StringComparison.OrdinalIgnoreCase) ||
+            row.Progress < def.RequiredCount)
+        {
+            message = $"Boil progress Density {row.Progress}/{def.RequiredCount} — keep Focusing.";
             return false;
         }
 

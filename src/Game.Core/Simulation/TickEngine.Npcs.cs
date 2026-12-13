@@ -945,6 +945,11 @@ public sealed partial class TickEngine
                     continue; // Never advertise invisible quests.
                 }
 
+                if (!QuestCatalog.IsEligibleToOffer(player.Character, def))
+                {
+                    continue;
+                }
+
                 var rows = QuestCatalog.ParseProgress(player.Character.QuestProgressJson);
                 var row = rows.FirstOrDefault(r =>
                     string.Equals(r.QuestId, questId, StringComparison.OrdinalIgnoreCase));
@@ -1416,6 +1421,10 @@ public sealed partial class TickEngine
         if (string.Equals(def.Kind, QuestKinds.Kill, StringComparison.OrdinalIgnoreCase))
         {
             ok = QuestRules.TryCompleteKillQuest(player.Character, def, GrantItem, GrantScales, out message);
+        }
+        else if (string.Equals(def.Kind, QuestKinds.Focus, StringComparison.OrdinalIgnoreCase))
+        {
+            ok = QuestRules.TryCompleteFocusQuest(player.Character, def, GrantItem, GrantScales, out message);
         }
         else
         {

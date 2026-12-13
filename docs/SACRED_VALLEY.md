@@ -106,6 +106,12 @@ Home spawn: `ResolveHomeZoneId(clanId, schoolId)` → school peak if set, else c
 - Starting zone = clan lands (Wei → `SacredValley_Wei`, etc.).
 - Starting reputation seeds join threshold for the home clan when created via `PlayerRepository`.
 
+**Family hospitality + First Boil (starter onboarding):**
+
+- Free food/water chests in clan cottages (`SacredValleyNpcCatalog.BuildHospitalityChests`, seed flag `ClanHospitalityChestsSeeded`): Wei (Kelsa north cottage), Li, Kazan. Trail bread, stew, Orus fruit, spirit water, herbal tea — hospitality only, not a craft-station bypass.
+- Family villagers offer **First Boil** (`QuestKinds.Focus`, density target 8): `wei-first-boil` / `li-first-boil` / `kazan-first-boil`. Progress tracks peak `CoreDensity` while Focusing; turn-in unlocks a starter cycling method.
+- After boil, **path-appropriate early lines** soft-gate on dominant madra aspect (Pure may see clan options): Wei Light (`wei-path-light-ember`) vs Dreams (`wei-path-dream-veil`); Li Venom; Kazan Earth. Completing a line unlocks the clan join quest (`wei-join-fox-favor` needs either Wei path; Li/Kazan join after their path).
+
 Client: no school dropdown on create; Wei recommended.
 
 ---
@@ -163,7 +169,7 @@ Cottage tiles: `BuildSettlementHomes` / `BuildFestivalHomes`.
 
 Anti-wiki: teachers give **outlines**; `PersonalPathSignature` still owns the true weave. Cycling picker filters to known (+ Focus); admins see full lists.
 
-Quest examples (ids): `wei-join-fox-favor`, `wei-lesson-foxfire`, `li-join-serpent-gift`, `kazan-join-ore-tithe`, `glory-join-glass-offering`, …
+Quest examples (ids): `wei-first-boil`, `wei-path-light-ember`, `wei-path-dream-veil`, `wei-join-fox-favor`, `wei-lesson-foxfire`, `li-first-boil`, `li-path-serpent-coil`, `li-join-serpent-gift`, `kazan-first-boil`, `kazan-path-stone-breath`, `kazan-join-ore-tithe`, `glory-join-glass-offering`, …
 
 ---
 

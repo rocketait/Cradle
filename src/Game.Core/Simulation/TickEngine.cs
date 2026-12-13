@@ -3454,6 +3454,12 @@ public sealed partial class TickEngine
                 ch.LastSeenAt = now;
                 player.IsDirtyForPersistence = true;
 
+                if (QuestRules.TryRegisterFocusDensity(ch, core.CoreDensity, out var boilNote) &&
+                    !string.IsNullOrWhiteSpace(boilNote))
+                {
+                    EnqueueCelebrationLocked(player, "Quest", "First Boil", boilNote!);
+                }
+
                 if (core.MadraCurrent <= 0.05f)
                 {
                     player.ActiveAction = CoreAction.None;

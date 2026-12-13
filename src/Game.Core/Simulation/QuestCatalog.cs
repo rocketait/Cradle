@@ -12,6 +12,18 @@ public static class QuestCatalog
     public const string MarketFiberId = "market-fiber";
     public const string QuietKindlingId = "quiet-kindling";
 
+    /// <summary>Early CoreDensity target for family First Boil (climb-first; far below Copper 100).</summary>
+    public const int FirstBoilDensityTarget = 8;
+
+    public const string WeiFirstBoilId = "wei-first-boil";
+    public const string LiFirstBoilId = "li-first-boil";
+    public const string KazanFirstBoilId = "kazan-first-boil";
+
+    public const string WeiPathLightId = "wei-path-light-ember";
+    public const string WeiPathDreamsId = "wei-path-dream-veil";
+    public const string LiPathVenomId = "li-path-serpent-coil";
+    public const string KazanPathEarthId = "kazan-path-stone-breath";
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -66,7 +78,164 @@ public static class QuestCatalog
             IsInvisible: true,
             CompletionMessage: "Elder Mira warms her hands on the wood. \"You noticed without being asked. That matters.\""),
 
-        // --- Sacred Valley faction join + teach lessons ---
+        // --- Family First Boil (all staying starter towns) ---
+        new QuestDefinition(
+            Id: WeiFirstBoilId,
+            Title: "First Boil",
+            Description:
+                "Kelsa Wei wants you to Focus at home until your madra begins to boil — Core Density 8. " +
+                "Take bread and spirit water from the family chest if you need them.",
+            Kind: QuestKinds.Focus,
+            GiverNpcTemplateId: "wei-villager-kelsa",
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: null,
+            RequiredCount: FirstBoilDensityTarget,
+            RewardItemDefinitionId: ResourceDropRules.TrailBreadId,
+            RewardQuantity: 1,
+            RewardScales: 3,
+            IsInvisible: false,
+            CompletionMessage:
+                "Kelsa grins. \"It boiled. Eat from the chest, then pick a line — Light or Dreams — " +
+                "before Aunt Whisper names the White Fox.\"",
+            RewardReputationFactionId: AffiliationCatalog.Ids.Wei,
+            RewardReputationAmount: 4,
+            RewardCyclingIds: [CyclingTechniques.StillWater],
+            RewardUnlockTeachId: CyclingTechniques.StillWater),
+
+        new QuestDefinition(
+            Id: LiFirstBoilId,
+            Title: "First Boil",
+            Description:
+                "Saet Li wants you to Focus under the river cottage until Density 8 — first boil before Venom coils. " +
+                "Family hospitality chest holds stew and water.",
+            Kind: QuestKinds.Focus,
+            GiverNpcTemplateId: "li-villager-saet",
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: null,
+            RequiredCount: FirstBoilDensityTarget,
+            RewardItemDefinitionId: ResourceDropRules.SimpleStewId,
+            RewardQuantity: 1,
+            RewardScales: 3,
+            IsInvisible: false,
+            CompletionMessage:
+                "Saet nods. \"Boiled clean. Cycle Venom when the mist thickens, then take Serpent Coil to Markuth-Line.\"",
+            RewardReputationFactionId: AffiliationCatalog.Ids.Li,
+            RewardReputationAmount: 4,
+            RewardCyclingIds: [CyclingTechniques.RavenousDraw],
+            RewardUnlockTeachId: CyclingTechniques.RavenousDraw),
+
+        new QuestDefinition(
+            Id: KazanFirstBoilId,
+            Title: "First Boil",
+            Description:
+                "Mira Kazan wants you to Focus until Density 8 — stone-breath boil before the mine tithe. " +
+                "Bread and flasks wait in the family chest.",
+            Kind: QuestKinds.Focus,
+            GiverNpcTemplateId: "kazan-villager-mira",
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: null,
+            RequiredCount: FirstBoilDensityTarget,
+            RewardItemDefinitionId: ResourceDropRules.TrailBreadId,
+            RewardQuantity: 1,
+            RewardScales: 3,
+            IsInvisible: false,
+            CompletionMessage:
+                "Mira thumps the floor. \"It boiled. Breathe Earth next — Stone Breath — then tithe to Brann.\"",
+            RewardReputationFactionId: AffiliationCatalog.Ids.Kazan,
+            RewardReputationAmount: 4,
+            RewardCyclingIds: [CyclingTechniques.Wellspring],
+            RewardUnlockTeachId: CyclingTechniques.Wellspring),
+
+        // --- Path-appropriate early lines (after First Boil; soft-gated by madra aspect) ---
+        new QuestDefinition(
+            Id: WeiPathLightId,
+            Title: "Fox Ember",
+            Description:
+                "Your madra leans Light. Bring Orus Fruit from the family chest to Kelsa — then seek Aunt Whisper for Fox Favor.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: "wei-villager-kelsa",
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: "orus-fruit",
+            RequiredCount: 1,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 2,
+            IsInvisible: false,
+            CompletionMessage:
+                "Kelsa pockets the fruit. \"Light first — Whisper-Taught keeps Fox Favor. Take the White Fox line.\"",
+            RewardReputationFactionId: AffiliationCatalog.Ids.Wei,
+            RewardReputationAmount: 6,
+            RequiresCompletedQuestId: WeiFirstBoilId,
+            RequiresAspect: AuraAspects.Light,
+            AllowWhilePure: true),
+
+        new QuestDefinition(
+            Id: WeiPathDreamsId,
+            Title: "Dream Veil",
+            Description:
+                "Your madra leans Dreams. Bring Plant Fiber for a practice veil to Kelsa — then Aunt Whisper for Fox Favor.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: "wei-villager-kelsa",
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: ResourceDropRules.PlantFiberId,
+            RequiredCount: 2,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 2,
+            IsInvisible: false,
+            CompletionMessage:
+                "Kelsa knots the fiber. \"Dreams first — Whisper-Taught still holds Fox Favor. Soft steps.\"",
+            RewardReputationFactionId: AffiliationCatalog.Ids.Wei,
+            RewardReputationAmount: 6,
+            RequiresCompletedQuestId: WeiFirstBoilId,
+            RequiresAspect: AuraAspects.Dreams,
+            AllowWhilePure: true),
+
+        new QuestDefinition(
+            Id: LiPathVenomId,
+            Title: "Serpent Coil",
+            Description:
+                "After your first boil, bring Herb Tonic to Saet — Venom line practice before Cousin Markuth-Line's Serpent Gift.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: "li-villager-saet",
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: ResourceDropRules.HerbTonicId,
+            RequiredCount: 1,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 2,
+            IsInvisible: false,
+            CompletionMessage:
+                "Saet sniffs the tonic. \"Venom answers. Markuth-Line waits with Serpent Gift when you're ready.\"",
+            RewardReputationFactionId: AffiliationCatalog.Ids.Li,
+            RewardReputationAmount: 6,
+            RequiresCompletedQuestId: LiFirstBoilId,
+            RequiresAspect: AuraAspects.Venom,
+            AllowWhilePure: true),
+
+        new QuestDefinition(
+            Id: KazanPathEarthId,
+            Title: "Stone Breath",
+            Description:
+                "After your first boil, bring Rough Stone to Mira — Earth breath before Heartstone's Ore Tithe.",
+            Kind: QuestKinds.Deliver,
+            GiverNpcTemplateId: "kazan-villager-mira",
+            TargetTemplateId: null,
+            DeliverItemDefinitionId: ResourceDropRules.RoughStoneId,
+            RequiredCount: 3,
+            RewardItemDefinitionId: null,
+            RewardQuantity: 0,
+            RewardScales: 2,
+            IsInvisible: false,
+            CompletionMessage:
+                "Mira weighs the stone. \"Earth in the lungs. Brann's Ore Tithe is next when you climb.\"",
+            RewardReputationFactionId: AffiliationCatalog.Ids.Kazan,
+            RewardReputationAmount: 6,
+            RequiresCompletedQuestId: KazanFirstBoilId,
+            RequiresAspect: AuraAspects.Earth,
+            AllowWhilePure: true),
+
+        // --- Sacred Valley faction join + teach lessons (after path line when gated) ---
         new QuestDefinition(
             Id: "wei-join-fox-favor",
             Title: "Fox Favor",
@@ -83,7 +252,8 @@ public static class QuestCatalog
             CompletionMessage: "Whisper-Taught nods. \"The Path is open — induction when you ask. Foxfire waits on another lesson.\"",
             RewardReputationFactionId: AffiliationCatalog.Ids.Wei,
             RewardReputationAmount: 20,
-            UnlocksFactionJoinId: AffiliationCatalog.Ids.Wei),
+            UnlocksFactionJoinId: AffiliationCatalog.Ids.Wei,
+            RequiresAnyCompletedQuestIds: [WeiPathLightId, WeiPathDreamsId]),
 
         new QuestDefinition(
             Id: "wei-lesson-foxfire",
@@ -120,7 +290,8 @@ public static class QuestCatalog
             CompletionMessage: "Markuth-Line tastes the tonic. \"Li blood listens. Ask for induction when ready.\"",
             RewardReputationFactionId: AffiliationCatalog.Ids.Li,
             RewardReputationAmount: 20,
-            UnlocksFactionJoinId: AffiliationCatalog.Ids.Li),
+            UnlocksFactionJoinId: AffiliationCatalog.Ids.Li,
+            RequiresCompletedQuestId: LiPathVenomId),
 
         new QuestDefinition(
             Id: "kazan-join-ore-tithe",
@@ -138,7 +309,8 @@ public static class QuestCatalog
             CompletionMessage: "Brann stacks the stone. \"Mountain's Heart remembers tithes. Induction is yours to ask.\"",
             RewardReputationFactionId: AffiliationCatalog.Ids.Kazan,
             RewardReputationAmount: 20,
-            UnlocksFactionJoinId: AffiliationCatalog.Ids.Kazan),
+            UnlocksFactionJoinId: AffiliationCatalog.Ids.Kazan,
+            RequiresCompletedQuestId: KazanPathEarthId),
 
         new QuestDefinition(
             Id: "glory-join-glass-offering",
@@ -238,6 +410,66 @@ public static class QuestCatalog
     public static IReadOnlyList<QuestDefinition> GetOfferedByTemplate(string templateId) =>
         All.Where(q => string.Equals(q.GiverNpcTemplateId, templateId, StringComparison.OrdinalIgnoreCase))
             .ToArray();
+
+    /// <summary>
+    /// Whether this character may see / accept the quest (completed gates + soft aspect path lines).
+    /// Active/completed rows always remain visible for turn-in.
+    /// </summary>
+    public static bool IsEligibleToOffer(PlayerCharacter character, QuestDefinition def)
+    {
+        ArgumentNullException.ThrowIfNull(character);
+        ArgumentNullException.ThrowIfNull(def);
+
+        var rows = ParseProgress(character.QuestProgressJson);
+        var existing = rows.FirstOrDefault(r =>
+            string.Equals(r.QuestId, def.Id, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null &&
+            (string.Equals(existing.Status, QuestStatuses.Active, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(existing.Status, QuestStatuses.Completed, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(def.RequiresCompletedQuestId))
+        {
+            var prior = rows.FirstOrDefault(r =>
+                string.Equals(r.QuestId, def.RequiresCompletedQuestId, StringComparison.OrdinalIgnoreCase));
+            if (prior is null ||
+                !string.Equals(prior.Status, QuestStatuses.Completed, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        if (def.RequiresAnyCompletedQuestIds is { Count: > 0 })
+        {
+            var anyDone = def.RequiresAnyCompletedQuestIds.Any(id =>
+            {
+                var row = rows.FirstOrDefault(r =>
+                    string.Equals(r.QuestId, id, StringComparison.OrdinalIgnoreCase));
+                return row is not null &&
+                       string.Equals(row.Status, QuestStatuses.Completed, StringComparison.OrdinalIgnoreCase);
+            });
+            if (!anyDone)
+            {
+                return false;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(def.RequiresAspect))
+        {
+            return true;
+        }
+
+        var mix = CoreAspectMix.Parse(character.EnsureActiveCore().AspectCompositionJson);
+        if (CoreAspectMix.IsPure(mix))
+        {
+            return def.AllowWhilePure;
+        }
+
+        var dominant = CoreAspectMix.GetDominantAspect(mix);
+        return string.Equals(dominant, def.RequiresAspect, StringComparison.OrdinalIgnoreCase);
+    }
 
     public static List<PlayerQuestProgress> ParseProgress(string? json)
     {
