@@ -1,0 +1,260 @@
+/**
+ * Opt-in client network diagnostics. Toggle via HUD, localStorage, or console:
+ *   localStorage.setItem('cradle_net_log','1'); location.reload()
+ *   window.cradleNetLog.enable() / .disable() / .toggle() / .dump()
+ */
+
+export const NET_LOG_STORAGE_KEY = "cradle_net_log";
+
+export interface NetLogWorldSample {
+    atMs: number;
+    serverTick: number;
+    approxBytes: number;
+    applyMs: number;
+    gapMs: number | null;
+    entities: number;
+    npcs: number;
+    tiles: number;
+    tileStream: string | null;
+    stride: number;
+    quality: string;
+}
+
+export interface NetLogPingSample {
+    atMs: number;
+    rttMs: number;
+    ok: boolean;
+    spike: boolean;
+}
+
+type NetLogListener = (enabled: boolean) => void;
+
+const listeners = new Set<NetLogListener>();
+const worldSamples: NetLogWorldSample[] = [];
+const pingSamples: NetLogPingSample[] = [];
+const MAX_SAMPLES = 120;
+
+let enabled = readStoredEnabled();
+let lastWorldAtMs: number | null = null;
+let lastPingRtt: number | null = null;
+let sendInputCount = 0;
+let sendInputWindowStart = 0;
+let worldRecvCount = 0;
+let worldRecvWindowStart = 0;
+
+function readStoredEnabled(): boolean {
+    try {
+        const raw = (localStorage.getItem(NET_LOG_STORAGE_KEY) || "").trim().toLowerCase();
+        return raw === "1" || raw === "true" || raw === "on" || raw === "yes";
+    } catch {
+        return false;
+    }
+}
+
+function persistEnabled(value: boolean): void {
+    try {
+        localStorage.setItem(NET_LOG_STORAGE_KEY, value ? "1" : "0");
+    } catch {
+        // Ignore quota / private mode.
+    }
+}
+
+function emit(): void {
+    for (const listener of listeners) {
+        listener(enabled);
+    }
+}
+
+function pushCapped<T>(buf: T[], sample: T): void {
+    buf.push(sample);
+    while (buf.length > MAX_SAMPLES) {
+        buf.shift();
+    }
+}
+
+function prefix(): string {
+    return `[net ${new Date().toISOString().slice(11, 23)}]`;
+}
+
+/** Rough UTF-8 JSON byte estimate — opt-in only; skip when logging is off. */
+export function estimateJsonBytes(value: unknown): number {
+    try {
+        return new TextEncoder().encode(JSON.stringify(value)).length;
+    } catch {
+        return -1;
+    }
+}
+
+export function isNetLogEnabled(): boolean {
+    return enabled;
+}
+
+export function setNetLogEnabled(value: boolean): void {
+    if (enabled === value) {
+        return;
+    }
+    enabled = value;
+    persistEnabled(value);
+    if (enabled) {
+        console.info(`${prefix()} net log ON — world/ping/apply samples → console. window.cradleNetLog.dump()`);
+    } else {
+        console.info(`${prefix()} net log OFF`);
+    }
+    emit();
+}
+
+export function toggleNetLog(): boolean {
+    setNetLogEnabled(!enabled);
+    return enabled;
+}
+
+export function onNetLogChanged(listener: NetLogListener): () => void {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+}
+
+export function noteSendInput(): void {
+    if (!enabled) {
+        return;
+    }
+    const now = performance.now();
+    if (sendInputWindowStart <= 0) {
+        sendInputWindowStart = now;
+    }
+    sendInputCount++;
+    const elapsed = now - sendInputWindowStart;
+    if (elapsed >= 1000) {
+        const hz = (sendInputCount * 1000) / elapsed;
+        console.debug(`${prefix()} send SendInput ~${hz.toFixed(1)} Hz (${sendInputCount} in ${elapsed.toFixed(0)}ms)`);
+        sendInputCount = 0;
+        sendInputWindowStart = now;
+    }
+}
+
+export function logWorldStateReceive(
+    snapshot: {
+        serverTick: number;
+        netSendStride?: number;
+        entities?: { length: number } | null;
+        npcs?: { length: number } | null;
+        worldTiles?: { length: number } | null;
+        tileStream?: { generation: number; offset: number; total: number; replace: boolean } | null;
+    },
+    quality: string,
+    applyMs: number,
+    approxBytes: number
+): void {
+    if (!enabled) {
+        return;
+    }
+
+    const now = performance.now();
+    const gapMs = lastWorldAtMs !== null ? now - lastWorldAtMs : null;
+    lastWorldAtMs = now;
+
+    if (worldRecvWindowStart <= 0) {
+        worldRecvWindowStart = now;
+    }
+    worldRecvCount++;
+    const windowElapsed = now - worldRecvWindowStart;
+    let recvHzNote = "";
+    if (windowElapsed >= 1000) {
+        const hz = (worldRecvCount * 1000) / windowElapsed;
+        recvHzNote = ` recv~${hz.toFixed(1)}Hz`;
+        worldRecvCount = 0;
+        worldRecvWindowStart = now;
+    }
+
+    const ts = snapshot.tileStream;
+    const tileStreamLabel = ts
+        ? `gen=${ts.generation} off=${ts.offset}/${ts.total} replace=${ts.replace ? 1 : 0}`
+        : null;
+
+    const sample: NetLogWorldSample = {
+        atMs: now,
+        serverTick: snapshot.serverTick,
+        approxBytes,
+        applyMs,
+        gapMs,
+        entities: snapshot.entities?.length ?? 0,
+        npcs: Array.isArray(snapshot.npcs) ? snapshot.npcs.length : -1,
+        tiles: Array.isArray(snapshot.worldTiles) ? snapshot.worldTiles.length : -1,
+        tileStream: tileStreamLabel,
+        stride: snapshot.netSendStride ?? 1,
+        quality
+    };
+    pushCapped(worldSamples, sample);
+
+    const gapStr = gapMs !== null ? `${gapMs.toFixed(0)}ms gap` : "first";
+    const bytesStr = approxBytes >= 0 ? `${(approxBytes / 1024).toFixed(1)}KB` : "?KB";
+    const slow = applyMs >= 12 ? " SLOW-APPLY" : "";
+    const fat = approxBytes >= 12_000 ? " FAT" : "";
+    console.debug(
+        `${prefix()} WS tick=${sample.serverTick} ${bytesStr} apply=${applyMs.toFixed(1)}ms ${gapStr}` +
+            ` ent=${sample.entities} npc=${sample.npcs} tiles=${sample.tiles}` +
+            ` stride=${sample.stride} q=${quality}` +
+            (tileStreamLabel ? ` stream{${tileStreamLabel}}` : "") +
+            `${recvHzNote}${slow}${fat}`
+    );
+}
+
+export function logPingProbe(rttMs: number, ok: boolean): void {
+    if (!enabled) {
+        return;
+    }
+
+    const spike =
+        ok &&
+        (rttMs >= 70 ||
+            (lastPingRtt !== null && rttMs - lastPingRtt >= 35));
+    if (ok) {
+        lastPingRtt = rttMs;
+    }
+
+    const sample: NetLogPingSample = {
+        atMs: performance.now(),
+        rttMs,
+        ok,
+        spike
+    };
+    pushCapped(pingSamples, sample);
+
+    if (!ok) {
+        console.warn(`${prefix()} PING FAIL / timeout`);
+        return;
+    }
+
+    if (spike) {
+        console.warn(`${prefix()} PING SPIKE ${rttMs}ms`);
+    } else {
+        console.debug(`${prefix()} ping ${rttMs}ms`);
+    }
+}
+
+export function dumpNetLog(): {
+    enabled: boolean;
+    world: NetLogWorldSample[];
+    ping: NetLogPingSample[];
+} {
+    const payload = {
+        enabled,
+        world: worldSamples.slice(),
+        ping: pingSamples.slice()
+    };
+    console.info(`${prefix()} dump`, payload);
+    return payload;
+}
+
+export function installNetLogConsoleApi(target: Record<string, unknown> = window as unknown as Record<string, unknown>): void {
+    target.cradleNetLog = {
+        enable: () => setNetLogEnabled(true),
+        disable: () => setNetLogEnabled(false),
+        toggle: () => toggleNetLog(),
+        isEnabled: () => isNetLogEnabled(),
+        dump: () => dumpNetLog(),
+        help: () =>
+            console.info(
+                "cradleNetLog: enable() | disable() | toggle() | dump() | localStorage cradle_net_log=1"
+            )
+    };
+}
