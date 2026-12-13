@@ -59,6 +59,8 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
    - Clans Wei/Li/Kazan + four mountain schools; zone graph, Seven-Year Festival, day/night teacher homes, reputation / single primary Path, `LearnFromNpc` discovery. Docs: `docs/SACRED_VALLEY.md`.
    - Climb-first `MadraDensityRules` (pool = density×madra; cast cost / duration / range; large Ruler Copper gate). Docs: `docs/MADRA_DENSITY.md`.
    - Flat Runes (U), soulsmith forms/gems/linking → tools/prosthetics/hound; selective Wind Fox taming (Stone Lizard not tameable). Docs: `docs/RUNE_SOULSMITH_COMPANIONS.md`.
+19. **World-state networking & net logs (PRs #20–#28):**
+   - Send cadence, capped TileStream, keep-until-replace, High/Mid/Low budgets, client Log → `logs/net-client/`, flora no-restream, dirty tile patches. Docs: `docs/NETWORKING_AND_NETLOGS.md`.
 
 ---
 

@@ -18,6 +18,7 @@ Keep this file concise; consult the deep-dive docs in `docs/` when working on a 
 - **[docs/RUNE_SOULSMITH_COMPANIONS.md](docs/RUNE_SOULSMITH_COMPANIONS.md)** — Flat Runes (U) glyphs + discovery, soulsmith forms/gems/linking, prosthetics, construct pets, selective sacred-beast taming.
 - **[docs/ITEMS_AND_SKILLS.md](docs/ITEMS_AND_SKILLS.md)** — How to extend items (`ActionsJson`), trade skills (`SkillCatalog` / `SkillActionKinds`), labor timers, loot/build tables, and admin `SkillTune:*` overrides.
 - **[docs/INVENTORY_ACCESS.md](docs/INVENTORY_ACCESS.md)** — Generic `IInventoryAccess` façade (`Count` / `Has` / `FindStack` / `TrySpend` / `TryDeposit`) for gameplay systems — prefer this over hand-rolling bag/cart/ground reach logic.
+- **[docs/NETWORKING_AND_NETLOGS.md](docs/NETWORKING_AND_NETLOGS.md)** — World-state send Hz, TileStream, dirty patches, High/Mid/Low net budgets, client Log dumps (`logs/net-client/`), and how to read Ping/FAT/stream-busy captures.
 - **[docs/ROADMAP.md](docs/ROADMAP.md)** — Completed milestones, known quirks/placeholders, and planned upcoming systems.
 
 ---

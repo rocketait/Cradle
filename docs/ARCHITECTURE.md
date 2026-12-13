@@ -116,15 +116,16 @@ Also in `Game.Database`:
 - Characters: `DELETE /characters/{id}`, `PUT /characters/{id}/cultivation`, `POST /characters/{id}/grant-item`.
 - Settings & Live Tuning: `GET /settings`, `PUT /settings/tick-rate`, `GET/PUT /tuning`, `POST /tuning/presets`, `POST /tuning/presets/{id}/activate`, `POST /tuning/presets/{id}/reset`, `DELETE /tuning/presets/{id}`.
 - Aura & World Storage: `GET /aura/sources`, `POST /aura/spawn`, `DELETE /aura/sources/{id}`, `GET /items`, `GET/POST /world-containers`, `DELETE /world-containers/{id}`.
+- Client net dumps: `GET /net-logs`, `GET /net-logs/{fileName}` — files under `{ContentRoot}/logs/net-client/` (see [NETWORKING_AND_NETLOGS.md](NETWORKING_AND_NETLOGS.md)).
 
 ### SignalR Hub (`/gamehub` — `src/Game.Server/Hubs/GameHub.cs`)
 
 **Server -> Client Events:**
 - `ReceiveServerStatus` (`ServerStatusSnapshot`) — TPS, tick count, DB health, online count.
-- `ReceiveWorldState` (`WorldStateSnapshot`) — Player state, cores, techniques, nearby players, visible 3D tiles, terrain vertices, Vital Aura cells (when Copper Sight is active), active skill VFX, floating combat damage numbers, nearby world containers & ground items.
+- `ReceiveWorldState` (`WorldStateSnapshot`) — Player state, cores, techniques, nearby players, visible 3D tiles (full **TileStream** slices or dirty patches), terrain vertices, Vital Aura cells (when Copper Sight is active), active skill VFX, floating combat damage numbers, nearby world containers & ground items. Per-connection High/Mid/Low budgets gate send Hz and tiles/message — see [NETWORKING_AND_NETLOGS.md](NETWORKING_AND_NETLOGS.md).
 
 **Client -> Server Hub Methods:**
-- **Session & Health:** `EnterWorld(characterId)`, `LeaveWorld()`, `Ping(clientSentMs)`.
+- **Session & Health:** `EnterWorld(characterId)`, `LeaveWorld()`, `Ping(clientSentMs)`, `SetNetQuality(quality)`, `UploadNetLog(dump, netQuality?)`.
 - **Movement & Core Mode:** `SendInput(moveX, moveY)`, `SetCoreAction(action)`, `TriggerBreakthrough()`.
 - **Paper Doll Cycling:** `SendCyclingControl(pressure, flowDirection, radialDir)`, `ToggleCyclingDirection()`, `TriggerBreathPulse()`, `StopManualCycling()`.
 - **Cores & Cycling Config:** `SelectCore(coreId)`, `SplitCore()`, `SetCyclingTechnique(techniqueId, targetPurifyAspect?)`, `SetCoreTargetRatio(targetMix?)`.
