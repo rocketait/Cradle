@@ -116,6 +116,15 @@ public sealed class GameHub : Hub
     public long Ping(long clientSentMs) => clientSentMs;
 
     /// <summary>
+    /// Applies the client's High/Mid/Low network budget (send Hz, tile chunk size, drip cadence).
+    /// </summary>
+    public string SetNetQuality(string quality)
+    {
+        var applied = _tickEngine.SetNetQuality(Context.ConnectionId, quality);
+        return applied.ToString();
+    }
+
+    /// <summary>
     /// Receives directional movement input from keyboard (WASD/Arrows) or mobile touch joystick.
     /// Optional facing lets keyboard tank-controls rotate in place (A/D) without strafing.
     /// Sanitized and clamped on the server inside <see cref="TickEngine"/>.

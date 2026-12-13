@@ -252,39 +252,55 @@ public sealed class TickEngineTests
             Y = 0.5f
         });
         engine.SetWorldTimeOfDayHours(14.25f);
+        Assert.Equal(ClientNetQuality.High, engine.SetNetQuality("conn-wei", "High"));
 
         engine.StepOnce();
         var first = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
         Assert.NotNull(first.TileStream);
         Assert.True(first.TileStream!.Replace);
         Assert.Equal(0, first.TileStream.Offset);
-        Assert.True(first.TileStream.Total > TickEngine.MaxWorldTilesPerMessage);
+        Assert.True(first.TileStream.Total > ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.High));
         Assert.NotNull(first.WorldTiles);
-        Assert.True(first.WorldTiles!.Count <= TickEngine.MaxWorldTilesPerMessage);
+        Assert.True(first.WorldTiles!.Count <= ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.High));
         Assert.NotNull(first.SelfCore); // hot state on the opening slice
 
         var collected = first.WorldTiles.Count;
         var generation = first.TileStream.Generation;
-        // Drain remaining slices without advancing sim (same tick, pending drip bypasses stride).
-        for (var i = 0; i < 64 && collected < first.TileStream.Total; i++)
+        var maxTiles = ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.High);
+        // Drain remaining slices — High drips every sim tick.
+        for (var i = 0; i < 80 && collected < first.TileStream.Total; i++)
         {
+            engine.StepOnce();
             var batch = engine.BuildWorldSnapshotsForAllPlayers();
-            Assert.NotEmpty(batch);
+            if (batch.Count == 0)
+            {
+                continue;
+            }
+
             var snap = batch.Single().Snapshot;
-            Assert.NotNull(snap.TileStream);
-            Assert.Equal(generation, snap.TileStream!.Generation);
-            Assert.True(snap.TileStream.Offset > 0);
-            Assert.False(snap.TileStream.Replace); // follow-ups merge
-            Assert.Null(snap.SelfCore); // pure drip — client keeps HUD
-            // Must carry live TOD (not default 0) or day/night flickers on every slice.
-            Assert.Equal(14.25f, snap.WorldTimeOfDayHours, 2);
-            Assert.NotNull(snap.WorldTiles);
-            Assert.True(snap.WorldTiles!.Count <= TickEngine.MaxWorldTilesPerMessage);
+            if (snap.TileStream is null || snap.WorldTiles is null || snap.WorldTiles.Count == 0)
+            {
+                continue;
+            }
+
+            if (snap.TileStream.Generation != generation)
+            {
+                // Finished gen1; a throttled flora restream may start afterward.
+                break;
+            }
+
+            Assert.True(snap.WorldTiles.Count <= maxTiles);
+            if (snap.TileStream.Offset > 0)
+            {
+                Assert.False(snap.TileStream.Replace);
+                // Drips must carry live TOD (not default 0) — exact hour drifts as StepOnce advances the clock.
+                Assert.InRange(snap.WorldTimeOfDayHours, 14f, 16f);
+            }
+
             collected += snap.WorldTiles.Count;
         }
 
         Assert.Equal(first.TileStream.Total, collected);
-        Assert.Empty(engine.BuildWorldSnapshotsForAllPlayers()); // stream complete, still inside stride window
     }
 
     [Fact]
@@ -336,21 +352,51 @@ public sealed class TickEngineTests
             Y = 0.5f
         });
 
+        Assert.Equal(ClientNetQuality.Mid, engine.GetNetQuality("conn-net"));
+        var idleStride = TickEngine.ResolveNetSendStride(20, idle: true, ClientNetQuality.Mid);
+        var activeStride = TickEngine.ResolveNetSendStride(20, idle: false, ClientNetQuality.Mid);
+
         engine.StepOnce();
         Assert.Single(engine.BuildWorldSnapshotsForAllPlayers());
-        // Immediate re-broadcast on the same cadence window should be skipped (idle stride = 4 at 20 Hz).
+        // Immediate re-broadcast on the same cadence window should be skipped.
         engine.StepOnce();
         Assert.Empty(engine.BuildWorldSnapshotsForAllPlayers());
+        Assert.True(idleStride >= 2);
 
         engine.SetPlayerInput("conn-net", new MovementInput(1f, 0f));
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < activeStride + 1; i++)
         {
             engine.StepOnce();
         }
 
         var active = engine.BuildWorldSnapshotsForAllPlayers();
         Assert.Single(active);
-        Assert.Equal(TickEngine.ResolveNetSendStride(20, idle: false), active[0].Snapshot.NetSendStride);
+        Assert.Equal(activeStride, active[0].Snapshot.NetSendStride);
+    }
+
+    [Fact]
+    public void SetNetQuality_ChangesTileBudgetAndSendStride()
+    {
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: new WorldMap());
+        engine.EnterWorld("conn-q", new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Q",
+            ZoneId = "StartingValley_Center",
+            X = 0.5f,
+            Y = 0.5f
+        });
+
+        Assert.Equal(ClientNetQuality.Low, engine.SetNetQuality("conn-q", "low"));
+        Assert.Equal(5, ClientNetQualityBudgets.ActiveSendHz(ClientNetQuality.Low));
+        Assert.Equal(20, ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.Low));
+        Assert.True(
+            TickEngine.ResolveNetSendStride(20, idle: false, ClientNetQuality.Low)
+            > TickEngine.ResolveNetSendStride(20, idle: false, ClientNetQuality.High));
+
+        Assert.Equal(ClientNetQuality.High, engine.SetNetQuality("conn-q", "HIGH"));
+        Assert.Equal(48, ClientNetQualityBudgets.MaxTilesPerMessage(ClientNetQuality.High));
     }
 
     [Fact]

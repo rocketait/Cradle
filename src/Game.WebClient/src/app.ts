@@ -78,6 +78,47 @@ const connectionBannerText = byId<HTMLElement>("connection-banner-text");
 const retryConnectionButton = byId<HTMLButtonElement>("btn-retry-connection");
 const hudNetworkPill = byId<HTMLElement>("hud-network-pill");
 const hudNetworkText = byId<HTMLElement>("hud-network-text");
+const hudNetQualitySelect = byId<HTMLSelectElement>("hud-net-quality");
+const NET_QUALITY_STORAGE_KEY = "cradle_net_quality";
+type ClientNetQualityName = "High" | "Mid" | "Low";
+
+function readStoredNetQuality(): ClientNetQualityName {
+    const raw = (localStorage.getItem(NET_QUALITY_STORAGE_KEY) || "Mid").trim();
+    if (raw === "High" || raw === "Low" || raw === "Mid") {
+        return raw;
+    }
+    return "Mid";
+}
+
+let preferredNetQuality: ClientNetQualityName = readStoredNetQuality();
+hudNetQualitySelect.value = preferredNetQuality;
+
+async function pushNetQualityToServer(quality: ClientNetQualityName = preferredNetQuality): Promise<void> {
+    if (!hubConnection || hubConnection.state !== "Connected") {
+        return;
+    }
+    try {
+        const applied = await hubConnection.invoke<string>("SetNetQuality", quality);
+        if (applied === "High" || applied === "Mid" || applied === "Low") {
+            preferredNetQuality = applied;
+            hudNetQualitySelect.value = applied;
+            localStorage.setItem(NET_QUALITY_STORAGE_KEY, applied);
+        }
+    } catch {
+        // Preference stays local until the next successful push.
+    }
+}
+
+hudNetQualitySelect.addEventListener("change", () => {
+    const next = hudNetQualitySelect.value;
+    if (next !== "High" && next !== "Mid" && next !== "Low") {
+        hudNetQualitySelect.value = preferredNetQuality;
+        return;
+    }
+    preferredNetQuality = next;
+    localStorage.setItem(NET_QUALITY_STORAGE_KEY, next);
+    void pushNetQualityToServer(next);
+});
 
 // Live Network Telemetry (Ping RTT, Jitter, Dropped Packets/Ticks, & Server Stall/Offline Detection)
 type ConnectionPhase = "connecting" | "online" | "reconnecting" | "offline";
@@ -253,11 +294,13 @@ function renderNetworkUi(now = performance.now()): void {
         hudNetworkText.textContent = `Lag ${(worldStallMs / 1000).toFixed(1)}s`;
     } else {
         const pingStr = ping !== null ? `${ping} ms` : "-- ms";
-        hudNetworkText.textContent = loss >= 2 ? `${pingStr} · ${loss}%` : pingStr;
+        const lossBit = loss >= 2 ? ` · ${loss}%` : "";
+        hudNetworkText.textContent = `${preferredNetQuality.charAt(0)} · ${pingStr}${lossBit}`;
     }
 
     hudNetworkPill.title =
-        `Status: ${isHardOffline ? "Offline" : isServerUnresponsive ? "Server Unresponsive" : netStats.phase}` +
+        `Net: ${preferredNetQuality}` +
+        ` • Status: ${isHardOffline ? "Offline" : isServerUnresponsive ? "Server Unresponsive" : netStats.phase}` +
         ` • Ping: ${ping !== null ? `${ping} ms` : "--"}` +
         ` • Jitter: ${jitter} ms` +
         ` • Packet Loss: ${loss}%`;
@@ -502,6 +545,7 @@ async function ensureActiveWorldSession(): Promise<boolean> {
             const result = await hubConnection!.invoke<EnterWorldResult>("EnterWorld", characterId);
             if (result.success && result.character) {
                 state.activeCharacter = result.character;
+                await pushNetQualityToServer(preferredNetQuality);
                 characterWindow.syncAfterReconnect();
                 return true;
             }
@@ -1991,6 +2035,7 @@ async function handleEnterWorld(characterId: string): Promise<void> {
             !!state.currentAccount?.isAdmin
         );
         worldCanvas.mount(result.character);
+        await pushNetQualityToServer(preferredNetQuality);
         renderNetworkUi();
         hudWorldClock.textContent = formatWorldClock(9);
         try {
