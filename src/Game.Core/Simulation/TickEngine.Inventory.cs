@@ -3655,7 +3655,7 @@ public sealed partial class TickEngine
         if (placed is not null)
         {
             _dirtyUpsertedTiles.Add(placed);
-            _worldGeometryVersion++;
+            QueueTileUpsertLocked(placed);
             if (WorldTileTypes.IsAuraFlora(pending.PlantTileType))
             {
                 SyncAuraFloraSourcesLocked();
@@ -3854,7 +3854,7 @@ public sealed partial class TickEngine
         }
 
         _dirtyDeletedTiles.Add((pending.ZoneId, pending.TargetX, pending.TargetY, pending.TargetZ));
-        _worldGeometryVersion++;
+        QueueTileDeleteLocked(pending.ZoneId, pending.TargetX, pending.TargetY, pending.TargetZ);
         var drops = ResourceDropRules.GetDrops(
             tileType,
             pending.TargetX,
@@ -4448,7 +4448,7 @@ public sealed partial class TickEngine
         }
 
         _dirtyUpsertedTiles.Add(repairedTile);
-        _worldGeometryVersion++;
+        QueueTileUpsertLocked(repairedTile);
         var spend = inv.TrySpend(materialId, 1);
         if (!spend.Success)
         {
@@ -5353,7 +5353,7 @@ public sealed partial class TickEngine
 
         GrantSkillXpLocked(player, buildKind);
         _dirtyUpsertedTiles.Add(placedTile);
-        _worldGeometryVersion++;
+        QueueTileUpsertLocked(placedTile);
         ch.LastSeenAt = DateTime.UtcNow;
         player.IsDirtyForPersistence = true;
         player.ItemActionCooldownRemaining = MathF.Max(player.ItemActionCooldownRemaining, 0.45f);

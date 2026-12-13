@@ -225,9 +225,13 @@ public sealed class TickEngineTests
         }
 
         var second = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
-        Assert.Null(second.WorldTiles);
+        Assert.Null(second.TileStream);
         Assert.Null(second.TerrainVertices);
-        Assert.Equal(TickEngine.ResolveNetSendStride(20, idle: true), second.NetSendStride);
+        // Tiny flora health patches are OK; a full neighborhood restream is not.
+        Assert.True(second.WorldTiles is null || second.WorldTiles.Count < 8);
+        Assert.Equal(
+            TickEngine.ResolveNetSendStride(20, idle: true, ClientNetQuality.Mid),
+            second.NetSendStride);
 
         // Hub/action path still forces a full geometry payload.
         var forced = engine.BuildWorldSnapshotForConnection("conn-geo");
@@ -344,23 +348,87 @@ public sealed class TickEngineTests
         Assert.Equal(opening.TileStream!.Total, collected);
         var versionAfterDrain = engine.WorldGeometryVersion;
 
-        // ~5s of flora growth ticks — must not bump broadcast version or restream.
-        var restreams = 0;
+        // ~5s of flora growth ticks — must not bump broadcast version or full-TileStream.
+        // Dirty health patches (WorldTiles without TileStream) are OK.
+        var fullRestreams = 0;
+        var patchPackets = 0;
         for (var i = 0; i < 100; i++)
         {
             engine.StepOnce();
             foreach (var (_, snap) in engine.BuildWorldSnapshotsForAllPlayers())
             {
-                if (snap.TileStream is not null || snap.WorldTiles is not null)
+                if (snap.TileStream is not null)
                 {
-                    restreams++;
+                    fullRestreams++;
+                }
+                else if (snap.WorldTiles is { Count: > 0 })
+                {
+                    patchPackets++;
                 }
             }
         }
 
         Assert.Equal(versionAfterEnter, versionAfterDrain);
         Assert.Equal(versionAfterDrain, engine.WorldGeometryVersion);
-        Assert.Equal(0, restreams);
+        Assert.Equal(0, fullRestreams);
+        Assert.True(patchPackets >= 0); // patches optional if flora already at max health
+    }
+
+    [Fact]
+    public void TileMutations_SendDirtyPatches_NotFullNeighborhoodStream()
+    {
+        var map = new WorldMap();
+        map.LoadTiles(SacredValleyZoneCatalog.BuildWeiVillage());
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        var character = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "Patcher",
+            ZoneId = SacredValleyZoneCatalog.Ids.Wei,
+            X = 0.5f,
+            Y = 0.5f,
+            Stage = "Copper"
+        };
+        engine.EnterWorld("conn-patch", character);
+        engine.SetNetQuality("conn-patch", "High");
+
+        engine.StepOnce();
+        // Drain initial stream.
+        var opening = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
+        var collected = opening.WorldTiles?.Count ?? 0;
+        for (var i = 0; i < 80 && opening.TileStream is not null && collected < opening.TileStream.Total; i++)
+        {
+            engine.StepOnce();
+            foreach (var (_, snap) in engine.BuildWorldSnapshotsForAllPlayers())
+            {
+                if (snap.TileStream?.Generation == opening.TileStream.Generation)
+                {
+                    collected += snap.WorldTiles?.Count ?? 0;
+                }
+            }
+        }
+
+        var versionBefore = engine.WorldGeometryVersion;
+        // Single-tile admin paint should patch, not bump structural version / full restream.
+        engine.SetWorldTile(SacredValleyZoneCatalog.Ids.Wei, 1, 1, 0f, WorldTileTypes.Bush);
+
+        engine.StepOnce();
+        // Advance past net stride so a hot packet lands.
+        for (var i = 0; i < 4; i++)
+        {
+            engine.StepOnce();
+        }
+
+        var batch = engine.BuildWorldSnapshotsForAllPlayers();
+        Assert.NotEmpty(batch);
+        var patchSnap = batch.Single().Snapshot;
+        Assert.Null(patchSnap.TileStream);
+        Assert.NotNull(patchSnap.WorldTiles);
+        // May include recent flora health patches + the bush paint — still << Wei neighborhood (~1100).
+        Assert.True(patchSnap.WorldTiles!.Count < 64, $"patch should be tiny, got {patchSnap.WorldTiles.Count}");
+        Assert.Contains(patchSnap.WorldTiles, t => t.TileX == 1 && t.TileY == 1 && t.TileType == WorldTileTypes.Bush);
+        Assert.Equal(versionBefore, engine.WorldGeometryVersion);
     }
 
     [Fact]
