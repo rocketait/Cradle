@@ -408,6 +408,7 @@ public sealed record PlayerCoreSnapshot(
 /// <summary>
 /// Stage-filtered world snapshot scoped to a specific player's zone and spatial chunk neighborhood.
 /// <see cref="AuraCells"/> is strictly null for Foundation clients (sensory gating) and populated for Copper+.
+/// Large <see cref="WorldTiles"/> sets are streamed via <see cref="TileStream"/> in capped slices.
 /// </summary>
 public sealed record WorldStateSnapshot(
     long ServerTick,
@@ -433,4 +434,18 @@ public sealed record WorldStateSnapshot(
     /// Sim ticks between this broadcast and the previous one for this client (1 = every tick).
     /// Client packet-loss math must use this so intentional 10 Hz / idle 5 Hz sends are not counted as drops.
     /// </summary>
-    int NetSendStride = 1);
+    int NetSendStride = 1,
+    /// <summary>
+    /// When set, <see cref="WorldTiles"/> is one slice of a streamed neighborhood refresh.
+    /// Offset 0 + Replace clears client tiles; later slices merge immediately (no wait for Total).
+    /// </summary>
+    WorldTileStreamInfo? TileStream = null);
+
+/// <summary>
+/// Metadata for a capped world-tile slice so Wei-sized neighborhoods never arrive as one giant WS frame.
+/// </summary>
+public sealed record WorldTileStreamInfo(
+    long Generation,
+    int Offset,
+    int Total,
+    bool Replace);

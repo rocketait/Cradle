@@ -237,9 +237,58 @@ public sealed class TickEngineTests
     }
 
     [Fact]
+    public void BuildWorldSnapshots_StreamsLargeTileNeighborhoodsInCappedSlices()
+    {
+        var map = new WorldMap();
+        map.LoadTiles(SacredValleyZoneCatalog.BuildWeiVillage());
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        engine.EnterWorld("conn-wei", new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "WeiWalker",
+            ZoneId = SacredValleyZoneCatalog.Ids.Wei,
+            X = 0.5f,
+            Y = 0.5f
+        });
+
+        engine.StepOnce();
+        var first = engine.BuildWorldSnapshotsForAllPlayers().Single().Snapshot;
+        Assert.NotNull(first.TileStream);
+        Assert.True(first.TileStream!.Replace);
+        Assert.Equal(0, first.TileStream.Offset);
+        Assert.True(first.TileStream.Total > TickEngine.MaxWorldTilesPerMessage);
+        Assert.NotNull(first.WorldTiles);
+        Assert.True(first.WorldTiles!.Count <= TickEngine.MaxWorldTilesPerMessage);
+        Assert.NotNull(first.SelfCore); // hot state on the opening slice
+
+        var collected = first.WorldTiles.Count;
+        var generation = first.TileStream.Generation;
+        // Drain remaining slices without advancing sim (same tick, pending drip bypasses stride).
+        for (var i = 0; i < 64 && collected < first.TileStream.Total; i++)
+        {
+            var batch = engine.BuildWorldSnapshotsForAllPlayers();
+            Assert.NotEmpty(batch);
+            var snap = batch.Single().Snapshot;
+            Assert.NotNull(snap.TileStream);
+            Assert.Equal(generation, snap.TileStream!.Generation);
+            Assert.True(snap.TileStream.Offset > 0);
+            Assert.False(snap.TileStream.Replace); // follow-ups merge
+            Assert.Null(snap.SelfCore); // pure drip — client keeps HUD
+            Assert.NotNull(snap.WorldTiles);
+            Assert.True(snap.WorldTiles!.Count <= TickEngine.MaxWorldTilesPerMessage);
+            collected += snap.WorldTiles.Count;
+        }
+
+        Assert.Equal(first.TileStream.Total, collected);
+        Assert.Empty(engine.BuildWorldSnapshotsForAllPlayers()); // stream complete, still inside stride window
+    }
+
+    [Fact]
     public void BuildWorldSnapshotsForAllPlayers_RespectsIdleNetSendCadence()
     {
-        var engine = new TickEngine(tickRatePerSecond: 20);
+        // Empty map so the first send does not enqueue a multi-slice tile stream.
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: new WorldMap());
         engine.EnterWorld("conn-net", new PlayerCharacter
         {
             Id = Guid.NewGuid(),

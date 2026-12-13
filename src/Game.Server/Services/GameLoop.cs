@@ -11,7 +11,7 @@ namespace Game.Server.Services;
 /// <summary>
 /// Hosted service that drives <see cref="TickEngine"/> at its configured fixed tick rate,
 /// broadcasts stage-filtered 3x3 chunk <see cref="WorldStateSnapshot"/> packets
-/// (~10 Hz active / ~5 Hz idle; static geometry + unchanged NPCs omitted — see TickEngine),
+/// (~10 Hz active / ~5 Hz idle; tiles streamed in capped slices; unchanged NPCs omitted — see TickEngine),
 /// checkpoints moved character coordinates into the write-behind cache, and broadcasts
 /// a <see cref="ServerStatusSnapshot"/> heartbeat once every second.
 /// </summary>
