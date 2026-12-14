@@ -60,10 +60,11 @@ public sealed class ChunkWorldLayerTests
     }
 
     [Fact]
-    public void Placements_NonLinkedZonesDoNotDeeplyOverlapPolygonInteriors()
+    public void Placements_NoDeepInteriorOverlap_EvenWhenEdgeLinked()
     {
-        // AABBs may overlap after complex shapes; polygon interiors should not share deep samples
-        // unless EdgeLinked (shared seams are OK via ResolveZone).
+        // Tessellation: zones may share EdgeLink boundary samples, but must not claim the same
+        // interior (inset) points — otherwise chunk ownership / admin map is ambiguous.
+        const float inset = 0.75f;
         var placements = ZonePlacementCatalog.All;
         for (var i = 0; i < placements.Count; i++)
         {
@@ -71,42 +72,54 @@ public sealed class ChunkWorldLayerTests
             {
                 var a = placements[i];
                 var b = placements[j];
-                if (ZonePlacementCatalog.AreEdgeLinked(a.ZoneId, b.ZoneId) ||
-                    IsClanPair(a.ZoneId, b.ZoneId))
-                {
-                    continue;
-                }
-
                 var aa = a.GlobalAabb;
                 var bb = b.GlobalAabb;
-                var overlapX = aa.MinX < bb.MaxX && bb.MinX < aa.MaxX;
-                var overlapY = aa.MinY < bb.MaxY && bb.MinY < aa.MaxY;
-                if (!overlapX || !overlapY)
+                if (aa.MinX >= bb.MaxX || bb.MinX >= aa.MaxX ||
+                    aa.MinY >= bb.MaxY || bb.MinY >= aa.MaxY)
                 {
                     continue;
                 }
 
                 var deepHits = 0;
-                for (var gx = MathF.Max(aa.MinX, bb.MinX) + 2f;
-                     gx < MathF.Min(aa.MaxX, bb.MaxX) - 2f;
-                     gx += 4f)
+                float? sampleX = null;
+                float? sampleY = null;
+                for (var gx = MathF.Max(aa.MinX, bb.MinX) + inset;
+                     gx <= MathF.Min(aa.MaxX, bb.MaxX) - inset;
+                     gx += 2f)
                 {
-                    for (var gy = MathF.Max(aa.MinY, bb.MinY) + 2f;
-                         gy < MathF.Min(aa.MaxY, bb.MaxY) - 2f;
-                         gy += 4f)
+                    for (var gy = MathF.Max(aa.MinY, bb.MinY) + inset;
+                         gy <= MathF.Min(aa.MaxY, bb.MaxY) - inset;
+                         gy += 2f)
                     {
-                        if (a.ContainsGlobal(gx, gy) && b.ContainsGlobal(gx, gy))
+                        if (!a.ContainsGlobal(gx, gy) || !b.ContainsGlobal(gx, gy))
                         {
-                            deepHits++;
+                            continue;
                         }
+
+                        // Ignore pure shared-boundary samples (both near an edge).
+                        if (IsNearPolygonBoundary(a, gx, gy, inset) ||
+                            IsNearPolygonBoundary(b, gx, gy, inset))
+                        {
+                            continue;
+                        }
+
+                        deepHits++;
+                        sampleX ??= gx;
+                        sampleY ??= gy;
                     }
                 }
 
                 Assert.True(
-                    deepHits <= 2,
-                    $"{a.ZoneId} deeply overlaps {b.ZoneId} ({deepHits} interior samples)");
+                    deepHits == 0,
+                    $"{a.ZoneId} interior-overlaps {b.ZoneId} ({deepHits} samples, e.g. ({sampleX},{sampleY}))");
             }
         }
+    }
+
+    private static bool IsNearPolygonBoundary(ZonePlacement placement, float gx, float gy, float eps)
+    {
+        var ring = placement.GlobalPolygon;
+        return PolygonMath.IsOnBoundary(ring, gx, gy, eps);
     }
 
     [Fact]
@@ -401,14 +414,4 @@ public sealed class ChunkWorldLayerTests
         Assert.All(samples, s => Assert.Equal("Wei-Floor", s.Label));
     }
 
-    private static bool IsClanPair(string a, string b)
-    {
-        static bool IsClan(string z) =>
-            string.Equals(z, SacredValleyZoneCatalog.Ids.Floor, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(z, SacredValleyZoneCatalog.Ids.Wei, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(z, SacredValleyZoneCatalog.Ids.Li, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(z, SacredValleyZoneCatalog.Ids.Kazan, StringComparison.OrdinalIgnoreCase);
-
-        return IsClan(a) && IsClan(b);
-    }
 }

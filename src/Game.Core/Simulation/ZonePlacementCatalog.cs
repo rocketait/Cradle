@@ -155,7 +155,8 @@ public sealed record EdgeHeightSample(
 
 /// <summary>
 /// Sacred Valley placements on one global lattice.
-/// Clan triangle origins stay frozen; shapes are non-rectangular polygons that fill former AABB voids.
+/// Clan triangle origins stay frozen; polygons tessellate (shared EdgeLink seams only — no interior
+/// overlap) while corner lobes fill former AABB voids outside neighbor footprints.
 /// Mountains (separate seed) form the real impassable borders — not invisible AABB walls.
 /// </summary>
 public static class ZonePlacementCatalog
@@ -229,114 +230,100 @@ public static class ZonePlacementCatalog
 
     public static IReadOnlyList<ZonePlacement> All { get; } =
     [
-        // --- Clan triangle origins frozen; polygons fill diagonal voids ---
-        // Floor: crossroads hub + NE/NW lobes into former voids toward Samara/Yoma south faces.
+        // Tessellation rules (global XY):
+        // - Origins frozen; polygons share EdgeLink seams only (no interior overlap).
+        // - Gap fill = lobes that sit in former voids OUTSIDE neighbor AABBs (e.g. Floor NE is
+        //   east of Wei's x=80, not a bar across Wei's south).
+        // Floor: hub square + NE/NW corner lobes toward Samara/Yoma (x≥80 / x≤-80 only).
         Shaped(
             SacredValleyZoneCatalog.Ids.Floor, 0f, 0f, 1f, 1f,
             (-80f, -80f),
             (80f, -80f),
             (80f, 80f),
+            // NE lobe — east of Wei, up to Floor–Samara seam (gy=120).
             (110f, 80f),
             (110f, 120f),
-            (40f, 120f),
-            (40f, 80f),
-            (-40f, 80f),
-            (-40f, 120f),
-            (-110f, 120f),
+            (80f, 120f),
+            (80f, 80f),
+            (-80f, 80f),
+            // NW lobe — west of Wei, up to Floor–Yoma seam.
             (-110f, 80f),
+            (-110f, 120f),
+            (-80f, 120f),
             (-80f, 80f)),
 
-        // Wei: clan square + north shoulders toward Festival (borders own east/west pads).
+        // Wei: clan square abutting Floor (y=80), Festival (y=240), Samara/Yoma (x=±80).
         Shaped(
             SacredValleyZoneCatalog.Ids.Wei, 0f, 160f, 1f, 1f,
             (-80f, -80f),
             (80f, -80f),
             (80f, 80f),
-            (40f, 80f),
-            (40f, 110f),
-            (-40f, 110f),
-            (-40f, 80f),
             (-80f, 80f)),
 
-        // Li (FlipY): south tip toward Greatfather; west shoulder toward Venture approach.
+        // Li (FlipY): square; south tip local +80 = global y=-240 (Greatfather seam).
         Shaped(
             SacredValleyZoneCatalog.Ids.Li, 0f, -160f, 1f, -1f,
             (-80f, -80f),
             (80f, -80f),
             (80f, 80f),
-            (40f, 80f),
-            (40f, 110f),
-            (-40f, 110f),
-            (-40f, 80f),
-            (-80f, 80f),
-            (-80f, 40f),
-            (-110f, 40f),
-            (-110f, -40f),
-            (-80f, -40f)),
+            (-80f, 80f)),
 
-        // Kazan: west clan + north lobe toward Venture.
+        // Kazan: square; north local +80 = global y=80 (Venture seam); includes (-200,80).
         Shaped(
             SacredValleyZoneCatalog.Ids.Kazan, -160f, 0f, 1f, 1f,
             (-80f, -80f),
             (80f, -80f),
             (80f, 80f),
-            (40f, 80f),
-            (40f, 110f),
-            (-40f, 110f),
-            (-40f, 80f),
             (-80f, 80f)),
 
-        // --- Borders: irregular pads filling toward clan tips + school approaches ---
+        // --- Borders: pads that abut clan tips + school approaches (no invade) ---
+        // Samara: west gx=80 (local -40), south gy=120 (local -40), north gy=200 (local +40).
         Shaped(
             SacredValleyZoneCatalog.Ids.BorderSamara, 120f, 160f, 1f, 1f,
-            (-50f, -60f),
-            (50f, -40f),
-            (50f, 40f),
-            (-40f, 50f),
-            (-50f, 20f),
-            (-50f, -20f)),
+            (-40f, -40f),
+            (45f, -40f),
+            (45f, 40f),
+            (-40f, 40f)),
 
         Shaped(
             SacredValleyZoneCatalog.Ids.HeavensGlory, 120f, 240f, 1f, 1f,
-            // Mountain school bowl — stay east of Wei (gx≥88); south neck toward Samara.
-            (-32f, -20f),
-            (-14f, -50f),
-            (18f, -50f),
+            // Bowl east of Wei (gx≥88 ⇒ local≥-32); south neck at Samara seam (local y=-40 ⇒ gy=200).
+            (-32f, -40f),
+            (-14f, -40f),
+            (18f, -40f),
             (48f, -20f),
             (48f, 45f),
             (20f, 55f),
             (-14f, 55f),
             (-32f, 45f)),
 
+        // Yoma: east gx=-80 (local +40), south gy=120 (local -40), north gy=200 (local +40).
         Shaped(
             SacredValleyZoneCatalog.Ids.BorderYoma, -120f, 160f, 1f, 1f,
-            // Keep west edge clear of Venture (Venture sits further west).
-            (-35f, -40f),
-            (50f, -60f),
-            (50f, 20f),
-            (40f, 50f),
-            (-35f, 40f)),
+            (-40f, -40f),
+            (40f, -40f),
+            (40f, 40f),
+            (-40f, 40f)),
 
         Shaped(
             SacredValleyZoneCatalog.Ids.FallenLeaf, -120f, 240f, 1f, 1f,
-            // Stay west of Wei (gx≤-88) and east of Golden Sword (gx≥-150).
-            (-28f, -20f),
-            (-14f, -50f),
-            (14f, -50f),
+            // West of Wei / east of Golden Sword; south at Yoma seam (local y=-40).
+            (-28f, -40f),
+            (-14f, -40f),
+            (14f, -40f),
             (32f, -20f),
             (32f, 45f),
             (14f, 55f),
             (-14f, 55f),
             (-28f, 45f)),
 
+        // Greatfather: north gy=-240 (local +40) abuts Li; south gy=-320 (local -40) → HolyWind.
         Shaped(
             SacredValleyZoneCatalog.Ids.BorderGreatfather, 0f, -280f, 1f, 1f,
             (-45f, -40f),
             (45f, -40f),
-            (50f, 20f),
-            (40f, 55f),
-            (-40f, 55f),
-            (-50f, 20f)),
+            (45f, 40f),
+            (-45f, 40f)),
 
         Shaped(
             SacredValleyZoneCatalog.Ids.HolyWind, 0f, -360f, 1f, 1f,
@@ -344,52 +331,48 @@ public static class ZonePlacementCatalog
             (-18f, -50f),
             (18f, -50f),
             (48f, -20f),
-            (48f, 45f),
-            (20f, 55f),
-            (-20f, 55f),
-            (-48f, 45f)),
+            (48f, 40f),
+            (20f, 40f),
+            (-20f, 40f),
+            (-48f, 40f)),
 
+        // Venture: south gy=80 (local -40) abuts Kazan; north gy=160 (local +40) → GoldenSword.
         Shaped(
             SacredValleyZoneCatalog.Ids.BorderVenture, -200f, 120f, 1f, 1f,
-            // East edge stops short of Yoma (global x ≲ -170).
-            (-45f, -50f),
-            (30f, -55f),
+            (-45f, -40f),
+            (30f, -40f),
             (30f, 40f),
-            (-40f, 50f),
-            (-50f, 20f)),
+            (-45f, 40f)),
 
         Shaped(
             SacredValleyZoneCatalog.Ids.GoldenSword, -200f, 200f, 1f, 1f,
-            // Stay west of Fallen Leaf / Yoma (gx≤-170).
-            (-48f, -20f),
-            (-18f, -50f),
-            (14f, -50f),
+            (-48f, -40f),
+            (-18f, -40f),
+            (14f, -40f),
             (28f, -20f),
             (28f, 45f),
             (14f, 55f),
             (-20f, 55f),
             (-48f, 45f)),
 
-        // Festival: wider south shoulders so Wei north road / procession stays inside ownership.
+        // Festival: south gy=240 (local -40) abuts Wei north tip.
         Shaped(
             SacredValleyZoneCatalog.Ids.SevenYearFestival, 0f, 280f, 1f, 1f,
-            (-50f, -50f),
-            (50f, -50f),
-            (55f, -10f),
+            (-45f, -40f),
+            (45f, -40f),
+            (50f, -10f),
             (45f, 45f),
             (-45f, 45f),
-            (-55f, -10f)),
+            (-50f, -10f)),
 
-        // Center: north/west lobes fill former Floor–Center diagonal voids.
+        // Center: west gx=80 (local -40) abuts Floor; north lobe fills Floor–Center gap only.
         Shaped(
             SacredValleyZoneCatalog.Ids.Center, 120f, 0f, 1f, 1f,
             (-40f, -40f),
             (40f, -40f),
             (40f, 40f),
             (10f, 70f),
-            (-40f, 70f),
-            (-55f, 40f),
-            (-55f, -20f)),
+            (-40f, 70f)),
     ];
 
     private static readonly Dictionary<string, ZonePlacement> ById =
