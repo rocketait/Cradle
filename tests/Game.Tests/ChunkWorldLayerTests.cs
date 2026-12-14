@@ -215,10 +215,57 @@ public sealed class ChunkWorldLayerTests
         // Former AABB voids NE/NW of Floor toward Samara/Yoma south faces.
         Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, layer.ResolveZone(95f, 100f));
         Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, layer.ResolveZone(-95f, 100f));
-        // Center north lobe fills prior Floor–Center gap.
+        // Floor NW reaches Venture east seam; Center meets Floor at y=80.
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, layer.ResolveZone(-140f, 100f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, layer.ResolveZone(140f, 100f));
         Assert.Equal(SacredValleyZoneCatalog.Ids.Center, layer.ResolveZone(90f, 50f));
-        // School bowls still resolve near peak centers.
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Center, layer.ResolveZone(140f, 75f));
+        // School / border columns fill former black corridors.
+        Assert.Equal(SacredValleyZoneCatalog.Ids.BorderYoma, layer.ResolveZone(-165f, 160f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.FallenLeaf, layer.ResolveZone(-100f, 250f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.HeavensGlory, layer.ResolveZone(90f, 250f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.SevenYearFestival, layer.ResolveZone(60f, 280f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.BorderGreatfather, layer.ResolveZone(70f, -280f));
         Assert.Equal(SacredValleyZoneCatalog.Ids.HeavensGlory, layer.ResolveZone(120f, 250f));
+    }
+
+    [Fact]
+    public void Placements_ValleySpine_HasNoDeepInteriorVoids()
+    {
+        // Connected valley footprint (clan spine + border/school columns) should not leave
+        // black gaps between pads — every interior sample resolves to exactly one zone.
+        var samples = new (float X, float Y)[]
+        {
+            (-200f, 100f), (-200f, 180f), (-140f, 140f), (-140f, 220f),
+            (-100f, 100f), (-100f, 180f), (-40f, 280f), (40f, 280f),
+            (100f, 180f), (100f, 250f), (140f, 90f), (140f, 40f),
+            (0f, -280f), (0f, -360f), (-200f, 40f), (60f, -280f),
+        };
+
+        foreach (var (x, y) in samples)
+        {
+            var hits = ZonePlacementCatalog.All.Count(p => p.ContainsGlobal(x, y));
+            Assert.True(hits >= 1, $"Expected coverage at ({x},{y}) but found {hits} owners");
+            Assert.True(hits <= 1 || IsNearAnyEdge(x, y),
+                $"Ambiguous multi-owner interior at ({x},{y}) hits={hits}");
+        }
+    }
+
+    private static bool IsNearAnyEdge(float gx, float gy)
+    {
+        const float eps = 1.5f;
+        foreach (var link in ZonePlacementCatalog.AllEdges)
+        {
+            if (gx < link.MinGX - eps || gx > link.MaxGX + eps ||
+                gy < link.MinGY - eps || gy > link.MaxGY + eps)
+            {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     [Fact]
