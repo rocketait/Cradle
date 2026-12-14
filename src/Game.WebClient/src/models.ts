@@ -121,6 +121,7 @@ export interface ChunkWorldEdgeDto {
     minGY: number;
     maxGY: number;
     label: string;
+    isWalkable: boolean;
 }
 
 export interface ChunkWorldSessionDotDto {
@@ -134,6 +135,31 @@ export interface ChunkWorldMapDto {
     placements: ChunkWorldPlacementDto[];
     edges: ChunkWorldEdgeDto[];
     sessions: ChunkWorldSessionDotDto[];
+}
+
+export interface EdgeHeightSampleDto {
+    label: string;
+    gx: number;
+    gy: number;
+    deltaH: number;
+}
+
+export interface ChunkWorldBakePreviewDto {
+    edgeLabel?: string | null;
+    maxDelta: number;
+    threshold: number;
+    samples: EdgeHeightSampleDto[];
+}
+
+export interface ChunkWorldMutateResultDto {
+    message: string;
+    map: ChunkWorldMapDto;
+}
+
+export interface ChunkWorldBakeResultDto extends ChunkWorldBakePreviewDto {
+    message: string;
+    verticesUpserted?: number;
+    map?: ChunkWorldMapDto;
 }
 
 export interface AuraFieldSpawnResult {

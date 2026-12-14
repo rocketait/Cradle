@@ -70,7 +70,42 @@ public sealed record EdgeLink(
     float MaxGX,
     float MinGY,
     float MaxGY,
-    string Label);
+    string Label,
+    bool IsWalkable = true)
+{
+    public float MidGX => 0.5f * (MinGX + MaxGX);
+
+    public float MidGY => 0.5f * (MinGY + MaxGY);
+
+    public bool IsHorizontal => MathF.Abs(MaxGY - MinGY) < 0.01f;
+
+    public bool IsVertical => MathF.Abs(MaxGX - MinGX) < 0.01f;
+
+    public EdgeLink WithBounds(float minGX, float maxGX, float minGY, float maxGY) =>
+        this with
+        {
+            MinGX = MathF.Min(minGX, maxGX),
+            MaxGX = MathF.Max(minGX, maxGX),
+            MinGY = MathF.Min(minGY, maxGY),
+            MaxGY = MathF.Max(minGY, maxGY)
+        };
+
+    public EdgeLink Shifted(float dx, float dy) =>
+        this with
+        {
+            MinGX = MinGX + dx,
+            MaxGX = MaxGX + dx,
+            MinGY = MinGY + dy,
+            MaxGY = MaxGY + dy
+        };
+}
+
+/// <summary>One sample along an EdgeLink for admin Δh heatmap preview.</summary>
+public sealed record EdgeHeightSample(
+    string Label,
+    float GX,
+    float GY,
+    float DeltaH);
 
 /// <summary>
 /// Sacred Valley placements on one global lattice.

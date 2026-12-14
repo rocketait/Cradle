@@ -3,7 +3,10 @@ import {
     ActiveSessionDto,
     AffiliationsResponse,
     AuraFieldSpawnResult,
+    ChunkWorldBakePreviewDto,
+    ChunkWorldBakeResultDto,
     ChunkWorldMapDto,
+    ChunkWorldMutateResultDto,
     GameTuningDto,
     NpcAdminStateDto,
     PlayerCharacterDto,
@@ -502,4 +505,107 @@ export async function adminGetChunkWorld(adminAccountId: string): Promise<ChunkW
         headers: adminHeaders(adminAccountId)
     });
     return parseJsonOrThrow<ChunkWorldMapDto>(response);
+}
+
+export async function adminNudgeChunkPlacement(
+    adminAccountId: string,
+    zoneId: string,
+    body: {
+        originGX?: number;
+        originGY?: number;
+        deltaGX?: number;
+        deltaGY?: number;
+        shiftLinkedEdges?: boolean;
+    }
+): Promise<ChunkWorldMutateResultDto> {
+    const response = await fetch(`/api/admin/chunk-world/placements/${encodeURIComponent(zoneId)}`, {
+        method: "PUT",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify(body)
+    });
+    return parseJsonOrThrow<ChunkWorldMutateResultDto>(response);
+}
+
+export async function adminUpdateChunkEdge(
+    adminAccountId: string,
+    label: string,
+    body: {
+        minGX?: number;
+        maxGX?: number;
+        minGY?: number;
+        maxGY?: number;
+        deltaGX?: number;
+        deltaGY?: number;
+        isWalkable?: boolean;
+    }
+): Promise<ChunkWorldMutateResultDto> {
+    const response = await fetch(`/api/admin/chunk-world/edges/${encodeURIComponent(label)}`, {
+        method: "PUT",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify(body)
+    });
+    return parseJsonOrThrow<ChunkWorldMutateResultDto>(response);
+}
+
+export async function adminSetChunkEdgeWalkable(
+    adminAccountId: string,
+    label: string,
+    isWalkable: boolean
+): Promise<ChunkWorldMutateResultDto> {
+    const response = await fetch(
+        `/api/admin/chunk-world/edges/${encodeURIComponent(label)}/walkable`,
+        {
+            method: "POST",
+            headers: adminHeaders(adminAccountId, true),
+            body: JSON.stringify({ isWalkable })
+        }
+    );
+    return parseJsonOrThrow<ChunkWorldMutateResultDto>(response);
+}
+
+export async function adminPreviewChunkEdgeBake(
+    adminAccountId: string,
+    edgeLabel?: string
+): Promise<ChunkWorldBakePreviewDto> {
+    const qs = edgeLabel ? `?edgeLabel=${encodeURIComponent(edgeLabel)}` : "";
+    const response = await fetch(`/api/admin/chunk-world/bake-preview${qs}`, {
+        headers: adminHeaders(adminAccountId)
+    });
+    return parseJsonOrThrow<ChunkWorldBakePreviewDto>(response);
+}
+
+export async function adminBakeChunkEdges(
+    adminAccountId: string,
+    edgeLabel?: string
+): Promise<ChunkWorldBakeResultDto> {
+    const response = await fetch("/api/admin/chunk-world/bake", {
+        method: "POST",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify({ edgeLabel: edgeLabel || null })
+    });
+    return parseJsonOrThrow<ChunkWorldBakeResultDto>(response);
+}
+
+export async function adminTeleportToChunkEdge(
+    adminAccountId: string,
+    edgeLabel: string,
+    characterName?: string
+): Promise<ChunkWorldMutateResultDto> {
+    const response = await fetch("/api/admin/chunk-world/teleport-to-edge", {
+        method: "POST",
+        headers: adminHeaders(adminAccountId, true),
+        body: JSON.stringify({ edgeLabel, characterName: characterName || null })
+    });
+    return parseJsonOrThrow<ChunkWorldMutateResultDto>(response);
+}
+
+export async function adminResetChunkWorld(
+    adminAccountId: string
+): Promise<ChunkWorldMutateResultDto> {
+    const response = await fetch("/api/admin/chunk-world/reset", {
+        method: "POST",
+        headers: adminHeaders(adminAccountId, true),
+        body: "{}"
+    });
+    return parseJsonOrThrow<ChunkWorldMutateResultDto>(response);
 }

@@ -125,6 +125,246 @@ public sealed partial class TickEngine
     public ChunkWorldLayer ChunkWorld => _chunkWorld;
 
     /// <summary>
+    /// Applies SQL <c>ChunkWorld:*</c> placement/edge overrides onto the live layer (startup + admin reload).
+    /// </summary>
+    public void LoadChunkWorldEditsFromConfigs(IReadOnlyDictionary<string, string>? configs)
+    {
+        lock (_simLock)
+        {
+            _chunkWorld.ResetToCatalog();
+            ChunkWorldEditStore.ApplyToLayer(_chunkWorld, configs);
+            _worldGeometryVersion++;
+        }
+    }
+
+    public Dictionary<string, string> ExportChunkWorldEditsToConfigs()
+    {
+        lock (_simLock)
+        {
+            return ChunkWorldEditStore.ToConfigDictionary(_chunkWorld.Placements, _chunkWorld.EdgeLinks);
+        }
+    }
+
+    public bool TryNudgeZoneOrigin(
+        string zoneId,
+        float deltaGX,
+        float deltaGY,
+        bool shiftLinkedEdges,
+        out string message)
+    {
+        lock (_simLock)
+        {
+            if (!_chunkWorld.NudgePlacement(zoneId, deltaGX, deltaGY, shiftLinkedEdges))
+            {
+                message = $"Unknown zone '{zoneId}'.";
+                return false;
+            }
+
+            _worldGeometryVersion++;
+            message = $"Nudged {zoneId} by ({deltaGX:0.###}, {deltaGY:0.###}).";
+            return true;
+        }
+    }
+
+    public bool TrySetZoneOrigin(
+        string zoneId,
+        float originGX,
+        float originGY,
+        bool shiftLinkedEdges,
+        out string message)
+    {
+        lock (_simLock)
+        {
+            if (!_chunkWorld.SetPlacementOrigin(zoneId, originGX, originGY, shiftLinkedEdges))
+            {
+                message = $"Unknown zone '{zoneId}'.";
+                return false;
+            }
+
+            _worldGeometryVersion++;
+            message = $"Set {zoneId} origin to ({originGX:0.###}, {originGY:0.###}).";
+            return true;
+        }
+    }
+
+    public bool TryNudgeEdge(string label, float deltaGX, float deltaGY, out string message)
+    {
+        lock (_simLock)
+        {
+            if (!_chunkWorld.NudgeEdge(label, deltaGX, deltaGY))
+            {
+                message = $"Unknown edge '{label}'.";
+                return false;
+            }
+
+            _worldGeometryVersion++;
+            message = $"Nudged edge {label} by ({deltaGX:0.###}, {deltaGY:0.###}).";
+            return true;
+        }
+    }
+
+    public bool TryUpdateEdge(
+        string label,
+        float minGX,
+        float maxGX,
+        float minGY,
+        float maxGY,
+        bool? isWalkable,
+        out string message)
+    {
+        lock (_simLock)
+        {
+            if (!_chunkWorld.UpdateEdge(label, minGX, maxGX, minGY, maxGY, isWalkable))
+            {
+                message = $"Unknown edge '{label}'.";
+                return false;
+            }
+
+            _worldGeometryVersion++;
+            var walk = isWalkable is null
+                ? ""
+                : isWalkable.Value
+                    ? " (walkable)"
+                    : " (blocked)";
+            message = $"Updated edge {label}{walk}.";
+            return true;
+        }
+    }
+
+    public bool TrySetEdgeWalkable(string label, bool isWalkable, out string message)
+    {
+        lock (_simLock)
+        {
+            if (!_chunkWorld.SetEdgeWalkable(label, isWalkable))
+            {
+                message = $"Unknown edge '{label}'.";
+                return false;
+            }
+
+            message = isWalkable
+                ? $"Edge {label} marked walkable."
+                : $"Edge {label} marked blocked (cliff).";
+            return true;
+        }
+    }
+
+    public void ResetChunkWorldEdits()
+    {
+        lock (_simLock)
+        {
+            _chunkWorld.ResetToCatalog();
+            _worldGeometryVersion++;
+        }
+    }
+
+    /// <summary>
+    /// Triggers edge-height bake (all edges or one label). Returns sculpted vertices for SQL upsert.
+    /// </summary>
+    public IReadOnlyList<TerrainVertex> BakeEdgeHeights(string? edgeLabel = null)
+    {
+        lock (_simLock)
+        {
+            var vertices = _worldMap.BakeClanEdgeHeightsCollecting(edgeLabel);
+            _worldGeometryVersion++;
+            return vertices;
+        }
+    }
+
+    public IReadOnlyList<EdgeHeightSample> PreviewEdgeHeightDeltas(string? edgeLabel = null)
+    {
+        lock (_simLock)
+        {
+            return _worldMap.SampleEdgeHeightDeltas(edgeLabel);
+        }
+    }
+
+    public float GetMaxEdgeHeightDelta()
+    {
+        lock (_simLock)
+        {
+            return _worldMap.MaxClanEdgeHeightDelta();
+        }
+    }
+
+    /// <summary>
+    /// Debug teleport: move an online character to an edge midpoint (hard zone transfer onto ZoneA).
+    /// </summary>
+    public bool TryAdminTeleportToEdge(
+        string edgeLabel,
+        string? characterName,
+        out string message)
+    {
+        message = "Not found.";
+        if (string.IsNullOrWhiteSpace(edgeLabel))
+        {
+            message = "Edge label is required.";
+            return false;
+        }
+
+        lock (_simLock)
+        {
+            if (!_chunkWorld.TryGetEdge(edgeLabel, out var edge))
+            {
+                message = $"Unknown edge '{edgeLabel}'.";
+                return false;
+            }
+
+            SimulatedPlayer? target = null;
+            if (!string.IsNullOrWhiteSpace(characterName))
+            {
+                var want = characterName.Trim();
+                target = _players.Values.FirstOrDefault(p =>
+                    string.Equals(p.Character.Name, want, StringComparison.OrdinalIgnoreCase));
+                if (target is null)
+                {
+                    message = $"No online character named '{want}'.";
+                    return false;
+                }
+            }
+            else
+            {
+                target = _players.Values.FirstOrDefault();
+                if (target is null)
+                {
+                    message = "No online players to teleport.";
+                    return false;
+                }
+            }
+
+            var midX = edge.MidGX;
+            var midY = edge.MidGY;
+            // Arrive slightly inside ZoneA so membership resolves cleanly.
+            if (edge.IsHorizontal)
+            {
+                if (_chunkWorld.TryGetPlacement(edge.ZoneA, out var placeA))
+                {
+                    midY += placeA.OriginGY >= midY ? 0.6f : -0.6f;
+                }
+            }
+            else if (edge.IsVertical)
+            {
+                if (_chunkWorld.TryGetPlacement(edge.ZoneA, out var placeA))
+                {
+                    midX += placeA.OriginGX >= midX ? 0.6f : -0.6f;
+                }
+            }
+
+            if (!_chunkWorld.TryGetPlacement(edge.ZoneA, out var arrivePlacement))
+            {
+                message = $"Missing placement for edge ZoneA '{edge.ZoneA}'.";
+                return false;
+            }
+
+            var localX = arrivePlacement.ToLocalX(midX);
+            var localY = arrivePlacement.ToLocalY(midY);
+            ApplyZoneTransferLocked(target, edge.ZoneA, localX, localY);
+            message =
+                $"Teleported {target.Character.Name} to {edge.Label} near ({midX:0.#}, {midY:0.#}) in {edge.ZoneA}.";
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Replaces the live in-memory 3D world tile map (e.g. when hydrating persisted tiles from SQL on server startup).
     /// </summary>
     public void LoadWorldTiles(IEnumerable<WorldTile> tiles)
