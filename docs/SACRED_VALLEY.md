@@ -218,7 +218,7 @@ Add technique/cycling id to the teacher’s lists; gate with a lesson quest that
 
 ## 10. Path network attach points (visual → continuous handoffs)
 
-Within-zone roads run to corridor tips (`CorridorReach` / `StubReach`). Walking onto a tip triggers a seamless zone handoff onto the matching destination road (cooldown prevents bounce). The HUD travel dropdown is hidden — follow the stone roads.
+Within-zone roads run to corridor tips (`CorridorReach` / `StubReach`). Walking onto a tip triggers a seamless zone handoff onto the matching destination road (cooldown prevents bounce). Soft seams (Option 3): near tips the server ghost-streams a remapped destination-mouth strip; corridor transfers keep client tile buffers (rebase, `TileStream.Replace=false`) instead of wiping — hub/admin `TravelToZone` still hard-replaces. The HUD travel dropdown is hidden — follow the stone roads.
 
 | Zone | Key roads | Handoff tips | Signs / travelers |
 | --- | --- | --- | --- |

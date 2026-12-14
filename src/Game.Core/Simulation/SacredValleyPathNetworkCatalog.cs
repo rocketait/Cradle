@@ -31,6 +31,12 @@ public static class SacredValleyPathNetworkCatalog
     /// <summary>Seconds before a corridor handoff can fire again (prevents bounce).</summary>
     public const float HandoffCooldownSeconds = 1.25f;
 
+    /// <summary>
+    /// Distance from a corridor tip (tiles) where destination-mouth ghost tiles may stream.
+    /// ~1.75 chunks — keeps seam work localized so Wei dense net stays on dirty patches.
+    /// </summary>
+    public const float SeamProximityTiles = 28f;
+
     /// <summary>Stable sign text keyed by zone + tile for client inspect / HUD.</summary>
     public sealed record PathSignDefinition(
         string ZoneId,
@@ -250,6 +256,210 @@ public static class SacredValleyPathNetworkCatalog
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// True when the player is approaching a corridor tip closely enough to ghost-stream
+    /// the destination mouth (Option 3 seam strip). Prefer the nearest tip within
+    /// <see cref="SeamProximityTiles"/>.
+    /// </summary>
+    public static bool TryFindNearbySeamHandoff(string? zoneId, float x, float y, out CorridorHandoff handoff)
+    {
+        handoff = null!;
+        if (string.IsNullOrWhiteSpace(zoneId))
+        {
+            return false;
+        }
+
+        CorridorHandoff? best = null;
+        var bestDistSq = SeamProximityTiles * SeamProximityTiles;
+        foreach (var h in Handoffs)
+        {
+            if (!string.Equals(h.FromZoneId, zoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            // Stay near the corridor axis so village/plaza traffic never pulls seam bytes.
+            float lateral;
+            float along;
+            if (h.OutwardX == 0)
+            {
+                lateral = MathF.Abs(x - h.TriggerX);
+                along = (y - h.TriggerY) * h.OutwardY;
+            }
+            else
+            {
+                lateral = MathF.Abs(y - h.TriggerY);
+                along = (x - h.TriggerX) * h.OutwardX;
+            }
+
+            if (lateral > 2.5f)
+            {
+                continue;
+            }
+
+            // Approach from inland (along ≤ 0) or just past the tip (small positive).
+            if (along > 2f || along < -SeamProximityTiles)
+            {
+                continue;
+            }
+
+            var dx = x - h.TriggerX;
+            var dy = y - h.TriggerY;
+            var distSq = dx * dx + dy * dy;
+            if (distSq > bestDistSq)
+            {
+                continue;
+            }
+
+            bestDistSq = distSq;
+            best = h;
+        }
+
+        if (best is null)
+        {
+            return false;
+        }
+
+        handoff = best;
+        return true;
+    }
+
+    /// <summary>
+    /// Axis scales that map destination "into zone" onto the from-zone outward axis
+    /// so ghost strips and soft handoff rebases stay continuous along flipped tips (e.g. Li↔Floor south).
+    /// </summary>
+    public static bool TryGetSeamRemapScales(CorridorHandoff handoff, out int scaleX, out int scaleY)
+    {
+        scaleX = 1;
+        scaleY = 1;
+        if (!TryFindReverseHandoff(handoff, out var reverse))
+        {
+            return false;
+        }
+
+        var intoX = -reverse.OutwardX;
+        var intoY = -reverse.OutwardY;
+        if (handoff.OutwardX != 0)
+        {
+            scaleX = intoX == handoff.OutwardX ? 1 : -1;
+            scaleY = 1;
+        }
+        else
+        {
+            scaleY = intoY == handoff.OutwardY ? 1 : -1;
+            scaleX = 1;
+        }
+
+        return true;
+    }
+
+    /// <summary>Maps a destination-zone point into from-zone coords (Arrive → Trigger).</summary>
+    public static void RemapDestToFrom(
+        CorridorHandoff handoff,
+        float destX,
+        float destY,
+        out float fromX,
+        out float fromY)
+    {
+        if (!TryGetSeamRemapScales(handoff, out var sx, out var sy))
+        {
+            sx = 1;
+            sy = 1;
+        }
+
+        fromX = handoff.TriggerX + sx * (destX - handoff.ArriveX);
+        fromY = handoff.TriggerY + sy * (destY - handoff.ArriveY);
+    }
+
+    /// <summary>Maps a from-zone point into destination coords (Trigger → Arrive). Inverse of <see cref="RemapDestToFrom"/>.</summary>
+    public static void RemapFromToDest(
+        CorridorHandoff handoff,
+        float fromX,
+        float fromY,
+        out float destX,
+        out float destY)
+    {
+        if (!TryGetSeamRemapScales(handoff, out var sx, out var sy))
+        {
+            sx = 1;
+            sy = 1;
+        }
+
+        destX = handoff.ArriveX + sx * (fromX - handoff.TriggerX);
+        destY = handoff.ArriveY + sy * (fromY - handoff.TriggerY);
+    }
+
+    /// <summary>Reverse tip for the same corridor pair (used for into-dest direction).</summary>
+    public static bool TryFindReverseHandoff(CorridorHandoff forward, out CorridorHandoff reverse)
+    {
+        reverse = null!;
+        foreach (var h in Handoffs)
+        {
+            if (!string.Equals(h.FromZoneId, forward.ToZoneId, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(h.ToZoneId, forward.FromZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (MathF.Abs(h.TriggerX - forward.ArriveX) <= 3f &&
+                MathF.Abs(h.TriggerY - forward.ArriveY) <= 3f)
+            {
+                reverse = h;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Resolves the handoff used for a soft client rebase after an authoritative zone flip
+    /// (player was near the from tip; now lives at the destination mouth).
+    /// </summary>
+    public static bool TryFindHandoffForSoftTransfer(
+        string? fromZoneId,
+        string? toZoneId,
+        float fromX,
+        float fromY,
+        out CorridorHandoff handoff)
+    {
+        handoff = null!;
+        if (string.IsNullOrWhiteSpace(fromZoneId) || string.IsNullOrWhiteSpace(toZoneId))
+        {
+            return false;
+        }
+
+        CorridorHandoff? best = null;
+        var bestDistSq = 64f * 64f;
+        foreach (var h in Handoffs)
+        {
+            if (!string.Equals(h.FromZoneId, fromZoneId, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(h.ToZoneId, toZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var dx = fromX - h.TriggerX;
+            var dy = fromY - h.TriggerY;
+            var distSq = dx * dx + dy * dy;
+            if (distSq > bestDistSq)
+            {
+                continue;
+            }
+
+            bestDistSq = distSq;
+            best = h;
+        }
+
+        if (best is null)
+        {
+            return false;
+        }
+
+        handoff = best;
+        return true;
     }
 
     /// <summary>All path/road/sign/flora tiles keyed for seeding (additive per zone).</summary>

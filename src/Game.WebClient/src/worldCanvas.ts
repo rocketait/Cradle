@@ -194,6 +194,117 @@ const FRIENDLY_TILE_NAMES: Record<string, string> = {
     Signpost: "Road Sign"
 };
 
+/** Corridor tip handoff — keep in sync with SacredValleyPathNetworkCatalog.Handoffs. */
+interface CorridorHandoffDef {
+    fromZoneId: string;
+    triggerX: number;
+    triggerY: number;
+    toZoneId: string;
+    arriveX: number;
+    arriveY: number;
+    outwardX: number;
+    outwardY: number;
+}
+
+const CORRIDOR_HANDOFFS: CorridorHandoffDef[] = [
+    // Wei ↔ Floor
+    { fromZoneId: "SacredValley_Wei", triggerX: 0, triggerY: -80, toZoneId: "SacredValley_Floor", arriveX: 0, arriveY: 78, outwardX: 0, outwardY: -1 },
+    { fromZoneId: "SacredValley_Floor", triggerX: 0, triggerY: 80, toZoneId: "SacredValley_Wei", arriveX: 0, arriveY: -78, outwardX: 0, outwardY: 1 },
+    // Li ↔ Floor
+    { fromZoneId: "SacredValley_Li", triggerX: 0, triggerY: -80, toZoneId: "SacredValley_Floor", arriveX: 0, arriveY: -78, outwardX: 0, outwardY: -1 },
+    { fromZoneId: "SacredValley_Floor", triggerX: 0, triggerY: -80, toZoneId: "SacredValley_Li", arriveX: 0, arriveY: -78, outwardX: 0, outwardY: -1 },
+    // Kazan ↔ Floor
+    { fromZoneId: "SacredValley_Kazan", triggerX: 80, triggerY: 0, toZoneId: "SacredValley_Floor", arriveX: -78, arriveY: 0, outwardX: 1, outwardY: 0 },
+    { fromZoneId: "SacredValley_Floor", triggerX: -80, triggerY: 0, toZoneId: "SacredValley_Kazan", arriveX: 78, arriveY: 0, outwardX: -1, outwardY: 0 },
+    // Wei ↔ Festival
+    { fromZoneId: "SacredValley_Wei", triggerX: 0, triggerY: 80, toZoneId: "SacredValley_SevenYearFestival", arriveX: 38, arriveY: 0, outwardX: 0, outwardY: 1 },
+    { fromZoneId: "SacredValley_SevenYearFestival", triggerX: 40, triggerY: 0, toZoneId: "SacredValley_Wei", arriveX: 0, arriveY: 78, outwardX: 1, outwardY: 0 },
+    // Festival ↔ Floor
+    { fromZoneId: "SacredValley_SevenYearFestival", triggerX: 0, triggerY: -40, toZoneId: "SacredValley_Floor", arriveX: 38, arriveY: 38, outwardX: 0, outwardY: -1 },
+    { fromZoneId: "SacredValley_Floor", triggerX: 40, triggerY: 40, toZoneId: "SacredValley_SevenYearFestival", arriveX: 0, arriveY: -38, outwardX: 1, outwardY: 1 },
+    // Wei ↔ borders
+    { fromZoneId: "SacredValley_Wei", triggerX: 80, triggerY: 0, toZoneId: "SacredValley_Border_Samara", arriveX: 0, arriveY: -38, outwardX: 1, outwardY: 0 },
+    { fromZoneId: "SacredValley_Border_Samara", triggerX: 0, triggerY: -40, toZoneId: "SacredValley_Wei", arriveX: 78, arriveY: 0, outwardX: 0, outwardY: -1 },
+    { fromZoneId: "SacredValley_Wei", triggerX: -80, triggerY: 0, toZoneId: "SacredValley_Border_Yoma", arriveX: 0, arriveY: -38, outwardX: -1, outwardY: 0 },
+    { fromZoneId: "SacredValley_Border_Yoma", triggerX: 0, triggerY: -40, toZoneId: "SacredValley_Wei", arriveX: -78, arriveY: 0, outwardX: 0, outwardY: -1 },
+    // Borders ↔ schools
+    { fromZoneId: "SacredValley_Border_Samara", triggerX: 0, triggerY: 40, toZoneId: "SacredValley_HeavensGlory", arriveX: 0, arriveY: -38, outwardX: 0, outwardY: 1 },
+    { fromZoneId: "SacredValley_HeavensGlory", triggerX: 0, triggerY: -40, toZoneId: "SacredValley_Border_Samara", arriveX: 0, arriveY: 38, outwardX: 0, outwardY: -1 },
+    { fromZoneId: "SacredValley_Border_Yoma", triggerX: 0, triggerY: 40, toZoneId: "SacredValley_FallenLeaf", arriveX: 0, arriveY: -38, outwardX: 0, outwardY: 1 },
+    { fromZoneId: "SacredValley_FallenLeaf", triggerX: 0, triggerY: -40, toZoneId: "SacredValley_Border_Yoma", arriveX: 0, arriveY: 38, outwardX: 0, outwardY: -1 },
+    { fromZoneId: "SacredValley_Border_Greatfather", triggerX: 0, triggerY: 40, toZoneId: "SacredValley_HolyWind", arriveX: 0, arriveY: -38, outwardX: 0, outwardY: 1 },
+    { fromZoneId: "SacredValley_HolyWind", triggerX: 0, triggerY: -40, toZoneId: "SacredValley_Border_Greatfather", arriveX: 0, arriveY: 38, outwardX: 0, outwardY: -1 },
+    { fromZoneId: "SacredValley_Border_Venture", triggerX: 0, triggerY: 40, toZoneId: "SacredValley_GoldenSword", arriveX: 0, arriveY: -38, outwardX: 0, outwardY: 1 },
+    { fromZoneId: "SacredValley_GoldenSword", triggerX: 0, triggerY: -40, toZoneId: "SacredValley_Border_Venture", arriveX: 0, arriveY: 38, outwardX: 0, outwardY: -1 },
+    // Li / Kazan ↔ borders
+    { fromZoneId: "SacredValley_Li", triggerX: 0, triggerY: 80, toZoneId: "SacredValley_Border_Greatfather", arriveX: 0, arriveY: -38, outwardX: 0, outwardY: 1 },
+    { fromZoneId: "SacredValley_Border_Greatfather", triggerX: 0, triggerY: -40, toZoneId: "SacredValley_Li", arriveX: 0, arriveY: 78, outwardX: 0, outwardY: -1 },
+    { fromZoneId: "SacredValley_Li", triggerX: -80, triggerY: 0, toZoneId: "SacredValley_Border_Venture", arriveX: 38, arriveY: 0, outwardX: -1, outwardY: 0 },
+    { fromZoneId: "SacredValley_Border_Venture", triggerX: 40, triggerY: 0, toZoneId: "SacredValley_Li", arriveX: -78, arriveY: 0, outwardX: 1, outwardY: 0 },
+    { fromZoneId: "SacredValley_Kazan", triggerX: 0, triggerY: 80, toZoneId: "SacredValley_Border_Venture", arriveX: 0, arriveY: -38, outwardX: 0, outwardY: 1 },
+    { fromZoneId: "SacredValley_Border_Venture", triggerX: 0, triggerY: -40, toZoneId: "SacredValley_Kazan", arriveX: 0, arriveY: 78, outwardX: 0, outwardY: -1 }
+];
+
+function findReverseHandoff(forward: CorridorHandoffDef): CorridorHandoffDef | null {
+    for (const h of CORRIDOR_HANDOFFS) {
+        if (
+            h.fromZoneId === forward.toZoneId &&
+            h.toZoneId === forward.fromZoneId &&
+            Math.abs(h.triggerX - forward.arriveX) <= 3 &&
+            Math.abs(h.triggerY - forward.arriveY) <= 3
+        ) {
+            return h;
+        }
+    }
+    return null;
+}
+
+function getSeamRemapScales(handoff: CorridorHandoffDef): { sx: number; sy: number } {
+    const reverse = findReverseHandoff(handoff);
+    if (!reverse) {
+        return { sx: 1, sy: 1 };
+    }
+    const intoX = -reverse.outwardX;
+    const intoY = -reverse.outwardY;
+    if (handoff.outwardX !== 0) {
+        return { sx: intoX === handoff.outwardX ? 1 : -1, sy: 1 };
+    }
+    return { sx: 1, sy: intoY === handoff.outwardY ? 1 : -1 };
+}
+
+/** Maps from-zone coords → destination (Trigger → Arrive) for soft zone handoff rebase. */
+function remapFromToDest(handoff: CorridorHandoffDef, fromX: number, fromY: number): { x: number; y: number } {
+    const { sx, sy } = getSeamRemapScales(handoff);
+    return {
+        x: handoff.arriveX + sx * (fromX - handoff.triggerX),
+        y: handoff.arriveY + sy * (fromY - handoff.triggerY)
+    };
+}
+
+function findHandoffForSoftTransfer(
+    fromZoneId: string,
+    toZoneId: string,
+    fromX: number,
+    fromY: number
+): CorridorHandoffDef | null {
+    let best: CorridorHandoffDef | null = null;
+    let bestDistSq = 64 * 64;
+    for (const h of CORRIDOR_HANDOFFS) {
+        if (h.fromZoneId !== fromZoneId || h.toZoneId !== toZoneId) {
+            continue;
+        }
+        const dx = fromX - h.triggerX;
+        const dy = fromY - h.triggerY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq > bestDistSq) {
+            continue;
+        }
+        bestDistSq = distSq;
+        best = h;
+    }
+    return best;
+}
+
 /** Keep in sync with SacredValleyPathNetworkCatalog.Signs (zoneId:x,y → destination text). */
 const PATH_SIGN_LABELS: Record<string, string> = {
     "SacredValley_Wei:1,15": "← Wei Clan · Festival grounds & Valley Floor →",
@@ -731,17 +842,23 @@ export class WorldCanvasRenderer {
         this.latestServerTick = snapshot.serverTick;
         this.localCharacterId = snapshot.selfCharacterId;
         const nextZoneId = snapshot.zoneId || this.currentZoneId;
-        // Corridor handoffs / travel change ZoneId — drop prior-zone tiles/NPCs immediately
-        // so overlapping local XY never shows the wrong village.
+        // Option 3 soft seam: rebase buffers on corridor tip handoffs (no wipe).
+        // Hub / admin travel still hard-clears so overlapping local XY never shows the wrong village.
         if (nextZoneId !== this.currentZoneId) {
-            this.replaceWorldTiles([]);
-            this.terrainOverrides.clear();
-            this.npcs = [];
-            this.worldContainers = [];
-            this.auraCells = [];
-            this.worldFields = [];
-            this.lastAppliedChunkX = Number.NaN;
-            this.lastAppliedChunkY = Number.NaN;
+            const local = this.getLocalPlayer();
+            const soft = local
+                ? this.applySoftZoneSeamHandoff(this.currentZoneId, nextZoneId, local.renderX, local.renderY)
+                : false;
+            if (!soft) {
+                this.replaceWorldTiles([]);
+                this.terrainOverrides.clear();
+                this.npcs = [];
+                this.worldContainers = [];
+                this.auraCells = [];
+                this.worldFields = [];
+                this.lastAppliedChunkX = Number.NaN;
+                this.lastAppliedChunkY = Number.NaN;
+            }
         }
         this.currentZoneId = nextZoneId;
 
@@ -1284,6 +1401,11 @@ export class WorldCanvasRenderer {
             this.tileSyncGeneration = stream.generation;
             this.tileSyncSeenKeys.clear();
             this.tileSyncActive = true;
+        } else if (stream.offset === 0 && !stream.replace) {
+            // Soft seam / delta: upsert only — keep remapped tip tiles; do not prune-to-seen.
+            this.tileSyncGeneration = stream.generation;
+            this.tileSyncActive = false;
+            this.tileSyncSeenKeys.clear();
         } else if (this.tileSyncActive && stream.generation !== this.tileSyncGeneration) {
             // Stale drip from an aborted generation — ignore.
             return;
@@ -1297,6 +1419,95 @@ export class WorldCanvasRenderer {
         if (this.tileSyncActive && stream.total >= 0 && received >= stream.total) {
             this.commitWorldTileGeneration();
         }
+    }
+
+    /**
+     * Soft zone seam (Option 3): remap from-zone geometry into destination coords so the
+     * camera/road stay continuous across the tip. Returns false when no tip handoff matches
+     * (hub travel) — caller should hard-clear.
+     */
+    private applySoftZoneSeamHandoff(
+        fromZoneId: string,
+        toZoneId: string,
+        fromX: number,
+        fromY: number
+    ): boolean {
+        const handoff = findHandoffForSoftTransfer(fromZoneId, toZoneId, fromX, fromY);
+        if (!handoff) {
+            return false;
+        }
+
+        const remapPoint = (x: number, y: number) => remapFromToDest(handoff, x, y);
+
+        const remappedTiles = this.worldTiles.map((tile) => {
+            const p = remapPoint(tile.tileX + 0.5, tile.tileY + 0.5);
+            return {
+                ...tile,
+                tileX: Math.floor(p.x),
+                tileY: Math.floor(p.y)
+            };
+        });
+        this.replaceWorldTiles(remappedTiles);
+
+        const nextTerrain: Array<[string, number]> = [];
+        for (const [key, z] of this.terrainOverrides) {
+            const comma = key.indexOf(",");
+            if (comma < 0) {
+                continue;
+            }
+            const vx = Number(key.slice(0, comma));
+            const vy = Number(key.slice(comma + 1));
+            if (!Number.isFinite(vx) || !Number.isFinite(vy)) {
+                continue;
+            }
+            const p = remapPoint(vx, vy);
+            nextTerrain.push([`${Math.round(p.x)},${Math.round(p.y)}`, z]);
+        }
+        this.terrainOverrides.clear();
+        for (const [key, z] of nextTerrain) {
+            this.terrainOverrides.set(key, z);
+        }
+
+        for (const entity of this.entities.values()) {
+            const render = remapPoint(entity.renderX, entity.renderY);
+            const target = remapPoint(entity.targetX, entity.targetY);
+            entity.renderX = render.x;
+            entity.renderY = render.y;
+            entity.targetX = target.x;
+            entity.targetY = target.y;
+            entity.chunkX = Math.floor(entity.renderX / CHUNK_SIZE_UNITS);
+            entity.chunkY = Math.floor(entity.renderY / CHUNK_SIZE_UNITS);
+            entity.zoneId = toZoneId;
+        }
+
+        this.npcs = this.npcs.map((n) => {
+            const p = remapPoint(n.x, n.y);
+            return {
+                ...n,
+                x: p.x,
+                y: p.y,
+                chunkX: Math.floor(p.x / CHUNK_SIZE_UNITS),
+                chunkY: Math.floor(p.y / CHUNK_SIZE_UNITS)
+            };
+        });
+
+        this.worldContainers = this.worldContainers.map((c) => {
+            const p = remapPoint(c.x, c.y);
+            return { ...c, x: p.x, y: p.y };
+        });
+
+        // Zone-scoped ambient (wrong aspect mix across seams) — clear; hot packets refill.
+        this.auraCells = [];
+        this.worldFields = [];
+        this.activeEffects = [];
+        this.forgedConstructs = [];
+        this.rulerZones = [];
+        this.damageEvents = [];
+        this.tileSyncActive = false;
+        this.tileSyncSeenKeys.clear();
+        this.lastAppliedChunkX = Number.NaN;
+        this.lastAppliedChunkY = Number.NaN;
+        return true;
     }
 
     private static worldTileKey(tile: WorldTileSnapshot): string {
