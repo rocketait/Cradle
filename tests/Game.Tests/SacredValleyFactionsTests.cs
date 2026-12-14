@@ -797,4 +797,206 @@ public class SacredValleyFactionsTests
 
         Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, zoneAfterKazan);
     }
+
+    [Fact]
+    public void SeamRemap_WeiFloorAligned_AndLiFloorFlipped()
+    {
+        Assert.True(SacredValleyPathNetworkCatalog.TryFindHandoff(
+            SacredValleyZoneCatalog.Ids.Wei,
+            0.2f,
+            -SacredValleyPathNetworkCatalog.CorridorReach + 0.1f,
+            out var weiToFloor));
+
+        // Arrive maps onto Trigger; one step into Floor (south toward hub) continues south in Wei space.
+        SacredValleyPathNetworkCatalog.RemapDestToFrom(weiToFloor, weiToFloor.ArriveX, weiToFloor.ArriveY, out var tipX, out var tipY);
+        Assert.Equal(weiToFloor.TriggerX, tipX, 2);
+        Assert.Equal(weiToFloor.TriggerY, tipY, 2);
+        SacredValleyPathNetworkCatalog.RemapDestToFrom(
+            weiToFloor,
+            weiToFloor.ArriveX,
+            weiToFloor.ArriveY - 1f,
+            out var aheadX,
+            out var aheadY);
+        Assert.Equal(weiToFloor.TriggerX, aheadX, 2);
+        Assert.True(aheadY < weiToFloor.TriggerY);
+
+        SacredValleyPathNetworkCatalog.RemapFromToDest(weiToFloor, aheadX, aheadY, out var backX, out var backY);
+        Assert.Equal(weiToFloor.ArriveX, backX, 2);
+        Assert.Equal(weiToFloor.ArriveY - 1f, backY, 2);
+
+        Assert.True(SacredValleyPathNetworkCatalog.TryFindHandoff(
+            SacredValleyZoneCatalog.Ids.Li,
+            0.2f,
+            -SacredValleyPathNetworkCatalog.CorridorReach + 0.1f,
+            out var liToFloor));
+        Assert.True(SacredValleyPathNetworkCatalog.TryGetSeamRemapScales(liToFloor, out var sx, out var sy));
+        Assert.Equal(1, sx);
+        Assert.Equal(-1, sy); // Li south ↔ Floor south flips along Y
+
+        SacredValleyPathNetworkCatalog.RemapDestToFrom(
+            liToFloor,
+            liToFloor.ArriveX,
+            liToFloor.ArriveY + 1f, // into Floor toward hub
+            out var liAheadX,
+            out var liAheadY);
+        Assert.Equal(liToFloor.TriggerX, liAheadX, 2);
+        Assert.True(liAheadY < liToFloor.TriggerY); // still continues outward (south) from Li tip
+    }
+
+    [Fact]
+    public void SoftSeamTransfer_StreamsDestinationWithReplaceFalse()
+    {
+        var map = new WorldMap();
+        map.LoadTiles(
+            SacredValleyPathNetworkCatalog.BuildAllTiles()
+                .Concat(SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Wei))
+                .Concat(SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Floor))
+                .ToArray());
+
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        var coreId = Guid.NewGuid();
+        var character = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "SeamWalker",
+            ZoneId = SacredValleyZoneCatalog.Ids.Wei,
+            ClanId = AffiliationCatalog.Ids.Wei,
+            CoreAspect = AuraAspects.Pure,
+            ResonanceSeed = 7,
+            X = 0.4f,
+            Y = -SacredValleyPathNetworkCatalog.CorridorReach + 2.5f,
+            ActiveCoreId = coreId,
+            Cores =
+            [
+                new PlayerCore
+                {
+                    Id = coreId,
+                    CoreIndex = 0,
+                    Name = "Primary Core",
+                    AspectCompositionJson = CoreAspectMix.SingleAspectJson(AuraAspects.Pure),
+                    MadraCurrent = 50f,
+                    MadraMax = 100f
+                }
+            ]
+        };
+
+        engine.EnterWorld("conn-seam", character);
+        Assert.True(engine.SetPlayerInput("conn-seam", new MovementInput(0f, -1f)));
+        for (var i = 0; i < 40; i++)
+        {
+            engine.StepOnce();
+            if (engine.TryGetCharacterState("conn-seam", out var mid) &&
+                mid is not null &&
+                string.Equals(mid.ZoneId, SacredValleyZoneCatalog.Ids.Floor, StringComparison.OrdinalIgnoreCase))
+            {
+                engine.SetPlayerInput("conn-seam", MovementInput.Zero);
+                break;
+            }
+        }
+
+        Assert.True(engine.TryGetCharacterState("conn-seam", out var after));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, after!.ZoneId);
+
+        var snaps = engine.BuildWorldSnapshotsForAllPlayers();
+        var hot = Assert.Single(snaps, s => s.ConnectionId == "conn-seam" && s.Snapshot.TileStream is not null);
+        Assert.False(hot.Snapshot.TileStream!.Replace);
+
+        // Hub-style travel still forces a hard replace on the next geometry open.
+        Assert.True(engine.TryTravelToZone(
+            "conn-seam",
+            SacredValleyZoneCatalog.Ids.Wei,
+            out _,
+            requireConnection: true,
+            arriveX: 0f,
+            arriveY: 0f));
+        var hard = engine.BuildWorldSnapshotForConnection("conn-seam");
+        Assert.NotNull(hard);
+        Assert.NotNull(hard!.TileStream);
+        Assert.True(hard.TileStream!.Replace);
+    }
+
+    [Fact]
+    public void SeamProximity_FindsTipApproachAndGhostPrefetchRuns()
+    {
+        Assert.True(SacredValleyPathNetworkCatalog.TryFindNearbySeamHandoff(
+            SacredValleyZoneCatalog.Ids.Wei,
+            0.2f,
+            -SacredValleyPathNetworkCatalog.CorridorReach + 10f,
+            out var near));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, near.ToZoneId);
+
+        Assert.False(SacredValleyPathNetworkCatalog.TryFindNearbySeamHandoff(
+            SacredValleyZoneCatalog.Ids.Wei,
+            0.2f,
+            -10f,
+            out _));
+
+        var map = new WorldMap();
+        map.LoadTiles(
+            SacredValleyPathNetworkCatalog.BuildAllTiles()
+                .Concat(SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Wei))
+                .Concat(SacredValleyZoneCatalog.BuildZoneTiles(SacredValleyZoneCatalog.Ids.Floor))
+                .ToArray());
+
+        var engine = new TickEngine(tickRatePerSecond: 20, worldMap: map);
+        var coreId = Guid.NewGuid();
+        var character = new PlayerCharacter
+        {
+            Id = Guid.NewGuid(),
+            AccountId = Guid.NewGuid(),
+            Name = "GhostSeam",
+            ZoneId = SacredValleyZoneCatalog.Ids.Wei,
+            ClanId = AffiliationCatalog.Ids.Wei,
+            CoreAspect = AuraAspects.Pure,
+            ResonanceSeed = 9,
+            X = 0.3f,
+            Y = -SacredValleyPathNetworkCatalog.CorridorReach + 8f,
+            ActiveCoreId = coreId,
+            Cores =
+            [
+                new PlayerCore
+                {
+                    Id = coreId,
+                    CoreIndex = 0,
+                    Name = "Primary Core",
+                    AspectCompositionJson = CoreAspectMix.SingleAspectJson(AuraAspects.Pure),
+                    MadraCurrent = 50f,
+                    MadraMax = 100f
+                }
+            ]
+        };
+
+        engine.EnterWorld("conn-ghost", character);
+
+        // First open establishes neighborhood geometry (full stream); drain drips.
+        _ = engine.BuildWorldSnapshotsForAllPlayers();
+        for (var i = 0; i < 80; i++)
+        {
+            engine.StepOnce();
+            var batch = engine.BuildWorldSnapshotsForAllPlayers();
+            if (batch.Count == 0)
+            {
+                continue;
+            }
+
+            // After the neighborhood stream finishes, seam ghosts arrive as dirty patches (no TileStream).
+            var ghostPacket = batch.FirstOrDefault(s =>
+                s.ConnectionId == "conn-ghost" &&
+                s.Snapshot.TileStream is null &&
+                s.Snapshot.WorldTiles is { Count: > 0 });
+            var ghostTiles = ghostPacket.Snapshot?.WorldTiles;
+            if (ghostTiles is not null &&
+                ghostTiles.Any(t => t.TileY < -SacredValleyPathNetworkCatalog.CorridorReach))
+            {
+                Assert.Contains(
+                    ghostTiles,
+                    t => t.TileY < -SacredValleyPathNetworkCatalog.CorridorReach &&
+                         t.TileType == WorldTileTypes.StoneFloor);
+                return;
+            }
+        }
+
+        Assert.Fail("Expected remapped destination-mouth ghost tiles past the Wei south tip.");
+    }
 }

@@ -78,6 +78,8 @@ Used only when:
 - ~**60 s** catch-up sync
 - Structural `_worldGeometryVersion` bump **and** ≥ **`MinPassiveGeometryRestreamSeconds` (30)** since last static geometry send (map load, terrain sculpt, etc.)
 
+**Soft corridor seams (Option 3):** tip handoffs set `SoftSeamTransferPending` so the next neighborhood stream uses `TileStream.Replace=false` (client rebases buffers; no wipe). Near tips only, remapped destination-mouth tiles may also arrive as dirty patches (ghost/seam prefetch). Hub/admin `TravelToZone` still nulls geometry state and forces `Replace=true`.
+
 Flow:
 
 1. `BeginTileStreamLocked` queues all neighborhood tiles; first message may set `tileStream.replace=true`, `offset=0`.

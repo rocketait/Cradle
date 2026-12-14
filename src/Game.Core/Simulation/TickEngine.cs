@@ -2357,7 +2357,8 @@ public sealed partial class TickEngine
                 player,
                 SacredValleyZoneCatalog.Get(target)!.ZoneId,
                 arriveX ?? 0f,
-                arriveY ?? 0f);
+                arriveY ?? 0f,
+                softSeam: false);
 
             var label = SacredValleyZoneCatalog.Get(ch.ZoneId)?.DisplayName ?? ch.ZoneId;
             message = $"Traveled to {label}.";
@@ -2368,8 +2369,14 @@ public sealed partial class TickEngine
     /// <summary>
     /// Applies a zone change at an explicit arrival point (corridor mouth or hub spawn).
     /// Caller must hold <c>_simLock</c>.
+    /// <paramref name="softSeam"/> keeps client buffers (corridor tip handoff) instead of forcing a hard TileStream replace.
     /// </summary>
-    private void ApplyZoneTransferLocked(SimulatedPlayer player, string targetZoneId, float arriveX, float arriveY)
+    private void ApplyZoneTransferLocked(
+        SimulatedPlayer player,
+        string targetZoneId,
+        float arriveX,
+        float arriveY,
+        bool softSeam = false)
     {
         var ch = player.Character;
         var connectionId = player.Session.ConnectionId;
@@ -2389,9 +2396,20 @@ public sealed partial class TickEngine
         _spatialGrid.Add(ch.ZoneId, player.CurrentChunk, connectionId);
         player.Session = player.Session with { ZoneId = ch.ZoneId, X = ch.X, Y = ch.Y };
         player.IsDirtyForPersistence = true;
-        // Force a full tile stream on the next snapshot (new zone geometry).
-        player.LastStaticGeometryZoneId = null;
         player.PendingTileChunks.Clear();
+        player.LastSeamHandoffKey = null;
+        if (softSeam)
+        {
+            // Quiet bookkeeping flip: next snapshot streams dest neighborhood with replace:false.
+            player.SoftSeamTransferPending = true;
+        }
+        else
+        {
+            // Hub / admin travel — force a full tile stream replace on the next snapshot.
+            player.SoftSeamTransferPending = false;
+            player.LastStaticGeometryZoneId = null;
+        }
+
         player.CorridorHandoffCooldownRemaining = SacredValleyPathNetworkCatalog.HandoffCooldownSeconds;
     }
 
@@ -2755,7 +2773,7 @@ public sealed partial class TickEngine
             return;
         }
 
-        ApplyZoneTransferLocked(player, handoff.ToZoneId, handoff.ArriveX, handoff.ArriveY);
+        ApplyZoneTransferLocked(player, handoff.ToZoneId, handoff.ArriveX, handoff.ArriveY, softSeam: true);
     }
 
     /// <summary>
@@ -5536,9 +5554,14 @@ public sealed partial class TickEngine
 
         // Full TileStream only for zone/chunk moves, forced hub replies, or slow catch-up.
         // Incremental tile edits (flora/combat/build) go out as dirty patches — never ~1100-tile restreams.
+        // Soft corridor seams stream dest geometry with replace:false (client already remapped buffers).
         var catchUpEvery = Math.Max(TickRatePerSecond * 60, 600); // ~60s full sync
-        var zoneChanged = !string.Equals(viewer.LastStaticGeometryZoneId, ch.ZoneId, StringComparison.Ordinal);
-        var neighborhoodChanged = zoneChanged || viewer.LastStaticGeometryChunk != viewer.CurrentChunk;
+        var softSeamTransfer = viewer.SoftSeamTransferPending;
+        var zoneChangedHard = !softSeamTransfer
+            && !string.Equals(viewer.LastStaticGeometryZoneId, ch.ZoneId, StringComparison.Ordinal);
+        var neighborhoodChanged = softSeamTransfer
+            || zoneChangedHard
+            || viewer.LastStaticGeometryChunk != viewer.CurrentChunk;
         var catchUpDue = tick - viewer.LastStaticGeometryTick >= catchUpEvery;
         // Terrain/map-load version bumps still force a full refresh (patches are tiles-only).
         var structuralGeometryDue = viewer.LastStaticGeometryVersion != _worldGeometryVersion
@@ -5560,7 +5583,8 @@ public sealed partial class TickEngine
             var oldChunk = viewer.LastStaticGeometryChunk;
             // Same-zone chunk walks: stream only newly visible chunks (~3 of 9) so opens stay thin.
             var useDelta = !forceStaticGeometry
-                && !zoneChanged
+                && !zoneChangedHard
+                && !softSeamTransfer
                 && !catchUpDue
                 && !structuralGeometryDue
                 && neighborhoodChanged
@@ -5571,7 +5595,7 @@ public sealed partial class TickEngine
                     ch.ZoneId, oldChunk, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius)
                 : _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
             // Empty array (not null) means "clear overrides"; null on the wire means "unchanged".
-            // Delta walks keep prior terrain; full refresh (zone/force/catch-up) resyncs sculpt.
+            // Delta walks keep prior terrain; soft seams upsert sculpt without clearing remapped verts.
             visibleTerrain = useDelta
                 ? null
                 : _worldMap.GetTerrainVerticesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
@@ -5580,17 +5604,21 @@ public sealed partial class TickEngine
             viewer.LastStaticGeometryVersion = _worldGeometryVersion;
             viewer.LastStaticGeometryTick = tick;
             viewer.LastTilePatchEpoch = _tilePatchEpoch;
+            viewer.SoftSeamTransferPending = false;
             // Tick-driven opens are header-only; hub force keeps the first slice for immediacy.
+            // Soft seam: replace:false so the client keeps remapped tip tiles and drips only deltas.
             (visibleTiles, tileStream) = BeginTileStreamLocked(
                 viewer,
                 allTiles,
                 viewer.NetQuality,
                 attachFirstSlice: forceStaticGeometry,
-                replace: !useDelta);
+                replace: !useDelta && !softSeamTransfer);
         }
         else
         {
             visibleTiles = TakeTilePatchesForViewerLocked(viewer, ruleSet.PerceptionChunkRadius);
+            // Prefetch destination mouth as remapped ghost tiles while still in the from-zone.
+            visibleTiles = MergeSeamGhostTilesLocked(viewer, visibleTiles);
         }
 
         List<DamageEventSnapshot>? visibleDamageEvents = null;
@@ -5814,6 +5842,96 @@ public sealed partial class TickEngine
 
         viewer.LastTilePatchEpoch = maxSeen;
         return list;
+    }
+
+    /// <summary>
+    /// Near corridor tips, ghost-stream a thin remapped destination-mouth strip so the road ahead
+    /// is visible before ZoneId flips. Localized to tips only — never pulls second-zone dense plazas.
+    /// </summary>
+    private IReadOnlyList<WorldTileSnapshot>? MergeSeamGhostTilesLocked(
+        SimulatedPlayer viewer,
+        IReadOnlyList<WorldTileSnapshot>? existingPatches)
+    {
+        if (viewer.CorridorHandoffCooldownRemaining > 0.05f)
+        {
+            return existingPatches;
+        }
+
+        var ch = viewer.Character;
+        if (!SacredValleyPathNetworkCatalog.TryFindNearbySeamHandoff(ch.ZoneId, ch.X, ch.Y, out var handoff))
+        {
+            viewer.LastSeamHandoffKey = null;
+            return existingPatches;
+        }
+
+        var seamKey = $"{handoff.FromZoneId}>{handoff.ToZoneId}@{handoff.TriggerX},{handoff.TriggerY}";
+        // Stream once per approach; re-send only if the player left proximity and returned.
+        if (string.Equals(viewer.LastSeamHandoffKey, seamKey, StringComparison.Ordinal))
+        {
+            return existingPatches;
+        }
+
+        var arriveChunk = ChunkCoord.FromPosition(handoff.ArriveX, handoff.ArriveY);
+        // Mouth chunk only (radius 0) — Option 3 prefetch as a seam subroutine, not a second 3×3.
+        var destTiles = _worldMap.GetTilesInNeighborhood(handoff.ToZoneId, arriveChunk, chunkRadius: 0);
+        if (destTiles.Count == 0)
+        {
+            return existingPatches;
+        }
+
+        var budget = ClientNetQualityBudgets.MaxTilesPerMessage(viewer.NetQuality);
+        var already = existingPatches?.Count ?? 0;
+        var room = Math.Max(0, budget - already);
+        if (room <= 0)
+        {
+            return existingPatches;
+        }
+
+        var ghosts = new List<WorldTileSnapshot>(Math.Min(room, destTiles.Count));
+        foreach (var tile in destTiles)
+        {
+            if (ghosts.Count >= room)
+            {
+                break;
+            }
+
+            SacredValleyPathNetworkCatalog.RemapDestToFrom(
+                handoff,
+                tile.TileX + 0.5f,
+                tile.TileY + 0.5f,
+                out var fromX,
+                out var fromY);
+            var ghostX = (int)MathF.Floor(fromX);
+            var ghostY = (int)MathF.Floor(fromY);
+            // Keep ghosts in/near the outward strip past the tip so they don't stomp inland tiles.
+            var outDx = ghostX - handoff.TriggerX;
+            var outDy = ghostY - handoff.TriggerY;
+            var along = handoff.OutwardX != 0
+                ? outDx * handoff.OutwardX
+                : outDy * handoff.OutwardY;
+            if (along < -1f || along > ChunkCoord.ChunkSize + 2f)
+            {
+                continue;
+            }
+
+            ghosts.Add(tile with { TileX = ghostX, TileY = ghostY });
+        }
+
+        if (ghosts.Count == 0)
+        {
+            return existingPatches;
+        }
+
+        viewer.LastSeamHandoffKey = seamKey;
+        if (existingPatches is null || existingPatches.Count == 0)
+        {
+            return ghosts;
+        }
+
+        var merged = new List<WorldTileSnapshot>(already + ghosts.Count);
+        merged.AddRange(existingPatches);
+        merged.AddRange(ghosts);
+        return merged;
     }
 
     private static (IReadOnlyList<WorldTileSnapshot> Tiles, WorldTileStreamInfo Stream) BeginTileStreamLocked(
@@ -6068,6 +6186,12 @@ public sealed partial class TickEngine
         public bool TileStreamHeaderSent { get; set; }
         /// <summary>Blocks immediate re-entry after a corridor zone handoff.</summary>
         public float CorridorHandoffCooldownRemaining { get; set; }
+        /// <summary>
+        /// Corridor tip transfer: next geometry stream uses replace:false (soft client handoff).
+        /// </summary>
+        public bool SoftSeamTransferPending { get; set; }
+        /// <summary>Last seam ghost key streamed (<c>from→to@trigger</c>) to avoid tip packet spam.</summary>
+        public string? LastSeamHandoffKey { get; set; }
     }
 
     private sealed class ActiveStrikerEffect
