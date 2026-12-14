@@ -435,6 +435,85 @@ input[type="text"]:focus {
     touch-action: manipulation;
 }
 
+.admin-map-tools {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 0.75rem;
+    margin-top: 0.85rem;
+}
+
+.admin-map-tool-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--border, #2a3441);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--panel, #151b24) 92%, #000);
+}
+
+.admin-map-tool-block h3 {
+    margin: 0;
+    font-size: 0.95rem;
+}
+
+.admin-map-tool-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.admin-map-tool-row select,
+.admin-map-tool-row input[type="text"] {
+    flex: 1 1 10rem;
+    min-height: 2.5rem;
+    min-width: 0;
+}
+
+.admin-map-nudge-row .btn-secondary,
+.admin-map-tool-row .btn-secondary,
+.admin-map-tool-row .btn-primary,
+.admin-map-tool-row .btn-danger-outline {
+    min-height: 2.5rem;
+    min-width: 4.5rem;
+    touch-action: manipulation;
+}
+
+.admin-map-check {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.9rem;
+    min-height: 2.25rem;
+}
+
+.admin-map-edge-list {
+    padding-left: 1.1rem;
+    margin: 0;
+}
+
+.admin-map-edge-list li {
+    cursor: pointer;
+    padding: 0.2rem 0;
+    min-height: 1.75rem;
+}
+
+.admin-map-edge-blocked {
+    color: #f87171;
+}
+
+@media (max-width: 640px) {
+    .admin-map-tools {
+        grid-template-columns: 1fr;
+    }
+
+    .admin-map-nudge-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
 .admin-subnav-active {
     border-color: var(--accent, #6ea8fe);
     color: var(--text);

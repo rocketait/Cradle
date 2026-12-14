@@ -11,7 +11,7 @@
     <header class="status-bar">
         <div class="brand">
             <h1>Cradle RPG &mdash; Admin</h1>
-            <span class="subtitle">Valley Chunk Map &amp; Edge Links</span>
+            <span class="subtitle">Valley Chunk Map &amp; Edge Edit Tools</span>
         </div>
 
         <div class="metrics">
@@ -102,20 +102,82 @@
         <section class="panel admin-panel-full">
             <div class="panel-header-row">
                 <h2>Sacred Valley Map</h2>
-                <span class="meta">Read-only Phase 1 &bull; global placements + edge links</span>
+                <span class="meta">Phase 4 edit tools &bull; SQL-persisted overrides</span>
             </div>
             <p class="tuning-hint">
-                Zone AABBs in global XY. Highlighted segments are walkable abutments (silent ZoneId, no teleport).
-                Floor sits at the origin; Wei north; Li south (Y-flipped); Kazan west.
+                Zone AABBs in global XY. White segments = walkable abutments (silent ZoneId).
+                Red = blocked cliffs. Keep clan-triangle Wei↔Floor↔Li/Kazan abutting so continuous crossing stays intact.
             </p>
             <p id="admin-map-message" class="feedback"></p>
             <div class="admin-map-wrap">
                 <canvas id="admin-map-canvas" width="720" height="720" aria-label="Valley zone map"></canvas>
             </div>
+
+            <div class="admin-map-tools">
+                <div class="admin-map-tool-block">
+                    <h3>Nudge placement</h3>
+                    <div class="admin-map-tool-row">
+                        <label class="field-label" for="admin-map-zone-select">Zone</label>
+                        <select id="admin-map-zone-select"></select>
+                    </div>
+                    <div class="admin-map-tool-row admin-map-nudge-row">
+                        <button type="button" class="btn-secondary admin-map-nudge" data-dx="0" data-dy="1">N +1</button>
+                        <button type="button" class="btn-secondary admin-map-nudge" data-dx="0" data-dy="-1">S −1</button>
+                        <button type="button" class="btn-secondary admin-map-nudge" data-dx="-1" data-dy="0">W −1</button>
+                        <button type="button" class="btn-secondary admin-map-nudge" data-dx="1" data-dy="0">E +1</button>
+                    </div>
+                    <label class="admin-map-check">
+                        <input type="checkbox" id="admin-map-shift-edges" checked />
+                        Shift linked edges with origin
+                    </label>
+                </div>
+
+                <div class="admin-map-tool-block">
+                    <h3>Edge link</h3>
+                    <div class="admin-map-tool-row">
+                        <label class="field-label" for="admin-map-edge-select">Edge</label>
+                        <select id="admin-map-edge-select"></select>
+                    </div>
+                    <div class="admin-map-tool-row admin-map-nudge-row">
+                        <button type="button" class="btn-secondary admin-map-edge-nudge" data-dx="0" data-dy="1">N +1</button>
+                        <button type="button" class="btn-secondary admin-map-edge-nudge" data-dx="0" data-dy="-1">S −1</button>
+                        <button type="button" class="btn-secondary admin-map-edge-nudge" data-dx="-1" data-dy="0">W −1</button>
+                        <button type="button" class="btn-secondary admin-map-edge-nudge" data-dx="1" data-dy="0">E +1</button>
+                    </div>
+                    <div class="admin-map-tool-row">
+                        <button type="button" id="admin-map-edge-walkable-btn" class="btn-secondary">Mark walkable</button>
+                        <button type="button" id="admin-map-edge-blocked-btn" class="btn-danger-outline">Mark blocked</button>
+                    </div>
+                    <div class="admin-map-tool-row">
+                        <button type="button" id="admin-map-teleport-btn" class="btn-secondary">Teleport online player to edge</button>
+                    </div>
+                    <div class="admin-map-tool-row">
+                        <label class="field-label" for="admin-map-teleport-name">Character (optional)</label>
+                        <input id="admin-map-teleport-name" type="text" maxlength="64" placeholder="First online if empty" />
+                    </div>
+                </div>
+
+                <div class="admin-map-tool-block">
+                    <h3>Edge height bake</h3>
+                    <div class="admin-map-tool-row">
+                        <button type="button" id="admin-map-preview-btn" class="btn-secondary">Preview Δh heatmap</button>
+                        <button type="button" id="admin-map-bake-btn" class="btn-primary">Bake selected / all</button>
+                    </div>
+                    <label class="admin-map-check">
+                        <input type="checkbox" id="admin-map-bake-selected-only" />
+                        Bake / preview selected edge only
+                    </label>
+                    <p id="admin-map-bake-stats" class="meta">Δh preview idle.</p>
+                    <div class="admin-map-tool-row">
+                        <button type="button" id="admin-map-reset-btn" class="btn-danger-outline">Reset edits to catalog</button>
+                    </div>
+                </div>
+            </div>
+
             <div class="panel-header-row" style="margin-top:0.75rem;">
                 <h3>Edge Links</h3>
             </div>
-            <ul id="admin-map-edge-list" class="tuning-hint" style="padding-left:1.1rem;"></ul>
+            <ul id="admin-map-edge-list" class="tuning-hint admin-map-edge-list"></ul>
             <div class="panel-header-row" style="margin-top:0.75rem;">
                 <h3>Placements</h3>
             </div>

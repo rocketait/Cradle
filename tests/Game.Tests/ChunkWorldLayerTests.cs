@@ -246,6 +246,69 @@ public sealed class ChunkWorldLayerTests
         Assert.Equal(SacredValleyZoneCatalog.Ids.BorderSamara, layer.GetChunkOwner(samaraChunk));
     }
 
+    [Fact]
+    public void Phase4_BlockEdge_DisablesSilentMembership_ButKeepsClanResolve()
+    {
+        var layer = new ChunkWorldLayer();
+        Assert.True(layer.SetEdgeWalkable("Wei-Floor", false));
+        Assert.False(layer.AllowsSilentMembership(
+            SacredValleyZoneCatalog.Ids.Wei,
+            SacredValleyZoneCatalog.Ids.Floor));
+        // Other clan edges still walkable.
+        Assert.True(layer.AllowsSilentMembership(
+            SacredValleyZoneCatalog.Ids.Li,
+            SacredValleyZoneCatalog.Ids.Floor));
+        // ResolveZone exclusive seams unchanged.
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, layer.ResolveZone(0f, 80f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, layer.ResolveZone(0f, 80.5f));
+    }
+
+    [Fact]
+    public void Phase4_NudgeStubOrigin_ShiftsLinkedEdge()
+    {
+        var layer = new ChunkWorldLayer();
+        Assert.True(layer.NudgePlacement(SacredValleyZoneCatalog.Ids.BorderSamara, 2f, 0f, shiftLinkedEdges: true));
+        Assert.True(layer.TryGetPlacement(SacredValleyZoneCatalog.Ids.BorderSamara, out var samara));
+        Assert.Equal(122f, samara.OriginGX, 3);
+        Assert.True(layer.TryGetEdge("Wei-Samara", out var edge));
+        Assert.Equal(82f, edge.MinGX, 3);
+        Assert.Equal(82f, edge.MaxGX, 3);
+    }
+
+    [Fact]
+    public void Phase4_EditStore_RoundTripsOverrides()
+    {
+        var layer = new ChunkWorldLayer();
+        Assert.True(layer.NudgePlacement(SacredValleyZoneCatalog.Ids.FallenLeaf, 0f, 3f, shiftLinkedEdges: false));
+        Assert.True(layer.SetEdgeWalkable("Yoma-FallenLeaf", false));
+        var configs = ChunkWorldEditStore.ToConfigDictionary(layer.Placements, layer.EdgeLinks);
+        Assert.Contains(configs.Keys, k => k.Contains("FallenLeaf", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(configs.Keys, k => k.Contains("Yoma-FallenLeaf", StringComparison.OrdinalIgnoreCase));
+
+        var restored = new ChunkWorldLayer();
+        ChunkWorldEditStore.ApplyToLayer(restored, configs);
+        Assert.True(restored.TryGetPlacement(SacredValleyZoneCatalog.Ids.FallenLeaf, out var fl));
+        Assert.Equal(243f, fl.OriginGY, 3);
+        Assert.True(restored.TryGetEdge("Yoma-FallenLeaf", out var edge));
+        Assert.False(edge.IsWalkable);
+        // Clan triangle defaults untouched.
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, restored.ResolveZone(0f, 80f));
+        Assert.True(restored.AllowsSilentMembership(
+            SacredValleyZoneCatalog.Ids.Wei,
+            SacredValleyZoneCatalog.Ids.Floor));
+    }
+
+    [Fact]
+    public void Phase4_SampleEdgeHeightDeltas_ReturnsPoints()
+    {
+        var map = new WorldMap();
+        var layer = new ChunkWorldLayer();
+        map.BindChunkWorld(layer);
+        var samples = map.SampleEdgeHeightDeltas("Wei-Floor");
+        Assert.NotEmpty(samples);
+        Assert.All(samples, s => Assert.Equal("Wei-Floor", s.Label));
+    }
+
     private static bool IsClanPair(string a, string b)
     {
         static bool IsClan(string z) =>

@@ -953,22 +953,85 @@ public sealed class WorldMap
     }
 
     /// <summary>
-    /// Bakes abutting clan-triangle edge heights: average both sides and write a sculpt strip ±1.
+    /// Bakes abutting edge heights: average both sides and write a sculpt strip ±1.
+    /// Returns sculpted vertices for optional SQL persistence (admin bake).
     /// </summary>
-    public void BakeClanEdgeHeights()
+    public void BakeClanEdgeHeights() => BakeClanEdgeHeightsCollecting();
+
+    /// <summary>
+    /// Same as <see cref="BakeClanEdgeHeights"/> but returns every sculpted/regrounded vertex for SQL upsert.
+    /// </summary>
+    public IReadOnlyList<TerrainVertex> BakeClanEdgeHeightsCollecting(string? edgeLabel = null)
     {
+        var collected = new List<TerrainVertex>();
         if (_chunkWorld is null)
         {
-            return;
+            return collected;
         }
 
         foreach (var link in _chunkWorld.EdgeLinks)
         {
-            BakeEdgeLink(link);
+            if (!string.IsNullOrWhiteSpace(edgeLabel) &&
+                !string.Equals(link.Label, edgeLabel.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            BakeEdgeLink(link, collected);
         }
+
+        return collected;
     }
 
-    private void BakeEdgeLink(EdgeLink link)
+    /// <summary>
+    /// Samples |Δh| along edge vertices for admin Δh heatmap preview (does not mutate terrain).
+    /// </summary>
+    public IReadOnlyList<EdgeHeightSample> SampleEdgeHeightDeltas(string? edgeLabel = null)
+    {
+        var samples = new List<EdgeHeightSample>();
+        if (_chunkWorld is null)
+        {
+            return samples;
+        }
+
+        foreach (var link in _chunkWorld.EdgeLinks)
+        {
+            if (!string.IsNullOrWhiteSpace(edgeLabel) &&
+                !string.Equals(link.Label, edgeLabel.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!_chunkWorld.TryGetPlacement(link.ZoneA, out var placeA) ||
+                !_chunkWorld.TryGetPlacement(link.ZoneB, out var placeB))
+            {
+                continue;
+            }
+
+            if (link.IsHorizontal)
+            {
+                var gy = link.MinGY;
+                for (var gx = (int)MathF.Floor(link.MinGX); gx <= (int)MathF.Ceiling(link.MaxGX); gx++)
+                {
+                    var delta = EdgeHeightDeltaAt(placeA, placeB, gx, gy);
+                    samples.Add(new EdgeHeightSample(link.Label, gx, gy, delta));
+                }
+            }
+            else
+            {
+                var gx = link.MinGX;
+                for (var gy = (int)MathF.Floor(link.MinGY); gy <= (int)MathF.Ceiling(link.MaxGY); gy++)
+                {
+                    var delta = EdgeHeightDeltaAt(placeA, placeB, gx, gy);
+                    samples.Add(new EdgeHeightSample(link.Label, gx, gy, delta));
+                }
+            }
+        }
+
+        return samples;
+    }
+
+    private void BakeEdgeLink(EdgeLink link, List<TerrainVertex>? collected = null)
     {
         if (_chunkWorld is null ||
             !_chunkWorld.TryGetPlacement(link.ZoneA, out var placeA) ||
@@ -977,22 +1040,21 @@ public sealed class WorldMap
             return;
         }
 
-        var horizontal = MathF.Abs(link.MaxGY - link.MinGY) < 0.01f;
-        if (horizontal)
+        if (link.IsHorizontal)
         {
             var gy = link.MinGY;
             for (var gx = (int)MathF.Floor(link.MinGX); gx <= (int)MathF.Ceiling(link.MaxGX); gx++)
             {
                 for (var strip = -1; strip <= 1; strip++)
                 {
-                    BakeEdgeVertex(placeA, placeB, gx, gy + strip);
+                    BakeEdgeVertex(placeA, placeB, gx, gy + strip, collected);
                 }
             }
 
             // Midpoint of the abutment — smooth inland approaches so MaxStepHeight is respected.
-            var midX = 0.5f * (link.MinGX + link.MaxGX);
-            SmoothCorridorApproach(placeA, midX, gy);
-            SmoothCorridorApproach(placeB, midX, gy);
+            var midX = link.MidGX;
+            SmoothCorridorApproach(placeA, midX, gy, collected);
+            SmoothCorridorApproach(placeB, midX, gy, collected);
         }
         else
         {
@@ -1001,13 +1063,13 @@ public sealed class WorldMap
             {
                 for (var strip = -1; strip <= 1; strip++)
                 {
-                    BakeEdgeVertex(placeA, placeB, gx + strip, gy);
+                    BakeEdgeVertex(placeA, placeB, gx + strip, gy, collected);
                 }
             }
 
-            var midY = 0.5f * (link.MinGY + link.MaxGY);
-            SmoothCorridorApproach(placeA, gx, midY);
-            SmoothCorridorApproach(placeB, gx, midY);
+            var midY = link.MidGY;
+            SmoothCorridorApproach(placeA, gx, midY, collected);
+            SmoothCorridorApproach(placeB, gx, midY, collected);
         }
     }
 
@@ -1015,7 +1077,11 @@ public sealed class WorldMap
     /// Walks inland from a global tip along the corridor and pulls floor/terrain Z toward the tip
     /// in MaxStepHeight increments so baked seams are actually walkable.
     /// </summary>
-    private void SmoothCorridorApproach(ZonePlacement placement, float globalX, float globalY)
+    private void SmoothCorridorApproach(
+        ZonePlacement placement,
+        float globalX,
+        float globalY,
+        List<TerrainVertex>? collected = null)
     {
         var tipLocalX = (int)MathF.Round(placement.ToLocalX(globalX));
         var tipLocalY = (int)MathF.Round(placement.ToLocalY(globalY));
@@ -1052,7 +1118,7 @@ public sealed class WorldMap
                 nextZ = WorldTileTypes.SnapZ(z + MathF.Sign(current - z) * MaxStepHeight);
             }
 
-            SetTerrainVertex(placement.ZoneId, tx, ty, nextZ);
+            CollectTerrainVertex(SetTerrainVertex(placement.ZoneId, tx, ty, nextZ), collected);
             RegroundEdgeFloorTiles(placement.ZoneId, tx, ty, nextZ);
             z = nextZ;
         }
@@ -1079,7 +1145,12 @@ public sealed class WorldMap
         return best;
     }
 
-    private void BakeEdgeVertex(ZonePlacement placeA, ZonePlacement placeB, float gx, float gy)
+    private void BakeEdgeVertex(
+        ZonePlacement placeA,
+        ZonePlacement placeB,
+        float gx,
+        float gy,
+        List<TerrainVertex>? collected = null)
     {
         var lxA = placeA.ToLocalX(gx);
         var lyA = placeA.ToLocalY(gy);
@@ -1122,10 +1193,32 @@ public sealed class WorldMap
             target = avg;
         }
 
-        SetTerrainVertex(placeA.ZoneId, vxA, vyA, target);
-        SetTerrainVertex(placeB.ZoneId, vxB, vyB, target);
+        CollectTerrainVertex(SetTerrainVertex(placeA.ZoneId, vxA, vyA, target), collected);
+        CollectTerrainVertex(SetTerrainVertex(placeB.ZoneId, vxB, vyB, target), collected);
         RegroundEdgeFloorTiles(placeA.ZoneId, vxA, vyA, target);
         RegroundEdgeFloorTiles(placeB.ZoneId, vxB, vyB, target);
+    }
+
+    private static void CollectTerrainVertex(TerrainVertex vertex, List<TerrainVertex>? collected)
+    {
+        if (collected is null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < collected.Count; i++)
+        {
+            if (collected[i].Id == vertex.Id ||
+                (string.Equals(collected[i].ZoneId, vertex.ZoneId, StringComparison.OrdinalIgnoreCase) &&
+                 collected[i].VertexX == vertex.VertexX &&
+                 collected[i].VertexY == vertex.VertexY))
+            {
+                collected[i] = vertex;
+                return;
+            }
+        }
+
+        collected.Add(vertex);
     }
 
     private float? FindEdgeFloorZ(string zoneId, int tileX, int tileY)
@@ -1216,8 +1309,7 @@ public sealed class WorldMap
                 continue;
             }
 
-            var horizontal = MathF.Abs(link.MaxGY - link.MinGY) < 0.01f;
-            if (horizontal)
+            if (link.IsHorizontal)
             {
                 var gy = link.MinGY;
                 for (var gx = (int)MathF.Floor(link.MinGX); gx <= (int)MathF.Ceiling(link.MaxGX); gx++)

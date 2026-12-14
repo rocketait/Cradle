@@ -326,6 +326,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     }
 
     tickEngine.LoadSkillTuningFromConfigs(allConfigs);
+    tickEngine.LoadChunkWorldEditsFromConfigs(allConfigs);
 
     // Hydrate Vital Aura sources exclusively from SQL (dbo.AuraSources).
     // Seed initial starter valley sources ONCE on a brand-new DB; after that, SQL edits/deletions are 100% authoritative.
@@ -752,6 +753,200 @@ adminGroup.MapGet("/sessions", (TickEngine tickEngine) =>
 
 adminGroup.MapGet("/chunk-world", (TickEngine tickEngine) =>
 {
+    return Results.Ok(BuildChunkWorldMapDto(tickEngine));
+});
+
+adminGroup.MapPut("/chunk-world/placements/{zoneId}", async (
+    string zoneId,
+    ChunkWorldNudgePlacementRequest request,
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    CancellationToken ct) =>
+{
+    var shift = request.ShiftLinkedEdges ?? true;
+    bool ok;
+    string message;
+    if (request.OriginGX is float ox && request.OriginGY is float oy)
+    {
+        ok = tickEngine.TrySetZoneOrigin(zoneId, ox, oy, shift, out message);
+    }
+    else if (request.DeltaGX is float dx || request.DeltaGY is float dy)
+    {
+        ok = tickEngine.TryNudgeZoneOrigin(
+            zoneId,
+            request.DeltaGX ?? 0f,
+            request.DeltaGY ?? 0f,
+            shift,
+            out message);
+    }
+    else
+    {
+        return Results.BadRequest(new { error = "Provide originGX/originGY or deltaGX/deltaGY." });
+    }
+
+    if (!ok)
+    {
+        return Results.BadRequest(new { error = message });
+    }
+
+    await PersistChunkWorldEditsAsync(tickEngine, configRepository, ct);
+    return Results.Ok(new { message, map = BuildChunkWorldMapDto(tickEngine) });
+});
+
+adminGroup.MapPut("/chunk-world/edges/{label}", async (
+    string label,
+    ChunkWorldUpdateEdgeRequest request,
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    CancellationToken ct) =>
+{
+    bool ok;
+    string message;
+    if (request.DeltaGX is float || request.DeltaGY is float)
+    {
+        ok = tickEngine.TryNudgeEdge(label, request.DeltaGX ?? 0f, request.DeltaGY ?? 0f, out message);
+        if (ok && request.IsWalkable is bool walkAfterNudge)
+        {
+            ok = tickEngine.TrySetEdgeWalkable(label, walkAfterNudge, out message);
+        }
+    }
+    else if (request.MinGX is float || request.MaxGX is float ||
+             request.MinGY is float || request.MaxGY is float ||
+             request.IsWalkable is not null)
+    {
+        if (!tickEngine.ChunkWorld.TryGetEdge(label, out var current))
+        {
+            return Results.BadRequest(new { error = $"Unknown edge '{label}'." });
+        }
+
+        ok = tickEngine.TryUpdateEdge(
+            label,
+            request.MinGX ?? current.MinGX,
+            request.MaxGX ?? current.MaxGX,
+            request.MinGY ?? current.MinGY,
+            request.MaxGY ?? current.MaxGY,
+            request.IsWalkable,
+            out message);
+    }
+    else
+    {
+        return Results.BadRequest(new
+        {
+            error = "Provide deltaGX/deltaGY, absolute bounds, and/or isWalkable."
+        });
+    }
+
+    if (!ok)
+    {
+        return Results.BadRequest(new { error = message });
+    }
+
+    await PersistChunkWorldEditsAsync(tickEngine, configRepository, ct);
+    return Results.Ok(new { message, map = BuildChunkWorldMapDto(tickEngine) });
+});
+
+adminGroup.MapPost("/chunk-world/edges/{label}/walkable", async (
+    string label,
+    ChunkWorldWalkableRequest request,
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    CancellationToken ct) =>
+{
+    if (!tickEngine.TrySetEdgeWalkable(label, request.IsWalkable, out var message))
+    {
+        return Results.BadRequest(new { error = message });
+    }
+
+    await PersistChunkWorldEditsAsync(tickEngine, configRepository, ct);
+    return Results.Ok(new { message, map = BuildChunkWorldMapDto(tickEngine) });
+});
+
+adminGroup.MapGet("/chunk-world/bake-preview", (string? edgeLabel, TickEngine tickEngine) =>
+{
+    var samples = tickEngine.PreviewEdgeHeightDeltas(edgeLabel);
+    var maxDelta = samples.Count == 0 ? 0f : samples.Max(s => s.DeltaH);
+    return Results.Ok(new
+    {
+        edgeLabel,
+        maxDelta,
+        threshold = WorldMap.MaxStepHeight / 2f,
+        samples = samples.Select(s => new
+        {
+            label = s.Label,
+            gx = s.GX,
+            gy = s.GY,
+            deltaH = s.DeltaH
+        })
+    });
+});
+
+adminGroup.MapPost("/chunk-world/bake", async (
+    ChunkWorldBakeRequest? request,
+    TickEngine tickEngine,
+    IWorldTileRepository worldTileRepository,
+    CancellationToken ct) =>
+{
+    var label = request?.EdgeLabel;
+    var vertices = tickEngine.BakeEdgeHeights(label);
+    if (vertices.Count > 0)
+    {
+        await worldTileRepository.UpsertTerrainVerticesAsync(vertices, ct);
+    }
+
+    var samples = tickEngine.PreviewEdgeHeightDeltas(label);
+    var maxDelta = tickEngine.GetMaxEdgeHeightDelta();
+    return Results.Ok(new
+    {
+        message = string.IsNullOrWhiteSpace(label)
+            ? $"Baked all edge heights ({vertices.Count} vertices upserted)."
+            : $"Baked edge '{label}' ({vertices.Count} vertices upserted).",
+        verticesUpserted = vertices.Count,
+        maxDelta,
+        threshold = WorldMap.MaxStepHeight / 2f,
+        samples = samples.Select(s => new
+        {
+            label = s.Label,
+            gx = s.GX,
+            gy = s.GY,
+            deltaH = s.DeltaH
+        }),
+        map = BuildChunkWorldMapDto(tickEngine)
+    });
+});
+
+adminGroup.MapPost("/chunk-world/teleport-to-edge", (
+    ChunkWorldTeleportRequest request,
+    TickEngine tickEngine) =>
+{
+    if (string.IsNullOrWhiteSpace(request.EdgeLabel))
+    {
+        return Results.BadRequest(new { error = "edgeLabel is required." });
+    }
+
+    if (!tickEngine.TryAdminTeleportToEdge(request.EdgeLabel, request.CharacterName, out var message))
+    {
+        return Results.BadRequest(new { error = message });
+    }
+
+    return Results.Ok(new { message, map = BuildChunkWorldMapDto(tickEngine) });
+});
+
+adminGroup.MapPost("/chunk-world/reset", async (
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    CancellationToken ct) =>
+{
+    tickEngine.ResetChunkWorldEdits();
+    await configRepository.DeleteByPrefixAsync(ChunkWorldEditStore.KeyPrefix, ct);
+    return Results.Ok(new
+    {
+        message = "Chunk-world placements and edges reset to catalog defaults.",
+        map = BuildChunkWorldMapDto(tickEngine)
+    });
+});
+
+static object BuildChunkWorldMapDto(TickEngine tickEngine)
+{
     var layer = tickEngine.ChunkWorld;
     var placements = layer.Placements.Select(p =>
     {
@@ -778,7 +973,8 @@ adminGroup.MapGet("/chunk-world", (TickEngine tickEngine) =>
         maxGX = e.MaxGX,
         minGY = e.MinGY,
         maxGY = e.MaxGY,
-        label = e.Label
+        label = e.Label,
+        isWalkable = e.IsWalkable
     });
 
     var sessions = tickEngine.GetActiveSessions().Select(s => new
@@ -789,8 +985,21 @@ adminGroup.MapGet("/chunk-world", (TickEngine tickEngine) =>
         y = s.Y
     });
 
-    return Results.Ok(new { placements, edges, sessions });
-});
+    return new { placements, edges, sessions };
+}
+
+static async Task PersistChunkWorldEditsAsync(
+    TickEngine tickEngine,
+    IServerConfigRepository configRepository,
+    CancellationToken ct)
+{
+    await configRepository.DeleteByPrefixAsync(ChunkWorldEditStore.KeyPrefix, ct);
+    var batch = tickEngine.ExportChunkWorldEditsToConfigs();
+    if (batch.Count > 0)
+    {
+        await configRepository.SetValuesAsync(batch, ct);
+    }
+}
 
 adminGroup.MapGet("/net-logs", (ClientNetLogStore netLogs) =>
 {
