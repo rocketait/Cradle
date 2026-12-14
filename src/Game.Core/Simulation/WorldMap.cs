@@ -22,14 +22,143 @@ public sealed class WorldMap
     private readonly Dictionary<TileKey, WorldTile> _tiles = new();
     private readonly Dictionary<ColumnKey, List<WorldTile>> _columns = new();
     private readonly Dictionary<ZoneChunkKey, HashSet<TileKey>> _chunkIndex = new();
+    private readonly Dictionary<ChunkCoord, HashSet<TileKey>> _globalTileChunkIndex = new();
     private readonly Dictionary<VertexKey, TerrainVertex> _terrainVertices = new();
     private readonly Dictionary<ZoneChunkKey, HashSet<VertexKey>> _terrainChunkIndex = new();
+    private readonly Dictionary<ChunkCoord, HashSet<VertexKey>> _globalTerrainChunkIndex = new();
     private readonly Dictionary<VertexKey, float> _terrainDurability = new();
+    private ChunkWorldLayer? _chunkWorld;
     private float _wallHealthMultiplier = 1.0f;
     private float _groundHealth = CombatRules.DefaultTerrainVertexMaxHealth;
 
     public int TileCount => _tiles.Count;
     public int TerrainVertexCount => _terrainVertices.Count;
+    public ChunkWorldLayer? ChunkWorld => _chunkWorld;
+
+    /// <summary>
+    /// Binds the continuous chunk world layer and rebuilds global chunk indexes for already-loaded content.
+    /// </summary>
+    public void BindChunkWorld(ChunkWorldLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        _chunkWorld = layer;
+        RebuildGlobalIndexes();
+        BakeClanEdgeHeights();
+    }
+
+    private void RebuildGlobalIndexes()
+    {
+        _globalTileChunkIndex.Clear();
+        _globalTerrainChunkIndex.Clear();
+        if (_chunkWorld is null)
+        {
+            return;
+        }
+
+        foreach (var key in _tiles.Keys)
+        {
+            IndexGlobalTile(key);
+        }
+
+        foreach (var key in _terrainVertices.Keys)
+        {
+            IndexGlobalTerrain(key);
+        }
+    }
+
+    private bool TryGlobalTileChunk(string zoneId, int tileX, int tileY, out ChunkCoord chunk)
+    {
+        chunk = default;
+        if (_chunkWorld is null || !_chunkWorld.TryGetPlacement(zoneId, out var placement))
+        {
+            return false;
+        }
+
+        var gx = placement.ToGlobalTileX(tileX);
+        var gy = placement.ToGlobalTileY(tileY);
+        chunk = ChunkCoord.FromPosition(gx + 0.5f, gy + 0.5f);
+        return true;
+    }
+
+    private bool TryGlobalVertexChunk(string zoneId, int vertexX, int vertexY, out ChunkCoord chunk)
+    {
+        chunk = default;
+        if (_chunkWorld is null || !_chunkWorld.TryGetPlacement(zoneId, out var placement))
+        {
+            return false;
+        }
+
+        var gx = (int)MathF.Round(placement.ToGlobalX(vertexX));
+        var gy = (int)MathF.Round(placement.ToGlobalY(vertexY));
+        chunk = ChunkCoord.FromPosition(gx, gy);
+        return true;
+    }
+
+    private void IndexGlobalTile(TileKey key)
+    {
+        if (!TryGlobalTileChunk(key.ZoneId, key.TileX, key.TileY, out var chunk))
+        {
+            return;
+        }
+
+        if (!_globalTileChunkIndex.TryGetValue(chunk, out var set))
+        {
+            set = new HashSet<TileKey>();
+            _globalTileChunkIndex[chunk] = set;
+        }
+
+        set.Add(key);
+    }
+
+    private void UnindexGlobalTile(TileKey key)
+    {
+        if (!TryGlobalTileChunk(key.ZoneId, key.TileX, key.TileY, out var chunk))
+        {
+            return;
+        }
+
+        if (_globalTileChunkIndex.TryGetValue(chunk, out var set))
+        {
+            set.Remove(key);
+            if (set.Count == 0)
+            {
+                _globalTileChunkIndex.Remove(chunk);
+            }
+        }
+    }
+
+    private void IndexGlobalTerrain(VertexKey key)
+    {
+        if (!TryGlobalVertexChunk(key.ZoneId, key.VertexX, key.VertexY, out var chunk))
+        {
+            return;
+        }
+
+        if (!_globalTerrainChunkIndex.TryGetValue(chunk, out var set))
+        {
+            set = new HashSet<VertexKey>();
+            _globalTerrainChunkIndex[chunk] = set;
+        }
+
+        set.Add(key);
+    }
+
+    private void UnindexGlobalTerrain(VertexKey key)
+    {
+        if (!TryGlobalVertexChunk(key.ZoneId, key.VertexX, key.VertexY, out var chunk))
+        {
+            return;
+        }
+
+        if (_globalTerrainChunkIndex.TryGetValue(chunk, out var set))
+        {
+            set.Remove(key);
+            if (set.Count == 0)
+            {
+                _globalTerrainChunkIndex.Remove(chunk);
+            }
+        }
+    }
 
     /// <summary>
     /// Live-updates structure and terrain durability tuning. Rescales all placed tiles' MaxHealth
@@ -69,10 +198,16 @@ public sealed class WorldMap
         _tiles.Clear();
         _columns.Clear();
         _chunkIndex.Clear();
+        _globalTileChunkIndex.Clear();
 
         foreach (var tile in tiles)
         {
             SetTile(tile.ZoneId, tile.TileX, tile.TileY, tile.Z, tile.TileType, tile.Id, tile.UpdatedAt, tile.Health, tile.MaxHealth);
+        }
+
+        if (_chunkWorld is not null)
+        {
+            BakeClanEdgeHeights();
         }
     }
 
@@ -143,6 +278,7 @@ public sealed class WorldMap
             _chunkIndex[chunkKey] = set;
         }
         set.Add(key);
+        IndexGlobalTile(key);
 
         return tile.Clone();
     }
@@ -188,6 +324,7 @@ public sealed class WorldMap
             }
         }
 
+        UnindexGlobalTile(key);
         return true;
     }
 
@@ -266,10 +403,139 @@ public sealed class WorldMap
         }
     }
 
+    /// <summary>
+    /// Streams tiles in the global 3x3 neighborhood. Snapshot tileX/tileY are GLOBAL coords.
+    /// </summary>
+    public IReadOnlyList<WorldTileSnapshot> GetTilesInGlobalNeighborhood(ChunkCoord centerChunk, int chunkRadius = 1)
+    {
+        var results = new List<WorldTileSnapshot>();
+        for (var dx = -chunkRadius; dx <= chunkRadius; dx++)
+        {
+            for (var dy = -chunkRadius; dy <= chunkRadius; dy++)
+            {
+                AppendGlobalChunkTiles(new ChunkCoord(centerChunk.X + dx, centerChunk.Y + dy), results);
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Newly visible global chunks when the viewer walks from <paramref name="oldCenter"/> to <paramref name="newCenter"/>.
+    /// </summary>
+    public IReadOnlyList<WorldTileSnapshot> GetTilesInGlobalNeighborhoodDelta(
+        ChunkCoord oldCenter,
+        ChunkCoord newCenter,
+        int chunkRadius = 1)
+    {
+        var oldChunks = new HashSet<(int X, int Y)>();
+        for (var dx = -chunkRadius; dx <= chunkRadius; dx++)
+        {
+            for (var dy = -chunkRadius; dy <= chunkRadius; dy++)
+            {
+                oldChunks.Add((oldCenter.X + dx, oldCenter.Y + dy));
+            }
+        }
+
+        var results = new List<WorldTileSnapshot>();
+        for (var dx = -chunkRadius; dx <= chunkRadius; dx++)
+        {
+            for (var dy = -chunkRadius; dy <= chunkRadius; dy++)
+            {
+                var cx = newCenter.X + dx;
+                var cy = newCenter.Y + dy;
+                if (oldChunks.Contains((cx, cy)))
+                {
+                    continue;
+                }
+
+                AppendGlobalChunkTiles(new ChunkCoord(cx, cy), results);
+            }
+        }
+
+        return results;
+    }
+
+    private void AppendGlobalChunkTiles(ChunkCoord chunk, List<WorldTileSnapshot> results)
+    {
+        if (!_globalTileChunkIndex.TryGetValue(chunk, out var keys))
+        {
+            return;
+        }
+
+        foreach (var key in keys)
+        {
+            if (!_tiles.TryGetValue(key, out var tile))
+            {
+                continue;
+            }
+
+            if (_chunkWorld is null || !_chunkWorld.TryGetPlacement(tile.ZoneId, out var placement))
+            {
+                results.Add(new WorldTileSnapshot(
+                    tile.TileX,
+                    tile.TileY,
+                    tile.Z,
+                    tile.TileType,
+                    MathF.Round(tile.Health, 1),
+                    MathF.Round(tile.MaxHealth, 1)));
+                continue;
+            }
+
+            results.Add(new WorldTileSnapshot(
+                placement.ToGlobalTileX(tile.TileX),
+                placement.ToGlobalTileY(tile.TileY),
+                tile.Z,
+                tile.TileType,
+                MathF.Round(tile.Health, 1),
+                MathF.Round(tile.MaxHealth, 1)));
+        }
+    }
+
+    public IReadOnlyList<TerrainVertexSnapshot> GetTerrainVerticesInGlobalNeighborhood(
+        ChunkCoord centerChunk,
+        int chunkRadius = 1)
+    {
+        var results = new List<TerrainVertexSnapshot>();
+        for (var dx = -chunkRadius; dx <= chunkRadius; dx++)
+        {
+            for (var dy = -chunkRadius; dy <= chunkRadius; dy++)
+            {
+                var chunk = new ChunkCoord(centerChunk.X + dx, centerChunk.Y + dy);
+                if (!_globalTerrainChunkIndex.TryGetValue(chunk, out var keys))
+                {
+                    continue;
+                }
+
+                foreach (var key in keys)
+                {
+                    if (!_terrainVertices.TryGetValue(key, out var vertex))
+                    {
+                        continue;
+                    }
+
+                    if (_chunkWorld is null || !_chunkWorld.TryGetPlacement(vertex.ZoneId, out var placement))
+                    {
+                        results.Add(new TerrainVertexSnapshot(vertex.VertexX, vertex.VertexY, vertex.Z));
+                        continue;
+                    }
+
+                    results.Add(new TerrainVertexSnapshot(
+                        (int)MathF.Round(placement.ToGlobalX(vertex.VertexX)),
+                        (int)MathF.Round(placement.ToGlobalY(vertex.VertexY)),
+                        vertex.Z));
+                }
+            }
+        }
+
+        return results;
+    }
+
     public void LoadTerrainVertices(IEnumerable<TerrainVertex> vertices)
     {
         _terrainVertices.Clear();
         _terrainChunkIndex.Clear();
+        _globalTerrainChunkIndex.Clear();
 
         foreach (var v in vertices)
         {
@@ -315,6 +581,7 @@ public sealed class WorldMap
             _terrainChunkIndex[chunkKey] = set;
         }
         set.Add(key);
+        IndexGlobalTerrain(key);
 
         return vertex.Clone();
     }
@@ -338,6 +605,7 @@ public sealed class WorldMap
             }
         }
 
+        UnindexGlobalTerrain(key);
         return true;
     }
 
@@ -550,6 +818,435 @@ public sealed class WorldMap
         }
 
         return (x, y, MathF.Round(z, 3));
+    }
+
+    /// <summary>
+    /// Terrain height at global XY: resolve zone membership, convert to local, sample zone heightfield.
+    /// </summary>
+    public float GetTerrainHeightGlobal(float globalX, float globalY)
+    {
+        var zoneId = ResolveZoneForGlobal(globalX, globalY);
+        if (zoneId is null || _chunkWorld is null || !_chunkWorld.TryGetPlacement(zoneId, out var placement))
+        {
+            return TerrainHeightmap.EvaluateBaseZ("StartingValley_Center", globalX, globalY);
+        }
+
+        return GetTerrainHeight(zoneId, placement.ToLocalX(globalX), placement.ToLocalY(globalY));
+    }
+
+    public bool TryFindSupportZGlobal(float globalX, float globalY, float currentZ, out float bestZ)
+    {
+        bestZ = currentZ;
+        if (_chunkWorld is null)
+        {
+            return false;
+        }
+
+        // Tip lines are owned by Floor for membership, but abutting zones still contribute
+        // walkable floors/terrain at the shared global edge (Wei road ends where Floor begins).
+        var found = false;
+        var bestScore = float.MaxValue;
+        foreach (var placement in _chunkWorld.Placements)
+        {
+            if (!placement.ContainsGlobal(globalX, globalY))
+            {
+                continue;
+            }
+
+            if (!TryFindSupportZ(
+                    placement.ZoneId,
+                    placement.ToLocalX(globalX),
+                    placement.ToLocalY(globalY),
+                    currentZ,
+                    out var candidateZ))
+            {
+                continue;
+            }
+
+            var score = MathF.Abs(candidateZ - currentZ);
+            if (score < bestScore)
+            {
+                bestScore = score;
+                bestZ = candidateZ;
+                found = true;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Resolves movement in global XY with per-probe zone membership (silent edge crossing).
+    /// </summary>
+    public (float X, float Y, float Z) ResolveMovementGlobal(
+        float currentX,
+        float currentY,
+        float currentZ,
+        float targetX,
+        float targetY)
+    {
+        float x = currentX;
+        float y = currentY;
+        float z = currentZ;
+
+        if (MathF.Abs(targetX - x) > 0.00001f &&
+            CanStandAtGlobal(targetX, y, z, out var nextZAfterX))
+        {
+            x = targetX;
+            z = nextZAfterX;
+        }
+
+        if (MathF.Abs(targetY - y) > 0.00001f &&
+            CanStandAtGlobal(x, targetY, z, out var nextZAfterY))
+        {
+            y = targetY;
+            z = nextZAfterY;
+        }
+
+        return (x, y, MathF.Round(z, 3));
+    }
+
+    public bool CanStandAtGlobal(float globalX, float globalY, float currentZ, out float surfaceZ)
+    {
+        if (!TryFindSupportZGlobal(globalX, globalY, currentZ, out surfaceZ))
+        {
+            return false;
+        }
+
+        if (_chunkWorld is null)
+        {
+            return false;
+        }
+
+        foreach (var placement in _chunkWorld.Placements)
+        {
+            if (!placement.ContainsGlobal(globalX, globalY))
+            {
+                continue;
+            }
+
+            if (IsBlockedByWallAt(
+                    placement.ZoneId,
+                    placement.ToLocalX(globalX),
+                    placement.ToLocalY(globalY),
+                    surfaceZ))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private string? ResolveZoneForGlobal(float globalX, float globalY)
+    {
+        if (_chunkWorld is not null)
+        {
+            var resolved = _chunkWorld.ResolveZone(globalX, globalY);
+            if (resolved is not null)
+            {
+                return resolved;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Bakes abutting clan-triangle edge heights: average both sides and write a sculpt strip ±1.
+    /// </summary>
+    public void BakeClanEdgeHeights()
+    {
+        if (_chunkWorld is null)
+        {
+            return;
+        }
+
+        foreach (var link in _chunkWorld.EdgeLinks)
+        {
+            BakeEdgeLink(link);
+        }
+    }
+
+    private void BakeEdgeLink(EdgeLink link)
+    {
+        if (_chunkWorld is null ||
+            !_chunkWorld.TryGetPlacement(link.ZoneA, out var placeA) ||
+            !_chunkWorld.TryGetPlacement(link.ZoneB, out var placeB))
+        {
+            return;
+        }
+
+        var horizontal = MathF.Abs(link.MaxGY - link.MinGY) < 0.01f;
+        if (horizontal)
+        {
+            var gy = link.MinGY;
+            for (var gx = (int)MathF.Floor(link.MinGX); gx <= (int)MathF.Ceiling(link.MaxGX); gx++)
+            {
+                for (var strip = -1; strip <= 1; strip++)
+                {
+                    BakeEdgeVertex(placeA, placeB, gx, gy + strip);
+                }
+            }
+
+            // Midpoint of the abutment — smooth inland approaches so MaxStepHeight is respected.
+            var midX = 0.5f * (link.MinGX + link.MaxGX);
+            SmoothCorridorApproach(placeA, midX, gy);
+            SmoothCorridorApproach(placeB, midX, gy);
+        }
+        else
+        {
+            var gx = link.MinGX;
+            for (var gy = (int)MathF.Floor(link.MinGY); gy <= (int)MathF.Ceiling(link.MaxGY); gy++)
+            {
+                for (var strip = -1; strip <= 1; strip++)
+                {
+                    BakeEdgeVertex(placeA, placeB, gx + strip, gy);
+                }
+            }
+
+            var midY = 0.5f * (link.MinGY + link.MaxGY);
+            SmoothCorridorApproach(placeA, gx, midY);
+            SmoothCorridorApproach(placeB, gx, midY);
+        }
+    }
+
+    /// <summary>
+    /// Walks inland from a global tip along the corridor and pulls floor/terrain Z toward the tip
+    /// in MaxStepHeight increments so baked seams are actually walkable.
+    /// </summary>
+    private void SmoothCorridorApproach(ZonePlacement placement, float globalX, float globalY)
+    {
+        var tipLocalX = (int)MathF.Round(placement.ToLocalX(globalX));
+        var tipLocalY = (int)MathF.Round(placement.ToLocalY(globalY));
+        var tipZ = GetTerrainVertexZ(placement.ZoneId, tipLocalX, tipLocalY);
+
+        // Inland is toward zone origin in local space.
+        var dirX = Math.Sign(0 - tipLocalX);
+        var dirY = Math.Sign(0 - tipLocalY);
+        if (dirX == 0 && dirY == 0)
+        {
+            return;
+        }
+
+        var z = tipZ;
+        for (var step = 1; step <= 10; step++)
+        {
+            var tx = tipLocalX + dirX * step;
+            var ty = tipLocalY + dirY * step;
+            if (!placement.ContainsLocal(tx, ty))
+            {
+                break;
+            }
+
+            var floorZ = FindExactFloorZ(placement.ZoneId, tx, ty);
+            var terrainZ = GetTerrainVertexZ(placement.ZoneId, tx, ty);
+            var current = floorZ ?? terrainZ;
+            float nextZ;
+            if (MathF.Abs(current - z) <= MaxStepHeight)
+            {
+                nextZ = current;
+            }
+            else
+            {
+                nextZ = WorldTileTypes.SnapZ(z + MathF.Sign(current - z) * MaxStepHeight);
+            }
+
+            SetTerrainVertex(placement.ZoneId, tx, ty, nextZ);
+            RegroundEdgeFloorTiles(placement.ZoneId, tx, ty, nextZ);
+            z = nextZ;
+        }
+    }
+
+    private float? FindExactFloorZ(string zoneId, int tileX, int tileY)
+    {
+        if (!_columns.TryGetValue(new ColumnKey(zoneId, tileX, tileY), out var tiles))
+        {
+            return null;
+        }
+
+        float? best = null;
+        foreach (var tile in tiles)
+        {
+            if (!WorldTileTypes.IsFloor(tile.TileType))
+            {
+                continue;
+            }
+
+            best = best is null ? tile.Z : MathF.Min(best.Value, tile.Z);
+        }
+
+        return best;
+    }
+
+    private void BakeEdgeVertex(ZonePlacement placeA, ZonePlacement placeB, float gx, float gy)
+    {
+        var lxA = placeA.ToLocalX(gx);
+        var lyA = placeA.ToLocalY(gy);
+        var lxB = placeB.ToLocalX(gx);
+        var lyB = placeB.ToLocalY(gy);
+
+        // Only sculpt when the global point maps onto both local AABBs (or within a 1-tile halo).
+        if (!placeA.ContainsLocal(lxA, lyA) &&
+            !placeA.ContainsLocal(lxA, lyA + 0.01f) &&
+            !placeA.ContainsLocal(lxA, lyA - 0.01f))
+        {
+            if (MathF.Abs(lxA) > ZonePlacementCatalog.ClanLocalReach + 1.5f ||
+                MathF.Abs(lyA) > ZonePlacementCatalog.ClanLocalReach + 1.5f)
+            {
+                return;
+            }
+        }
+
+        var vxA = (int)MathF.Round(lxA);
+        var vyA = (int)MathF.Round(lyA);
+        var vxB = (int)MathF.Round(lxB);
+        var vyB = (int)MathF.Round(lyB);
+
+        var hA = GetTerrainVertexZ(placeA.ZoneId, vxA, vyA);
+        var hB = GetTerrainVertexZ(placeB.ZoneId, vxB, vyB);
+        var avg = WorldTileTypes.SnapZ(0.5f * (hA + hB));
+        // Corridor tips often sit on Z≈0 pads in one zone and raised ground-floors in the other.
+        // Prefer the lower existing floor Z (usually 0) so walkers never face a >MaxStepHeight cliff.
+        var floorA = FindEdgeFloorZ(placeA.ZoneId, vxA, vyA);
+        var floorB = FindEdgeFloorZ(placeB.ZoneId, vxB, vyB);
+        float target;
+        if (floorA is not null || floorB is not null)
+        {
+            // Clan corridor tips are roads — flatten the seam to Z=0 so both approaches
+            // stay within MaxStepHeight after SmoothCorridorApproach.
+            target = 0f;
+        }
+        else
+        {
+            target = avg;
+        }
+
+        SetTerrainVertex(placeA.ZoneId, vxA, vyA, target);
+        SetTerrainVertex(placeB.ZoneId, vxB, vyB, target);
+        RegroundEdgeFloorTiles(placeA.ZoneId, vxA, vyA, target);
+        RegroundEdgeFloorTiles(placeB.ZoneId, vxB, vyB, target);
+    }
+
+    private float? FindEdgeFloorZ(string zoneId, int tileX, int tileY)
+    {
+        float? best = null;
+        for (var dx = -1; dx <= 1; dx++)
+        {
+            for (var dy = -1; dy <= 1; dy++)
+            {
+                if (!_columns.TryGetValue(new ColumnKey(zoneId, tileX + dx, tileY + dy), out var tiles))
+                {
+                    continue;
+                }
+
+                foreach (var tile in tiles)
+                {
+                    if (!WorldTileTypes.IsFloor(tile.TileType))
+                    {
+                        continue;
+                    }
+
+                    best = best is null ? tile.Z : MathF.Min(best.Value, tile.Z);
+                }
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Corridor StoneFloor tiles authored to per-zone base height must match the baked seam Z
+    /// so walkers on Z≈0 Wei roads can step onto Floor tip pads.
+    /// </summary>
+    private void RegroundEdgeFloorTiles(string zoneId, int tileX, int tileY, float groundZ)
+    {
+        for (var dx = -1; dx <= 1; dx++)
+        {
+            for (var dy = -1; dy <= 1; dy++)
+            {
+                var tx = tileX + dx;
+                var ty = tileY + dy;
+                var colKey = new ColumnKey(zoneId, tx, ty);
+                if (!_columns.TryGetValue(colKey, out var tiles))
+                {
+                    continue;
+                }
+
+                foreach (var tile in tiles.ToArray())
+                {
+                    if (!WorldTileTypes.IsFloor(tile.TileType))
+                    {
+                        continue;
+                    }
+
+                    if (MathF.Abs(tile.Z - groundZ) <= 0.01f)
+                    {
+                        continue;
+                    }
+
+                    var prevZ = tile.Z;
+                    var tileType = tile.TileType;
+                    var id = tile.Id;
+                    var hp = tile.Health;
+                    var maxHp = tile.MaxHealth;
+                    RemoveTile(zoneId, tx, ty, prevZ);
+                    SetTile(zoneId, tx, ty, groundZ, tileType, id, DateTime.UtcNow, hp, maxHp);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Max |Δh| along clan-triangle edge vertices after bake (should be ≤ MaxStepHeight/2).
+    /// </summary>
+    public float MaxClanEdgeHeightDelta()
+    {
+        if (_chunkWorld is null)
+        {
+            return 0f;
+        }
+
+        var maxDelta = 0f;
+        foreach (var link in _chunkWorld.EdgeLinks)
+        {
+            if (!_chunkWorld.TryGetPlacement(link.ZoneA, out var placeA) ||
+                !_chunkWorld.TryGetPlacement(link.ZoneB, out var placeB))
+            {
+                continue;
+            }
+
+            var horizontal = MathF.Abs(link.MaxGY - link.MinGY) < 0.01f;
+            if (horizontal)
+            {
+                var gy = link.MinGY;
+                for (var gx = (int)MathF.Floor(link.MinGX); gx <= (int)MathF.Ceiling(link.MaxGX); gx++)
+                {
+                    maxDelta = MathF.Max(maxDelta, EdgeHeightDeltaAt(placeA, placeB, gx, gy));
+                }
+            }
+            else
+            {
+                var gx = link.MinGX;
+                for (var gy = (int)MathF.Floor(link.MinGY); gy <= (int)MathF.Ceiling(link.MaxGY); gy++)
+                {
+                    maxDelta = MathF.Max(maxDelta, EdgeHeightDeltaAt(placeA, placeB, gx, gy));
+                }
+            }
+        }
+
+        return maxDelta;
+    }
+
+    private float EdgeHeightDeltaAt(ZonePlacement placeA, ZonePlacement placeB, float gx, float gy)
+    {
+        var vxA = (int)MathF.Round(placeA.ToLocalX(gx));
+        var vyA = (int)MathF.Round(placeA.ToLocalY(gy));
+        var vxB = (int)MathF.Round(placeB.ToLocalX(gx));
+        var vyB = (int)MathF.Round(placeB.ToLocalY(gy));
+        return MathF.Abs(
+            GetTerrainVertexZ(placeA.ZoneId, vxA, vyA) -
+            GetTerrainVertexZ(placeB.ZoneId, vxB, vyB));
     }
 
     /// <summary>

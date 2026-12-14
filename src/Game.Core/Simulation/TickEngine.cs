@@ -77,6 +77,7 @@ public sealed partial class TickEngine
     private readonly VitalAuraField _auraField;
     private readonly StageRuleSetRegistry _stageRules;
     private readonly WorldMap _worldMap;
+    private readonly ChunkWorldLayer _chunkWorld;
     private GameTuningOptions _tuning = GameTuningOptions.Default;
     private IReadOnlyDictionary<string, SkillTuningEntry> _skillTuning =
         SkillTuningStore.FromConfigDictionary(null);
@@ -114,9 +115,14 @@ public sealed partial class TickEngine
             _worldMap.LoadTiles(WorldMap.BuildStarterValleyTiles());
         }
 
+        _chunkWorld = new ChunkWorldLayer();
+        _worldMap.BindChunkWorld(_chunkWorld);
+
         InitializeDefaultInventoryCatalog();
         InitializeStarterNpcsLocked();
     }
+
+    public ChunkWorldLayer ChunkWorld => _chunkWorld;
 
     /// <summary>
     /// Replaces the live in-memory 3D world tile map (e.g. when hydrating persisted tiles from SQL on server startup).
@@ -184,6 +190,7 @@ public sealed partial class TickEngine
         lock (_simLock)
         {
             _worldMap.LoadTerrainVertices(vertices);
+            _worldMap.BakeClanEdgeHeights();
             _worldGeometryVersion++;
         }
     }
@@ -249,9 +256,9 @@ public sealed partial class TickEngine
 
                 if (MathF.Abs(ch.X - centerX) <= 2.2f && MathF.Abs(ch.Y - centerY) <= 2.2f)
                 {
-                    if (!_worldMap.TryFindSupportZ(ch.ZoneId, ch.X, ch.Y, ch.Z, out var adjustedZ))
+                    if (!_worldMap.TryFindSupportZGlobal(ch.X, ch.Y, ch.Z, out var adjustedZ))
                     {
-                        adjustedZ = _worldMap.GetTerrainHeight(ch.ZoneId, ch.X, ch.Y);
+                        adjustedZ = _worldMap.GetTerrainHeightGlobal(ch.X, ch.Y);
                     }
                     ch.Z = MathF.Round(adjustedZ, 3);
                     player.IsDirtyForPersistence = true;
@@ -292,8 +299,17 @@ public sealed partial class TickEngine
         }
     }
 
-    private float GetAuraRelativeZ(PlayerCharacter ch) =>
-        ch.Z - _worldMap.GetTerrainHeight(ch.ZoneId, ch.X, ch.Y);
+    private float GetAuraRelativeZ(PlayerCharacter ch)
+    {
+        if (_chunkWorld.TryGetPlacement(ch.ZoneId, out var placement))
+        {
+            var localX = placement.ToLocalX(ch.X);
+            var localY = placement.ToLocalY(ch.Y);
+            return ch.Z - _worldMap.GetTerrainHeight(ch.ZoneId, localX, localY);
+        }
+
+        return ch.Z - _worldMap.GetTerrainHeightGlobal(ch.X, ch.Y);
+    }
 
     public int TickRatePerSecond => Volatile.Read(ref _tickRatePerSecond);
 
@@ -541,7 +557,7 @@ public sealed partial class TickEngine
             foreach (var player in _players.Values)
             {
                 StepMovement(player, dt, now);
-                StepCorridorHandoff(player, dt);
+                StepZoneMembership(player, dt);
                 StepSacredArtsCore(player, dt, now);
             }
 
@@ -605,7 +621,7 @@ public sealed partial class TickEngine
         SanitizeCharacterStats(copy);
         SkillCatalog.EnsurePlayerSkills(copy);
 
-        var chunk = ChunkCoord.FromPosition(copy.X, copy.Y);
+        var chunk = ChunkCoord.FromPosition(copy.X, copy.Y); // recomputed after EnsureGlobalPositionLocked
 
         lock (_simLock)
         {
@@ -626,11 +642,11 @@ public sealed partial class TickEngine
                 RemoveInternal(duplicateConn, out _, out _);
             }
 
+            EnsureGlobalPositionLocked(copy);
+            chunk = ChunkCoord.FromPosition(copy.X, copy.Y);
+
             // If a legacy/outdoor character spawns buried inside a rolling hill, settle them cleanly on the hill surface.
-            if (!_worldMap.TryFindSupportZ(copy.ZoneId, copy.X, copy.Y, copy.Z, out _))
-            {
-                copy.Z = MathF.Round(_worldMap.GetTerrainHeight(copy.ZoneId, copy.X, copy.Y), 3);
-            }
+            copy.Z = ResolveSupportZGlobalLocked(copy.X, copy.Y, preferredZ: copy.Z);
 
             SurvivalNeedsRules.EnsureDefaults(copy);
 
@@ -638,11 +654,89 @@ public sealed partial class TickEngine
             {
                 IsAdmin = isAdmin
             };
-            _spatialGrid.Add(copy.ZoneId, chunk, connectionId);
+            _spatialGrid.Add(chunk, connectionId);
         }
 
         return session;
     }
+
+    /// <summary>
+    /// Promotes zone-local character XY into global space when the feet still sit inside the zone AABB.
+    /// Idempotent for already-global positions outside LocalMin/Max.
+    /// </summary>
+    private void EnsureGlobalPositionLocked(PlayerCharacter ch)
+    {
+        if (!_chunkWorld.TryGetPlacement(ch.ZoneId, out var placement))
+        {
+            return;
+        }
+
+        if (placement.ContainsLocal(ch.X, ch.Y))
+        {
+            ch.X = placement.ToGlobalX(ch.X);
+            ch.Y = placement.ToGlobalY(ch.Y);
+        }
+    }
+
+
+    private float ResolveSupportZGlobalLocked(float globalX, float globalY, float? preferredZ = null)
+    {
+        var terrainZ = _worldMap.GetTerrainHeightGlobal(globalX, globalY);
+        if (preferredZ is float pref &&
+            _worldMap.TryFindSupportZGlobal(globalX, globalY, pref, out var fromPreferred))
+        {
+            return MathF.Round(fromPreferred, 3);
+        }
+
+        if (_worldMap.TryFindSupportZGlobal(globalX, globalY, terrainZ, out var fromTerrain))
+        {
+            return MathF.Round(fromTerrain, 3);
+        }
+
+        // Corridor pads often sit at Z=0 while rolling hills are higher — accept the pad.
+        if (_worldMap.TryFindSupportZGlobal(globalX, globalY, 0f, out var fromZero))
+        {
+            return MathF.Round(fromZero, 3);
+        }
+
+        return MathF.Round(terrainZ, 3);
+    }
+
+    private (float X, float Y) ToLocalFeetLocked(string zoneId, float globalX, float globalY)
+    {
+        if (_chunkWorld.TryGetPlacement(zoneId, out var placement))
+        {
+            return (placement.ToLocalX(globalX), placement.ToLocalY(globalY));
+        }
+
+        return (globalX, globalY);
+    }
+
+
+    private (float Range, WorldTile? HitTile, bool HitTerrain, float ImpactX, float ImpactY) TraceRayImpactGlobalLocked(
+        string zoneId,
+        float globalX,
+        float globalY,
+        float casterZ,
+        float dirX,
+        float dirY,
+        float maxRange)
+    {
+        var (lx, ly) = ToLocalFeetLocked(zoneId, globalX, globalY);
+        var hit = _worldMap.TraceRayImpact(zoneId, lx, ly, casterZ, dirX, dirY, maxRange);
+        if (_chunkWorld.TryGetPlacement(zoneId, out var placement))
+        {
+            return (
+                hit.Range,
+                hit.HitTile,
+                hit.HitTerrain,
+                placement.ToGlobalX(hit.ImpactX),
+                placement.ToGlobalY(hit.ImpactY));
+        }
+
+        return hit;
+    }
+
 
     public bool SetPlayerInput(string connectionId, MovementInput input)
     {
@@ -1194,7 +1288,7 @@ public sealed partial class TickEngine
                 var armBoost = armEnforcerActive ? 1f + player.ActiveEnforcer!.StrikePowerBonus : 1f;
                 var rawRange = MathF.Round(trait.StrikerRange * power * armBoost * rangeScale, 2);
                 var (range, hitTile, hitTerrain, impactX, impactY) =
-                    _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, rawRange);
+                    TraceRayImpactGlobalLocked(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, rawRange);
 
                 _activeEffects.Add(new ActiveStrikerEffect(
                     EffectId: Guid.NewGuid(),
@@ -1926,7 +2020,7 @@ public sealed partial class TickEngine
                 trait.StrikerRange * aspectPotency * MadraDensityRules.ResolveRangeScale(core.CoreDensity),
                 2);
             var (clippedRange, hitTile, hitTerrain, impactX, impactY) =
-                _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, rawStrikerRange);
+                TraceRayImpactGlobalLocked(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, rawStrikerRange);
             var clippedStrikerRange = MathF.Round(clippedRange, 2);
 
             var effect = new ActiveStrikerEffect(
@@ -2118,16 +2212,16 @@ public sealed partial class TickEngine
                     var nextX = x ?? ch.X;
                     var nextY = y ?? ch.Y;
                     var nextZ = z ?? ch.Z;
-                    var (rx, ry, rz) = _worldMap.ResolveMovement(ch.ZoneId, ch.X, ch.Y, ch.Z, nextX, nextY);
+                    var (rx, ry, rz) = _worldMap.ResolveMovementGlobal(ch.X, ch.Y, ch.Z, nextX, nextY);
                     ch.X = rx;
                     ch.Y = ry;
                     ch.Z = z.HasValue ? MathF.Round(z.Value, 3) : rz;
                     var newChunk = ChunkCoord.FromPosition(ch.X, ch.Y);
                     if (!newChunk.Equals(player.CurrentChunk))
                     {
-                        _spatialGrid.Remove(ch.ZoneId, player.CurrentChunk, player.Session.ConnectionId);
+                        _spatialGrid.Remove(player.CurrentChunk, player.Session.ConnectionId);
                         player.CurrentChunk = newChunk;
-                        _spatialGrid.Add(ch.ZoneId, player.CurrentChunk, player.Session.ConnectionId);
+                        _spatialGrid.Add(player.CurrentChunk, player.Session.ConnectionId);
                     }
                 }
 
@@ -2357,8 +2451,7 @@ public sealed partial class TickEngine
                 player,
                 SacredValleyZoneCatalog.Get(target)!.ZoneId,
                 arriveX ?? 0f,
-                arriveY ?? 0f,
-                softSeam: false);
+                arriveY ?? 0f);
 
             var label = SacredValleyZoneCatalog.Get(ch.ZoneId)?.DisplayName ?? ch.ZoneId;
             message = $"Traveled to {label}.";
@@ -2367,50 +2460,41 @@ public sealed partial class TickEngine
     }
 
     /// <summary>
-    /// Applies a zone change at an explicit arrival point (corridor mouth or hub spawn).
-    /// Caller must hold <c>_simLock</c>.
-    /// <paramref name="softSeam"/> keeps client buffers (corridor tip handoff) instead of forcing a hard TileStream replace.
+    /// Hub / admin travel: arrive coords are zone-local and composed to global. Always hard-refreshes geometry.
     /// </summary>
     private void ApplyZoneTransferLocked(
         SimulatedPlayer player,
         string targetZoneId,
-        float arriveX,
-        float arriveY,
-        bool softSeam = false)
+        float arriveLocalX,
+        float arriveLocalY)
     {
         var ch = player.Character;
         var connectionId = player.Session.ConnectionId;
-        _spatialGrid.Remove(ch.ZoneId, player.CurrentChunk, connectionId);
+        _spatialGrid.Remove(player.CurrentChunk, connectionId);
 
         ch.ZoneId = targetZoneId;
-        ch.X = arriveX;
-        ch.Y = arriveY;
-        ch.Z = MathF.Round(_worldMap.GetTerrainHeight(ch.ZoneId, ch.X, ch.Y), 3);
-        if (!_worldMap.TryFindSupportZ(ch.ZoneId, ch.X, ch.Y, ch.Z, out var supportZ))
+        if (_chunkWorld.TryGetPlacement(targetZoneId, out var placement))
         {
-            supportZ = ch.Z;
+            ch.X = placement.ToGlobalX(arriveLocalX);
+            ch.Y = placement.ToGlobalY(arriveLocalY);
+        }
+        else
+        {
+            ch.X = arriveLocalX;
+            ch.Y = arriveLocalY;
         }
 
-        ch.Z = supportZ;
+        ch.Z = ResolveSupportZGlobalLocked(ch.X, ch.Y);
         player.CurrentChunk = ChunkCoord.FromPosition(ch.X, ch.Y);
-        _spatialGrid.Add(ch.ZoneId, player.CurrentChunk, connectionId);
+        _spatialGrid.Add(player.CurrentChunk, connectionId);
         player.Session = player.Session with { ZoneId = ch.ZoneId, X = ch.X, Y = ch.Y };
         player.IsDirtyForPersistence = true;
         player.PendingTileChunks.Clear();
         player.LastSeamHandoffKey = null;
-        if (softSeam)
-        {
-            // Quiet bookkeeping flip: next snapshot streams dest neighborhood with replace:false.
-            player.SoftSeamTransferPending = true;
-        }
-        else
-        {
-            // Hub / admin travel — force a full tile stream replace on the next snapshot.
-            player.SoftSeamTransferPending = false;
-            player.LastStaticGeometryZoneId = null;
-        }
-
-        player.CorridorHandoffCooldownRemaining = SacredValleyPathNetworkCatalog.HandoffCooldownSeconds;
+        player.SoftSeamTransferPending = false;
+        // Hub / admin travel — force a full tile stream replace on the next snapshot.
+        player.LastStaticGeometryZoneId = null;
+        player.ZoneMembershipCooldownRemaining = 0.35f;
     }
 
     public bool TryGetSession(string connectionId, out ActiveSession? session)
@@ -2706,8 +2790,7 @@ public sealed partial class TickEngine
 
         var targetX = player.Character.X + player.Input.MoveX * speed * dt;
         var targetY = player.Character.Y + player.Input.MoveY * speed * dt;
-        var (resolvedX, resolvedY, resolvedZ) = _worldMap.ResolveMovement(
-            player.Character.ZoneId,
+        var (resolvedX, resolvedY, resolvedZ) = _worldMap.ResolveMovementGlobal(
             player.Character.X,
             player.Character.Y,
             player.Character.Z,
@@ -2736,7 +2819,6 @@ public sealed partial class TickEngine
         if (nextChunk != player.CurrentChunk)
         {
             _spatialGrid.Move(
-                player.Character.ZoneId,
                 player.CurrentChunk,
                 nextChunk,
                 player.Session.ConnectionId);
@@ -2747,13 +2829,13 @@ public sealed partial class TickEngine
     }
 
     /// <summary>
-    /// When the player walks onto a corridor tip, seamlessly transfer to the connected zone's matching road.
+    /// Silent ZoneId membership update when feet cross an abutting edge — no XY rewrite.
     /// </summary>
-    private void StepCorridorHandoff(SimulatedPlayer player, float dt)
+    private void StepZoneMembership(SimulatedPlayer player, float dt)
     {
-        if (player.CorridorHandoffCooldownRemaining > 0f)
+        if (player.ZoneMembershipCooldownRemaining > 0f)
         {
-            player.CorridorHandoffCooldownRemaining = Math.Max(0f, player.CorridorHandoffCooldownRemaining - dt);
+            player.ZoneMembershipCooldownRemaining = Math.Max(0f, player.ZoneMembershipCooldownRemaining - dt);
             return;
         }
 
@@ -2763,17 +2845,31 @@ public sealed partial class TickEngine
         }
 
         var ch = player.Character;
-        if (!SacredValleyPathNetworkCatalog.TryFindHandoff(ch.ZoneId, ch.X, ch.Y, out var handoff))
+        var resolved = _chunkWorld.ResolveZone(ch.X, ch.Y);
+        if (resolved is null ||
+            string.Equals(resolved, ch.ZoneId, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        if (!SacredValleyZoneCatalog.AreConnected(ch.ZoneId, handoff.ToZoneId))
+        if (!_chunkWorld.AllowsSilentMembership(ch.ZoneId, resolved))
         {
             return;
         }
 
-        ApplyZoneTransferLocked(player, handoff.ToZoneId, handoff.ArriveX, handoff.ArriveY, softSeam: true);
+        ApplySilentZoneMembershipLocked(player, resolved);
+    }
+
+    private void ApplySilentZoneMembershipLocked(SimulatedPlayer player, string targetZoneId)
+    {
+        var ch = player.Character;
+        ch.ZoneId = targetZoneId;
+        player.Session = player.Session with { ZoneId = ch.ZoneId };
+        player.IsDirtyForPersistence = true;
+        player.SoftSeamTransferPending = false;
+        player.LastSeamHandoffKey = null;
+        player.ZoneMembershipCooldownRemaining = 0.35f;
+        // Zone membership alone must not force a TileStream replace.
     }
 
     /// <summary>
@@ -2919,7 +3015,7 @@ public sealed partial class TickEngine
                 }
 
                 var ch = player.Character;
-                var (rx, ry, rz) = _worldMap.ResolveMovement(ch.ZoneId, ch.X, ch.Y, ch.Z, x, y);
+                var (rx, ry, rz) = _worldMap.ResolveMovementGlobal(ch.X, ch.Y, ch.Z, x, y);
                 if (MathF.Abs(rx - ch.X) < 0.0005f && MathF.Abs(ry - ch.Y) < 0.0005f)
                 {
                     return;
@@ -2931,7 +3027,7 @@ public sealed partial class TickEngine
                 var nextChunk = ChunkCoord.FromPosition(ch.X, ch.Y);
                 if (nextChunk != player.CurrentChunk)
                 {
-                    _spatialGrid.Move(ch.ZoneId, player.CurrentChunk, nextChunk, player.Session.ConnectionId);
+                    _spatialGrid.Move(player.CurrentChunk, nextChunk, player.Session.ConnectionId);
                     player.CurrentChunk = nextChunk;
                 }
 
@@ -2945,7 +3041,7 @@ public sealed partial class TickEngine
                     return;
                 }
 
-                var (rx, ry, rz) = _worldMap.ResolveMovement(npc.ZoneId, npc.X, npc.Y, npc.Z, x, y);
+                var (rx, ry, rz) = _worldMap.ResolveMovementGlobal(npc.X, npc.Y, npc.Z, x, y);
                 npc.X = rx;
                 npc.Y = ry;
                 npc.Z = rz;
@@ -2959,8 +3055,7 @@ public sealed partial class TickEngine
                     return;
                 }
 
-                var (rx, ry, rz) = _worldMap.ResolveMovement(
-                    container.ZoneId,
+                var (rx, ry, rz) = _worldMap.ResolveMovementGlobal(
                     container.X,
                     container.Y,
                     container.Z,
@@ -3714,15 +3809,23 @@ public sealed partial class TickEngine
                 if (player.RespawnSecondsRemaining <= 0f)
                 {
                     ch.Health = ch.MaxHealth;
-                    var spawnZ = _worldMap.GetTerrainHeight(ch.ZoneId, 0f, 0f);
-                    var nextChunk = ChunkCoord.FromPosition(0f, 0f);
+                    float spawnX = 0f;
+                    float spawnY = 0f;
+                    if (_chunkWorld.TryGetPlacement(ch.ZoneId, out var spawnPlacement))
+                    {
+                        spawnX = spawnPlacement.OriginGX;
+                        spawnY = spawnPlacement.OriginGY;
+                    }
+
+                    var spawnZ = ResolveSupportZGlobalLocked(spawnX, spawnY);
+                    var nextChunk = ChunkCoord.FromPosition(spawnX, spawnY);
                     if (nextChunk != player.CurrentChunk)
                     {
-                        _spatialGrid.Move(ch.ZoneId, player.CurrentChunk, nextChunk, player.Session.ConnectionId);
+                        _spatialGrid.Move(player.CurrentChunk, nextChunk, player.Session.ConnectionId);
                         player.CurrentChunk = nextChunk;
                     }
-                    ch.X = 0f;
-                    ch.Y = 0f;
+                    ch.X = spawnX;
+                    ch.Y = spawnY;
                     ch.Z = spawnZ;
                     ch.LastSeenAt = now;
                     player.IsDirtyForPersistence = true;
@@ -5018,8 +5121,17 @@ public sealed partial class TickEngine
             DamageTargetMaterial.Terrain,
             tuning: _tuning);
 
-        var (_, crateredVertex, cratered) = _worldMap.DamageTerrainVertex(zoneId, vx, vy, damage);
-        var surfaceZ = _worldMap.GetTerrainVertexZ(zoneId, vx, vy);
+        // Impact coords are global; terrain vertices remain zone-local in storage.
+        var localVx = vx;
+        var localVy = vy;
+        if (_chunkWorld.TryGetPlacement(zoneId, out var placement))
+        {
+            localVx = (int)MathF.Round(placement.ToLocalX(vx));
+            localVy = (int)MathF.Round(placement.ToLocalY(vy));
+        }
+
+        var (_, crateredVertex, cratered) = _worldMap.DamageTerrainVertex(zoneId, localVx, localVy, damage);
+        var surfaceZ = _worldMap.GetTerrainVertexZ(zoneId, localVx, localVy);
 
         if (cratered && crateredVertex is not null)
         {
@@ -5032,9 +5144,9 @@ public sealed partial class TickEngine
                     MathF.Abs(p.Character.X - vx) <= 1.5f &&
                     MathF.Abs(p.Character.Y - vy) <= 1.5f)
                 {
-                    if (!_worldMap.TryFindSupportZ(p.Character.ZoneId, p.Character.X, p.Character.Y, p.Character.Z, out var adj))
+                    if (!_worldMap.TryFindSupportZGlobal(p.Character.X, p.Character.Y, p.Character.Z, out var adj))
                     {
-                        adj = _worldMap.GetTerrainHeight(p.Character.ZoneId, p.Character.X, p.Character.Y);
+                        adj = _worldMap.GetTerrainHeightGlobal(p.Character.X, p.Character.Y);
                     }
                     p.Character.Z = MathF.Round(adj, 3);
                     p.IsDirtyForPersistence = true;
@@ -5290,7 +5402,6 @@ public sealed partial class TickEngine
     {
         var ruleSet = _stageRules.Resolve(viewer.Character.Stage);
         var nearbyConnections = _spatialGrid.GetNearbyConnections(
-            viewer.Character.ZoneId,
             viewer.CurrentChunk,
             ruleSet.PerceptionChunkRadius);
 
@@ -5504,9 +5615,43 @@ public sealed partial class TickEngine
             viewer.LastSelfCoreFingerprint = selfCoreFingerprint;
         }
 
-        IReadOnlyList<VitalAuraCell>? auraCells = ruleSet.CanPerceiveVitalAura
-            ? _auraField.SampleNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius, GetAuraRelativeZ(ch))
-            : null;
+        IReadOnlyList<VitalAuraCell>? auraCells = null;
+        if (ruleSet.CanPerceiveVitalAura)
+        {
+            var auraChunk = viewer.CurrentChunk;
+            ZonePlacement? auraPlacement = null;
+            if (_chunkWorld.TryGetPlacement(ch.ZoneId, out var placementForAura))
+            {
+                auraPlacement = placementForAura;
+                var localX = placementForAura.ToLocalX(ch.X);
+                var localY = placementForAura.ToLocalY(ch.Y);
+                auraChunk = ChunkCoord.FromPosition(localX, localY);
+            }
+
+            var sampled = _auraField.SampleNeighborhood(
+                ch.ZoneId,
+                auraChunk,
+                ruleSet.PerceptionChunkRadius,
+                GetAuraRelativeZ(ch));
+            if (auraPlacement is not null)
+            {
+                var remapped = new List<VitalAuraCell>(sampled.Count);
+                foreach (var cell in sampled)
+                {
+                    remapped.Add(cell with
+                    {
+                        CenterX = auraPlacement.ToGlobalX(cell.CenterX),
+                        CenterY = auraPlacement.ToGlobalY(cell.CenterY)
+                    });
+                }
+
+                auraCells = remapped;
+            }
+            else
+            {
+                auraCells = sampled;
+            }
+        }
 
         List<StrikerEffectSnapshot>? visibleEffects = null;
         foreach (var effect in _activeEffects)
@@ -5552,15 +5697,12 @@ public sealed partial class TickEngine
             }
         }
 
-        // Full TileStream only for zone/chunk moves, forced hub replies, or slow catch-up.
+        // Full TileStream for chunk moves, forced hub replies, or slow catch-up.
+        // Zone membership change alone must NOT force replace — silent edge walks keep buffers.
         // Incremental tile edits (flora/combat/build) go out as dirty patches — never ~1100-tile restreams.
-        // Soft corridor seams stream dest geometry with replace:false (client already remapped buffers).
         var catchUpEvery = Math.Max(TickRatePerSecond * 60, 600); // ~60s full sync
-        var softSeamTransfer = viewer.SoftSeamTransferPending;
-        var zoneChangedHard = !softSeamTransfer
-            && !string.Equals(viewer.LastStaticGeometryZoneId, ch.ZoneId, StringComparison.Ordinal);
-        var neighborhoodChanged = softSeamTransfer
-            || zoneChangedHard
+        var hardGeometryRefresh = viewer.LastStaticGeometryZoneId is null;
+        var neighborhoodChanged = hardGeometryRefresh
             || viewer.LastStaticGeometryChunk != viewer.CurrentChunk;
         var catchUpDue = tick - viewer.LastStaticGeometryTick >= catchUpEvery;
         // Terrain/map-load version bumps still force a full refresh (patches are tiles-only).
@@ -5581,24 +5723,22 @@ public sealed partial class TickEngine
         else if (wantFullTileStream)
         {
             var oldChunk = viewer.LastStaticGeometryChunk;
-            // Same-zone chunk walks: stream only newly visible chunks (~3 of 9) so opens stay thin.
+            // Global chunk walks: stream only newly visible chunks (~3 of 9) so opens stay thin.
             var useDelta = !forceStaticGeometry
-                && !zoneChangedHard
-                && !softSeamTransfer
+                && !hardGeometryRefresh
                 && !catchUpDue
                 && !structuralGeometryDue
                 && neighborhoodChanged
                 && viewer.LastStaticGeometryZoneId is not null
                 && oldChunk.X != int.MinValue;
             var allTiles = useDelta
-                ? _worldMap.GetTilesInNeighborhoodDelta(
-                    ch.ZoneId, oldChunk, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius)
-                : _worldMap.GetTilesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
+                ? _worldMap.GetTilesInGlobalNeighborhoodDelta(
+                    oldChunk, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius)
+                : _worldMap.GetTilesInGlobalNeighborhood(viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
             // Empty array (not null) means "clear overrides"; null on the wire means "unchanged".
-            // Delta walks keep prior terrain; soft seams upsert sculpt without clearing remapped verts.
             visibleTerrain = useDelta
                 ? null
-                : _worldMap.GetTerrainVerticesInNeighborhood(ch.ZoneId, viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
+                : _worldMap.GetTerrainVerticesInGlobalNeighborhood(viewer.CurrentChunk, ruleSet.PerceptionChunkRadius);
             viewer.LastStaticGeometryZoneId = ch.ZoneId;
             viewer.LastStaticGeometryChunk = viewer.CurrentChunk;
             viewer.LastStaticGeometryVersion = _worldGeometryVersion;
@@ -5606,19 +5746,16 @@ public sealed partial class TickEngine
             viewer.LastTilePatchEpoch = _tilePatchEpoch;
             viewer.SoftSeamTransferPending = false;
             // Tick-driven opens are header-only; hub force keeps the first slice for immediacy.
-            // Soft seam: replace:false so the client keeps remapped tip tiles and drips only deltas.
             (visibleTiles, tileStream) = BeginTileStreamLocked(
                 viewer,
                 allTiles,
                 viewer.NetQuality,
                 attachFirstSlice: forceStaticGeometry,
-                replace: !useDelta && !softSeamTransfer);
+                replace: !useDelta);
         }
         else
         {
             visibleTiles = TakeTilePatchesForViewerLocked(viewer, ruleSet.PerceptionChunkRadius);
-            // Prefetch destination mouth as remapped ghost tiles while still in the from-zone.
-            visibleTiles = MergeSeamGhostTilesLocked(viewer, visibleTiles);
         }
 
         List<DamageEventSnapshot>? visibleDamageEvents = null;
@@ -5762,28 +5899,48 @@ public sealed partial class TickEngine
             From(tile.ZoneId, tile.TileX, tile.TileY, tile.Z);
     }
 
-    private static WorldTileSnapshot ToTileSnapshot(WorldTile tile) =>
-        new(
-            tile.TileX,
-            tile.TileY,
+    private WorldTileSnapshot ToTileSnapshot(WorldTile tile)
+    {
+        var tileX = tile.TileX;
+        var tileY = tile.TileY;
+        if (_chunkWorld.TryGetPlacement(tile.ZoneId, out var placement))
+        {
+            tileX = placement.ToGlobalTileX(tile.TileX);
+            tileY = placement.ToGlobalTileY(tile.TileY);
+        }
+
+        return new WorldTileSnapshot(
+            tileX,
+            tileY,
             tile.Z,
             tile.TileType,
             MathF.Round(tile.Health, 1),
             MathF.Round(tile.MaxHealth, 1));
+    }
 
     private void QueueTileUpsertLocked(WorldTile tile)
     {
         _tilePatchEpoch++;
-        _tilePatches[TilePatchKey.From(tile)] = (_tilePatchEpoch, ToTileSnapshot(tile));
+        var snap = ToTileSnapshot(tile);
+        _tilePatches[TilePatchKey.From(tile.ZoneId, snap.TileX, snap.TileY, tile.Z)] =
+            (_tilePatchEpoch, snap);
         PruneTilePatchesLocked();
     }
 
     private void QueueTileDeleteLocked(string zoneId, int tileX, int tileY, float z)
     {
         _tilePatchEpoch++;
-        _tilePatches[TilePatchKey.From(zoneId, tileX, tileY, z)] = (
+        var gx = tileX;
+        var gy = tileY;
+        if (_chunkWorld.TryGetPlacement(zoneId, out var placement))
+        {
+            gx = placement.ToGlobalTileX(tileX);
+            gy = placement.ToGlobalTileY(tileY);
+        }
+
+        _tilePatches[TilePatchKey.From(zoneId, gx, gy, z)] = (
             _tilePatchEpoch,
-            new WorldTileSnapshot(tileX, tileY, z, WorldTileTypes.Empty, 0f, 0f));
+            new WorldTileSnapshot(gx, gy, z, WorldTileTypes.Empty, 0f, 0f));
         PruneTilePatchesLocked();
     }
 
@@ -5813,7 +5970,6 @@ public sealed partial class TickEngine
 
         List<WorldTileSnapshot>? list = null;
         long maxSeen = viewer.LastTilePatchEpoch;
-        var zoneId = viewer.Character.ZoneId;
         foreach (var (key, entry) in _tilePatches)
         {
             if (entry.Version <= viewer.LastTilePatchEpoch)
@@ -5821,11 +5977,7 @@ public sealed partial class TickEngine
                 continue;
             }
 
-            if (!string.Equals(key.ZoneId, zoneId, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
+            // key.TileX/Y are global (queued via placement).
             var chunk = ChunkCoord.FromPosition(key.TileX + 0.5f, key.TileY + 0.5f);
             if (!chunk.IsWithinNeighborhood(viewer.CurrentChunk, perceptionRadius))
             {
@@ -5844,11 +5996,8 @@ public sealed partial class TickEngine
         return list;
     }
 
-    /// <summary>
-    /// Near corridor tips, ghost-stream a thin remapped destination-mouth strip so the road ahead
-    /// is visible before ZoneId flips. Localized to tips only — never pulls second-zone dense plazas.
-    /// </summary>
-    private IReadOnlyList<WorldTileSnapshot>? MergeSeamGhostTilesLocked(
+    // Soft-seam ghost prefetch removed — global neighborhood streaming replaces tip remaps.
+    private IReadOnlyList<WorldTileSnapshot>? MergeSeamGhostTilesLocked_Deprecated(
         SimulatedPlayer viewer,
         IReadOnlyList<WorldTileSnapshot>? existingPatches)
     {
@@ -6110,7 +6259,7 @@ public sealed partial class TickEngine
             return false;
         }
 
-        _spatialGrid.Remove(player.Character.ZoneId, player.CurrentChunk, connectionId);
+        _spatialGrid.Remove(player.CurrentChunk, connectionId);
         removedSession = player.Session;
         latestCharacter = player.Character.Clone();
         return true;
@@ -6184,13 +6333,13 @@ public sealed partial class TickEngine
         public int TileStreamOffset { get; set; }
         public bool TileStreamReplace { get; set; } = true;
         public bool TileStreamHeaderSent { get; set; }
-        /// <summary>Blocks immediate re-entry after a corridor zone handoff.</summary>
+        /// <summary>Deprecated tip handoff cooldown (silent membership uses ZoneMembershipCooldownRemaining).</summary>
         public float CorridorHandoffCooldownRemaining { get; set; }
-        /// <summary>
-        /// Corridor tip transfer: next geometry stream uses replace:false (soft client handoff).
-        /// </summary>
+        /// <summary>Short cooldown after silent edge membership flips to avoid oscillation.</summary>
+        public float ZoneMembershipCooldownRemaining { get; set; }
+        /// <summary>Deprecated soft-seam flag; kept cleared. Hub travel nulls LastStaticGeometryZoneId.</summary>
         public bool SoftSeamTransferPending { get; set; }
-        /// <summary>Last seam ghost key streamed (<c>from→to@trigger</c>) to avoid tip packet spam.</summary>
+        /// <summary>Deprecated seam ghost key.</summary>
         public string? LastSeamHandoffKey { get; set; }
     }
 

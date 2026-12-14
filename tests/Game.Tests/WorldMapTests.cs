@@ -151,11 +151,11 @@ public sealed class WorldMapTests
         // Verify WorldTiles snapshot reflects live SetWorldTile additions & erasures!
         var snap = engine.BuildWorldSnapshotForConnection("conn-ray")!;
         Assert.NotNull(snap.WorldTiles);
-        Assert.Contains(snap.WorldTiles!, t => t.TileX == 3 && t.TileY == 0 && t.TileType == WorldTileTypes.StoneWall);
+        Assert.Contains(snap.WorldTiles!, t => t.TileX == 403 && t.TileY == 0 && t.TileType == WorldTileTypes.StoneWall);
 
         engine.SetWorldTile("StartingValley_Center", 3, 0, 0f, WorldTileTypes.Empty);
         var snapAfterErase = engine.BuildWorldSnapshotForConnection("conn-ray")!;
-        Assert.DoesNotContain(snapAfterErase.WorldTiles!, t => t.TileX == 3 && t.TileY == 0);
+        Assert.DoesNotContain(snapAfterErase.WorldTiles!, t => t.TileX == 403 && t.TileY == 0);
     }
 
     [Fact]
@@ -489,7 +489,7 @@ public sealed class WorldMapTests
 
         // Placed WoodWall immediately scales from 180 -> 540 MaxHealth!
         var snapAfter = engine.BuildWorldSnapshotForConnection("conn-tune")!;
-        var wallSnap = Assert.Single(snapAfter.WorldTiles!, t => t.TileX == 2 && t.TileY == 0);
+        var wallSnap = Assert.Single(snapAfter.WorldTiles!, t => t.TileX == 402 && t.TileY == 0);
         Assert.Equal(540f, wallSnap.MaxHealth);
         Assert.Equal(540f, wallSnap.Health);
 
