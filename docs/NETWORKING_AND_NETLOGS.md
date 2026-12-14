@@ -1,6 +1,6 @@
 # Cradle RPG — Networking & Net Logs (`docs/NETWORKING_AND_NETLOGS.md`)
 
-Guide for AIs and developers diagnosing world-state bandwidth, phone freezes, Ping spikes, and client net dumps. Grounded in **master** through dirty tile patches (**PR #28**, `e578316`) and the net-quality / TileStream / net-log stack (**PRs #20–#27**).
+Guide for AIs and developers diagnosing world-state bandwidth, phone freezes, Ping spikes, and client net dumps. Grounded in **master** through dirty tile patches (**PR #28**, `e578316`), the net-quality / TileStream / net-log stack (**PRs #20–#27**), and the **chunk world** global neighborhood stream (**PRs #44–#49** — soft tip remaps from #43 removed).
 
 Primary code:
 
@@ -78,7 +78,7 @@ Used only when:
 - ~**60 s** catch-up sync
 - Structural `_worldGeometryVersion` bump **and** ≥ **`MinPassiveGeometryRestreamSeconds` (30)** since last static geometry send (map load, terrain sculpt, etc.)
 
-**Chunk world layer (Phase 1):** TileStream neighborhoods are **global** 3×3 chunks (`GetTilesInGlobalNeighborhood`). Zone membership changes alone do **not** force a full replace — abutting neighbor tiles already stream. Soft tip remaps / ghost mouth prefetch are removed. Hub/admin `TravelToZone` still nulls geometry state and forces `Replace=true`. Wei phone budgets (`MaxTilesPerMessage` Mid/Low) unchanged.
+**Chunk world layer (#44+):** TileStream neighborhoods are **global** 3×3 chunks (`GetTilesInGlobalNeighborhood` / delta). `ChunkCoord.ChunkSize=16`, `PerceptionChunkRadius=1`. Zone membership changes alone do **not** force a full replace — abutting neighbor tiles already stream. Soft tip remaps / ghost mouth prefetch (#43) are **removed**. Hub/admin `TravelToZone` still nulls geometry state and forces `Replace=true`. Wei phone budgets (`MaxTilesPerMessage` Mid/Low) unchanged — preference: **dense Wei net first** before packing more village density into the 3×3. Details: [CHUNK_WORLD.md](CHUNK_WORLD.md), Mars checks: [MARS_PLAYTEST.md](MARS_PLAYTEST.md).
 
 Flow:
 
@@ -241,5 +241,7 @@ Playtest loop:
 ## 7. Related docs
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — SignalR hub surface, `GameLoop` broadcast.
+- [CHUNK_WORLD.md](CHUNK_WORLD.md) — global chunk lattice / silent edges (why zone change is not a restream).
+- [MARS_PLAYTEST.md](MARS_PLAYTEST.md) — phone LAN bind + restart.
 - [GAME_SYSTEMS.md](GAME_SYSTEMS.md) — world/TOD systems that interact with snapshots.
-- [ROADMAP.md](ROADMAP.md) — milestones; networking hardening landed as incremental PRs #20–#28.
+- [ROADMAP.md](ROADMAP.md) — milestones; networking hardening landed as incremental PRs #20–#28; Valley continuity #42–#49.

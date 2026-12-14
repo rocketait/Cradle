@@ -61,6 +61,10 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
    - Flat Runes (U), soulsmith forms/gems/linking → tools/prosthetics/hound; selective Wind Fox taming (Stone Lizard not tameable). Docs: `docs/RUNE_SOULSMITH_COMPANIONS.md`.
 19. **World-state networking & net logs (PRs #20–#28):**
    - Send cadence, capped TileStream, keep-until-replace, High/Mid/Low budgets, client Log → `logs/net-client/`, flora no-restream, dirty tile patches. Docs: `docs/NETWORKING_AND_NETLOGS.md`.
+20. **Sacred Valley continuous travel & chunk world (PRs #42–#49, tip `05a2a94`):**
+   - #42 continuous tip travel → #43 soft seams (playtested worse) → **#44** global chunk lattice + silent EdgeLinks + height bake + `/admin/map` v1 (soft seams deleted).
+   - #45 rest-of-Valley stub pads; #46 admin edge edit tools (`ChunkWorld:*`); #47 complex polygons + mountain rings + path V3; #48 no-overlap tessellation; #49 nearest-gap midline fill.
+   - Docs: `docs/CHUNK_WORLD.md`, `docs/ADMIN_MAP.md`, `docs/MARS_PLAYTEST.md`, `docs/SACRED_VALLEY.md`.
 
 ---
 
@@ -83,6 +87,6 @@ Tracks what has been built so far, known intentional placeholders/tech debt, and
 4. **Iron & Jade Stage Advancement (`IStageRuleSet`):**
    - Distinct Iron Body quests/bonuses, Jade spiritual sense range/detection, and multi-stage breakthrough trials.
 5. **Multi-Zone Travel & Persistence:**
-   - Sacred Valley clan/school/border/Festival zones + `TravelToZone` graph are live (see `docs/SACRED_VALLEY.md`). Still missing: on-map portal props, empire/wilds horizons beyond the Valley ceiling, and richer per-zone flora/containers.
+   - Sacred Valley clan/school/border/Festival zones + chunk-world silent edges + `TravelToZone` hub graph are live (see `docs/SACRED_VALLEY.md`, `docs/CHUNK_WORLD.md`). Still missing: physical **Floor↔Festival** / **Li↔Venture** EdgeLinks (stubs), on-map portal props, empire/wilds horizons beyond the Valley ceiling, and richer per-zone flora/containers.
 6. **Production Auth (Passwords / Tokens):**
    - Replace display-name login and `X-Account-Id` admin header with hashed passwords + signed session cookies/JWT.

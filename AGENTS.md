@@ -14,6 +14,9 @@ Keep this file concise; consult the deep-dive docs in `docs/` when working on a 
 - **[docs/GAME_SYSTEMS.md](docs/GAME_SYSTEMS.md)** — Complete game-design rules for Cultivation/Cores, Vital Aura, Paper Doll Cycling & Technique Weaving, 3D World & Rolling Terrain, Combat/Tuning Presets, and Multi-Container Inventory + Ground Props.
 - **[docs/SACRED_ARTS_EFFECTS.md](docs/SACRED_ARTS_EFFECTS.md)** — TechniqueEffectCatalog, Life heal/Wither/overflow, WorldFields Burn/Puddle, hazard quench + self-damage, Flip path order, Condensed Stone, Phantom Hands / hauler mobility, `/admin` vs `/admin/players` vs `/admin/npcs`.
 - **[docs/SACRED_VALLEY.md](docs/SACRED_VALLEY.md)** — Clans/schools, zone graph + Seven-Year Festival, day/night teachers, reputation / single primary affiliation, starts & danger gradient, `LearnFromNpc` discovery.
+- **[docs/CHUNK_WORLD.md](docs/CHUNK_WORLD.md)** — Global chunk lattice, silent EdgeLinks, complex polygons, mountain rings, PRs #42–#49 travel history (soft seams superseded).
+- **[docs/ADMIN_MAP.md](docs/ADMIN_MAP.md)** — `/admin/map` Valley Map + `ChunkWorld:*` nudge / walkable / bake / teleport APIs.
+- **[docs/MARS_PLAYTEST.md](docs/MARS_PLAYTEST.md)** — Mars LAN Debug playtest: bind `0.0.0.0:5150`, restart recipe, post-#42–#49 checks.
 - **[docs/MADRA_DENSITY.md](docs/MADRA_DENSITY.md)** — Effective pool = density×madra; cast cost / duration / range stage scaling; large Ruler Copper density gate.
 - **[docs/RUNE_SOULSMITH_COMPANIONS.md](docs/RUNE_SOULSMITH_COMPANIONS.md)** — Flat Runes (U) glyphs + discovery, soulsmith forms/gems/linking, prosthetics, construct pets, selective sacred-beast taming.
 - **[docs/ITEMS_AND_SKILLS.md](docs/ITEMS_AND_SKILLS.md)** — How to extend items (`ActionsJson`), trade skills (`SkillCatalog` / `SkillActionKinds`), labor timers, loot/build tables, and admin `SkillTune:*` overrides.
