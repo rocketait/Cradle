@@ -3,8 +3,9 @@ using Game.Core.Spatial;
 namespace Game.Core.Simulation;
 
 /// <summary>
-/// Places a zone's authored (local) tile/terrain rectangle into the continuous global XY lattice.
+/// Places a zone's authored (local) tile/terrain into the continuous global XY lattice.
 /// FlipScaleX/Y are ±1; Li uses FlipScaleY = -1 so its south tip abuts Floor's south tip.
+/// Ownership is a local polygon when <see cref="LocalPolygon"/> has ≥3 verts; otherwise the AABB.
 /// </summary>
 public sealed record ZonePlacement(
     string ZoneId,
@@ -15,7 +16,8 @@ public sealed record ZonePlacement(
     float LocalMinX,
     float LocalMinY,
     float LocalMaxX,
-    float LocalMaxY)
+    float LocalMaxY,
+    IReadOnlyList<(float X, float Y)>? LocalPolygon = null)
 {
     public float ToGlobalX(float localX) => OriginGX + FlipScaleX * localX;
 
@@ -31,9 +33,25 @@ public sealed record ZonePlacement(
     public int ToGlobalTileY(int localTileY) =>
         (int)MathF.Floor(ToGlobalY(localTileY) + (FlipScaleY < 0f ? -1e-4f : 0f));
 
-    public bool ContainsLocal(float localX, float localY) =>
-        localX >= LocalMinX && localX <= LocalMaxX &&
-        localY >= LocalMinY && localY <= LocalMaxY;
+    public bool HasPolygon => LocalPolygon is { Count: >= 3 };
+
+    public bool ContainsLocal(float localX, float localY)
+    {
+        if (HasPolygon)
+        {
+            // Quick AABB reject, then PIP.
+            if (localX < LocalMinX || localX > LocalMaxX ||
+                localY < LocalMinY || localY > LocalMaxY)
+            {
+                return false;
+            }
+
+            return PolygonMath.Contains(LocalPolygon, localX, localY);
+        }
+
+        return localX >= LocalMinX && localX <= LocalMaxX &&
+               localY >= LocalMinY && localY <= LocalMaxY;
+    }
 
     public bool ContainsGlobal(float globalX, float globalY) =>
         ContainsLocal(ToLocalX(globalX), ToLocalY(globalY));
@@ -58,6 +76,34 @@ public sealed record ZonePlacement(
                 MathF.Min(y0, y1),
                 MathF.Max(x0, x1),
                 MathF.Max(y0, y1));
+        }
+    }
+
+    /// <summary>Global-space polygon ring (same winding as local). Empty when rect-only.</summary>
+    public IReadOnlyList<(float X, float Y)> GlobalPolygon
+    {
+        get
+        {
+            if (!HasPolygon)
+            {
+                var (minX, minY, maxX, maxY) = GlobalAabb;
+                return
+                [
+                    (minX, minY),
+                    (maxX, minY),
+                    (maxX, maxY),
+                    (minX, maxY)
+                ];
+            }
+
+            var ring = new (float X, float Y)[LocalPolygon!.Count];
+            for (var i = 0; i < LocalPolygon.Count; i++)
+            {
+                var (lx, ly) = LocalPolygon[i];
+                ring[i] = (ToGlobalX(lx), ToGlobalY(ly));
+            }
+
+            return ring;
         }
     }
 }
@@ -109,8 +155,8 @@ public sealed record EdgeHeightSample(
 
 /// <summary>
 /// Sacred Valley placements on one global lattice.
-/// Phase 1 clan triangle (Floor origin, Wei N, Li S+flip, Kazan W) is frozen.
-/// Phase 3 seats borders / schools / festival on StubReach pads abutting clan tips — additive only.
+/// Clan triangle origins stay frozen; shapes are non-rectangular polygons that fill former AABB voids.
+/// Mountains (separate seed) form the real impassable borders — not invisible AABB walls.
 /// </summary>
 public static class ZonePlacementCatalog
 {
@@ -127,46 +173,40 @@ public static class ZonePlacementCatalog
     /// <summary>ServerConfigs key for one-time character XY migration to global coords.</summary>
     public const string GlobalPositionsMigratedConfigKey = "GlobalPositionsMigrated";
 
-    private static ZonePlacement Clan(
+    private static ZonePlacement Shaped(
         string zoneId,
         float originGX,
         float originGY,
-        float flipScaleX = 1f,
-        float flipScaleY = 1f) =>
-        new(
+        float flipScaleX,
+        float flipScaleY,
+        params (float X, float Y)[] localPolygon)
+    {
+        var (minX, minY, maxX, maxY) = PolygonMath.Bounds(localPolygon);
+        return new ZonePlacement(
             zoneId,
             originGX,
             originGY,
             flipScaleX,
             flipScaleY,
-            -ClanLocalReach,
-            -ClanLocalReach,
-            ClanLocalReach,
-            ClanLocalReach);
-
-    private static ZonePlacement Stub(string zoneId, float originGX, float originGY) =>
-        new(
-            zoneId,
-            originGX,
-            originGY,
-            1f,
-            1f,
-            -StubLocalReach,
-            -StubLocalReach,
-            StubLocalReach,
-            StubLocalReach);
+            minX,
+            minY,
+            maxX,
+            maxY,
+            localPolygon);
+    }
 
     private static EdgeLink Horizontal(
         string zoneA,
         string zoneB,
         float gy,
         float centerGX,
-        string label) =>
+        string label,
+        float halfWidth = EdgeLinkHalfWidth) =>
         new(
             zoneA,
             zoneB,
-            MinGX: centerGX - EdgeLinkHalfWidth,
-            MaxGX: centerGX + EdgeLinkHalfWidth,
+            MinGX: centerGX - halfWidth,
+            MaxGX: centerGX + halfWidth,
             MinGY: gy,
             MaxGY: gy,
             Label: label);
@@ -176,48 +216,180 @@ public static class ZonePlacementCatalog
         string zoneB,
         float gx,
         float centerGY,
-        string label) =>
+        string label,
+        float halfWidth = EdgeLinkHalfWidth) =>
         new(
             zoneA,
             zoneB,
             MinGX: gx,
             MaxGX: gx,
-            MinGY: centerGY - EdgeLinkHalfWidth,
-            MaxGY: centerGY + EdgeLinkHalfWidth,
+            MinGY: centerGY - halfWidth,
+            MaxGY: centerGY + halfWidth,
             Label: label);
 
     public static IReadOnlyList<ZonePlacement> All { get; } =
     [
-        // --- Phase 1 clan triangle (DO NOT MOVE — Mars playtest / height bake locked) ---
-        Clan(SacredValleyZoneCatalog.Ids.Floor, 0f, 0f),
-        Clan(SacredValleyZoneCatalog.Ids.Wei, 0f, 160f),
-        Clan(SacredValleyZoneCatalog.Ids.Li, 0f, -160f, flipScaleY: -1f),
-        Clan(SacredValleyZoneCatalog.Ids.Kazan, -160f, 0f),
+        // --- Clan triangle origins frozen; polygons fill diagonal voids ---
+        // Floor: crossroads hub + NE/NW lobes into former voids toward Samara/Yoma south faces.
+        Shaped(
+            SacredValleyZoneCatalog.Ids.Floor, 0f, 0f, 1f, 1f,
+            (-80f, -80f),
+            (80f, -80f),
+            (80f, 80f),
+            (110f, 80f),
+            (110f, 120f),
+            (40f, 120f),
+            (40f, 80f),
+            (-40f, 80f),
+            (-40f, 120f),
+            (-110f, 120f),
+            (-110f, 80f),
+            (-80f, 80f)),
 
-        // --- Phase 3: borders abut clan tips; schools sit beyond borders; festival north of Wei ---
-        // Wei east tip (80,160) ← west face of Samara; Heaven's Glory north of Samara.
-        Stub(SacredValleyZoneCatalog.Ids.BorderSamara, 120f, 160f),
-        Stub(SacredValleyZoneCatalog.Ids.HeavensGlory, 120f, 240f),
+        // Wei: clan square + north shoulders toward Festival (borders own east/west pads).
+        Shaped(
+            SacredValleyZoneCatalog.Ids.Wei, 0f, 160f, 1f, 1f,
+            (-80f, -80f),
+            (80f, -80f),
+            (80f, 80f),
+            (40f, 80f),
+            (40f, 110f),
+            (-40f, 110f),
+            (-40f, 80f),
+            (-80f, 80f)),
 
-        // Wei west tip (-80,160) ← east face of Yoma; Fallen Leaf north of Yoma.
-        Stub(SacredValleyZoneCatalog.Ids.BorderYoma, -120f, 160f),
-        Stub(SacredValleyZoneCatalog.Ids.FallenLeaf, -120f, 240f),
+        // Li (FlipY): south tip toward Greatfather; west shoulder toward Venture approach.
+        Shaped(
+            SacredValleyZoneCatalog.Ids.Li, 0f, -160f, 1f, -1f,
+            (-80f, -80f),
+            (80f, -80f),
+            (80f, 80f),
+            (40f, 80f),
+            (40f, 110f),
+            (-40f, 110f),
+            (-40f, 80f),
+            (-80f, 80f),
+            (-80f, 40f),
+            (-110f, 40f),
+            (-110f, -40f),
+            (-80f, -40f)),
 
-        // Li south tip (0,-240) after FlipY ← north face of Greatfather; Holy Wind further south.
-        Stub(SacredValleyZoneCatalog.Ids.BorderGreatfather, 0f, -280f),
-        Stub(SacredValleyZoneCatalog.Ids.HolyWind, 0f, -360f),
+        // Kazan: west clan + north lobe toward Venture.
+        Shaped(
+            SacredValleyZoneCatalog.Ids.Kazan, -160f, 0f, 1f, 1f,
+            (-80f, -80f),
+            (80f, -80f),
+            (80f, 80f),
+            (40f, 80f),
+            (40f, 110f),
+            (-40f, 110f),
+            (-40f, 80f),
+            (-80f, 80f)),
 
-        // Kazan north tip (-160,80) ← south face of Venture; Golden Sword north of Venture.
-        // Placed further west so AABB does not overlap Yoma / Fallen Leaf.
-        Stub(SacredValleyZoneCatalog.Ids.BorderVenture, -200f, 120f),
-        Stub(SacredValleyZoneCatalog.Ids.GoldenSword, -200f, 200f),
+        // --- Borders: irregular pads filling toward clan tips + school approaches ---
+        Shaped(
+            SacredValleyZoneCatalog.Ids.BorderSamara, 120f, 160f, 1f, 1f,
+            (-50f, -60f),
+            (50f, -40f),
+            (50f, 40f),
+            (-40f, 50f),
+            (-50f, 20f),
+            (-50f, -20f)),
 
-        // Wei north tip (0,240) ← south face of Festival (Wei-hosted grounds).
-        // Floor↔Festival remains graph/hub-connected (NE spur too far for one stub pad).
-        Stub(SacredValleyZoneCatalog.Ids.SevenYearFestival, 0f, 280f),
+        Shaped(
+            SacredValleyZoneCatalog.Ids.HeavensGlory, 120f, 240f, 1f, 1f,
+            // Mountain school bowl — stay east of Wei (gx≥88); south neck toward Samara.
+            (-32f, -20f),
+            (-14f, -50f),
+            (18f, -50f),
+            (48f, -20f),
+            (48f, 45f),
+            (20f, 55f),
+            (-14f, 55f),
+            (-32f, 45f)),
 
-        // Legacy basin east of Floor (additive; does not touch clan triangle edges).
-        Stub(SacredValleyZoneCatalog.Ids.Center, 120f, 0f),
+        Shaped(
+            SacredValleyZoneCatalog.Ids.BorderYoma, -120f, 160f, 1f, 1f,
+            // Keep west edge clear of Venture (Venture sits further west).
+            (-35f, -40f),
+            (50f, -60f),
+            (50f, 20f),
+            (40f, 50f),
+            (-35f, 40f)),
+
+        Shaped(
+            SacredValleyZoneCatalog.Ids.FallenLeaf, -120f, 240f, 1f, 1f,
+            // Stay west of Wei (gx≤-88) and east of Golden Sword (gx≥-150).
+            (-28f, -20f),
+            (-14f, -50f),
+            (14f, -50f),
+            (32f, -20f),
+            (32f, 45f),
+            (14f, 55f),
+            (-14f, 55f),
+            (-28f, 45f)),
+
+        Shaped(
+            SacredValleyZoneCatalog.Ids.BorderGreatfather, 0f, -280f, 1f, 1f,
+            (-45f, -40f),
+            (45f, -40f),
+            (50f, 20f),
+            (40f, 55f),
+            (-40f, 55f),
+            (-50f, 20f)),
+
+        Shaped(
+            SacredValleyZoneCatalog.Ids.HolyWind, 0f, -360f, 1f, 1f,
+            (-48f, -20f),
+            (-18f, -50f),
+            (18f, -50f),
+            (48f, -20f),
+            (48f, 45f),
+            (20f, 55f),
+            (-20f, 55f),
+            (-48f, 45f)),
+
+        Shaped(
+            SacredValleyZoneCatalog.Ids.BorderVenture, -200f, 120f, 1f, 1f,
+            // East edge stops short of Yoma (global x ≲ -170).
+            (-45f, -50f),
+            (30f, -55f),
+            (30f, 40f),
+            (-40f, 50f),
+            (-50f, 20f)),
+
+        Shaped(
+            SacredValleyZoneCatalog.Ids.GoldenSword, -200f, 200f, 1f, 1f,
+            // Stay west of Fallen Leaf / Yoma (gx≤-170).
+            (-48f, -20f),
+            (-18f, -50f),
+            (14f, -50f),
+            (28f, -20f),
+            (28f, 45f),
+            (14f, 55f),
+            (-20f, 55f),
+            (-48f, 45f)),
+
+        // Festival: wider south shoulders so Wei north road / procession stays inside ownership.
+        Shaped(
+            SacredValleyZoneCatalog.Ids.SevenYearFestival, 0f, 280f, 1f, 1f,
+            (-50f, -50f),
+            (50f, -50f),
+            (55f, -10f),
+            (45f, 45f),
+            (-45f, 45f),
+            (-55f, -10f)),
+
+        // Center: north/west lobes fill former Floor–Center diagonal voids.
+        Shaped(
+            SacredValleyZoneCatalog.Ids.Center, 120f, 0f, 1f, 1f,
+            (-40f, -40f),
+            (40f, -40f),
+            (40f, 40f),
+            (10f, 70f),
+            (-40f, 70f),
+            (-55f, 40f),
+            (-55f, -20f)),
     ];
 
     private static readonly Dictionary<string, ZonePlacement> ById =
@@ -306,7 +478,25 @@ public static class ZonePlacementCatalog
             SacredValleyZoneCatalog.Ids.SevenYearFestival,
             gy: 240f,
             centerGX: 0f,
-            label: "Wei-Festival"),
+            label: "Wei-Festival",
+            halfWidth: 18f),
+
+        // Floor NE lobe meets Samara south — silent membership for the filled void trail.
+        Horizontal(
+            SacredValleyZoneCatalog.Ids.Floor,
+            SacredValleyZoneCatalog.Ids.BorderSamara,
+            gy: 120f,
+            centerGX: 95f,
+            label: "Floor-Samara",
+            halfWidth: 14f),
+
+        Horizontal(
+            SacredValleyZoneCatalog.Ids.Floor,
+            SacredValleyZoneCatalog.Ids.BorderYoma,
+            gy: 120f,
+            centerGX: -95f,
+            label: "Floor-Yoma",
+            halfWidth: 14f),
 
         Vertical(
             SacredValleyZoneCatalog.Ids.Floor,

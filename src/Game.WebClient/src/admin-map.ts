@@ -248,19 +248,31 @@ function renderMap(): void {
     const toCy = (gy: number) => h - pad - (gy - minY) * scale;
 
     for (const p of map.placements) {
-        const x0 = toCx(p.minGX);
-        const y0 = toCy(p.maxGY);
-        const x1 = toCx(p.maxGX);
-        const y1 = toCy(p.minGY);
         const color = ZONE_COLORS[p.zoneId] ?? "#64748b";
+        const ring = p.polygon && p.polygon.length >= 3
+            ? p.polygon
+            : [
+                { gx: p.minGX, gy: p.minGY },
+                { gx: p.maxGX, gy: p.minGY },
+                { gx: p.maxGX, gy: p.maxGY },
+                { gx: p.minGX, gy: p.maxGY }
+            ];
+        ctx.beginPath();
+        ctx.moveTo(toCx(ring[0].gx), toCy(ring[0].gy));
+        for (let i = 1; i < ring.length; i++) {
+            ctx.lineTo(toCx(ring[i].gx), toCy(ring[i].gy));
+        }
+        ctx.closePath();
         ctx.fillStyle = color + "33";
         ctx.strokeStyle = color;
         ctx.lineWidth = 2;
-        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.fill();
+        ctx.stroke();
+        const labelX = toCx((p.minGX + p.maxGX) * 0.5);
+        const labelY = toCy((p.minGY + p.maxGY) * 0.5);
         ctx.fillStyle = "#e2e8f0";
         ctx.font = "12px ui-sans-serif, system-ui, sans-serif";
-        ctx.fillText(shortZone(p.zoneId), x0 + 6, y0 + 16);
+        ctx.fillText(shortZone(p.zoneId), labelX - 18, labelY);
     }
 
     for (const e of map.edges) {
@@ -308,9 +320,12 @@ function renderMap(): void {
     for (const p of map.placements) {
         const row = document.createElement("div");
         row.className = "craft-row";
+        const polyNote = p.hasPolygon && p.polygon && p.polygon.length >= 3
+            ? ` · polygon ${p.polygon.length} verts`
+            : " · rect";
         row.innerHTML = `<strong>${shortZone(p.zoneId)}</strong>
             <span class="meta">origin (${p.originGX}, ${p.originGY}) flip (${p.flipScaleX}, ${p.flipScaleY})
-            aabb [${p.minGX},${p.minGY}]–[${p.maxGX},${p.maxGY}]</span>`;
+            aabb [${p.minGX},${p.minGY}]–[${p.maxGX},${p.maxGY}]${polyNote}</span>`;
         row.addEventListener("click", () => {
             adminMapZoneSelect.value = p.zoneId;
         });

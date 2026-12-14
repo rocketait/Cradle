@@ -82,6 +82,8 @@ Keep Path identity and lesson outlines in catalogs — personal technique resona
 
 Travel: clan triangle (Wei/Floor/Li/Kazan) uses the **chunk world layer** — zones sit on one global XY lattice (`ZonePlacementCatalog` / `ChunkWorldLayer`); walking across abutting edges silently updates `ZoneId` with **no XY teleport** (`TickEngine.StepZoneMembership`). Hub `TravelToZone` remains for tests/admin (hard TileStream refresh to zone landmark). Tip-only soft-seam remaps are deprecated. Graph edges still gate hub travel.
 
+**Complex zone shapes:** placements use **local polygons** (not only ±80/±40 rectangles) so Wei/Floor/Li/Kazan/borders/schools/festival/Center tessellate without interior AABB voids. Impassable borders are **mountain ring** sculpts (`SacredValleyMountainRingCatalog`, flag `ValleyMountainRingsV1Seeded`) with pass notches at walkable EdgeLinks — schools are enclosed bowls with a south exit. Path network **V3** (`SacredValleyPathNetworkV3Seeded`) adds curved reconnect trails through Floor NE/NW lobes and border approaches. Admin Valley Map draws polygon rings.
+
 Home spawn: `ResolveHomeZoneId(clanId, schoolId)` → school peak if set, else clan lands, else center basin.
 
 ### Seeding

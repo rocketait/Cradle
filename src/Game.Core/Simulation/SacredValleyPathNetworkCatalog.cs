@@ -20,6 +20,11 @@ public static class SacredValleyPathNetworkCatalog
     public const string ContinuousSeedFlag = "SacredValleyPathNetworkV2Seeded";
 
     /// <summary>
+    /// Curved reconnect trails through complex zone polygons (Floor NE lobes, border approaches).
+    /// </summary>
+    public const string ComplexShapesSeedFlag = "SacredValleyPathNetworkV3Seeded";
+
+    /// <summary>
     /// Cardinal corridor tip distance from zone origin (~5 chunks at <see cref="ChunkCoord.ChunkSize"/>).
     /// Clan heart → Floor hub is ~10 chunks of walking including the destination approach.
     /// </summary>
@@ -87,17 +92,21 @@ public static class SacredValleyPathNetworkCatalog
         new(SacredValleyZoneCatalog.Ids.Floor, 1, -10, "→ Li Clan Lands · Dragon River"),
         new(SacredValleyZoneCatalog.Ids.Floor, -10, 1, "→ Kazan Mines · Mount Venture"),
         new(SacredValleyZoneCatalog.Ids.Floor, 10, 1, "→ Samara / Yoma borders"),
+        // Well off the NE/NW lobe roads so Dedup keeps Signpost over StoneFloor.
+        new(SacredValleyZoneCatalog.Ids.Floor, 88, 108, "→ Samara Border trail (NE lobe)"),
+        new(SacredValleyZoneCatalog.Ids.Floor, -88, 108, "→ Yoma Border trail (NW lobe)"),
         new(SacredValleyZoneCatalog.Ids.Floor, 1, 1, "Valley Floor Crossroads — Wei · Li · Kazan"),
 
         // Festival
         new(SacredValleyZoneCatalog.Ids.SevenYearFestival, 8, 1, "→ Wei Clan Lands"),
-        new(SacredValleyZoneCatalog.Ids.SevenYearFestival, 1, -14, "→ Valley Floor"),
+        new(SacredValleyZoneCatalog.Ids.SevenYearFestival, 1, -14, "→ Valley Floor via Wei road"),
 
         // Borders
-        new(SacredValleyZoneCatalog.Ids.BorderYoma, 1, -8, "Yoma Border — Wei ↔ Fallen Leaf"),
-        new(SacredValleyZoneCatalog.Ids.BorderSamara, 1, -8, "Samara Border — Wei ↔ Heaven's Glory"),
-        new(SacredValleyZoneCatalog.Ids.BorderGreatfather, 1, 8, "Greatfather Border — Li ↔ Holy Wind"),
-        new(SacredValleyZoneCatalog.Ids.BorderVenture, 1, 8, "Venture Border — Kazan ↔ Golden Sword · Li link"),
+        // Signs sit off cardinal stub roads and curved reconnects so Dedup keeps Signpost tiles.
+        new(SacredValleyZoneCatalog.Ids.BorderYoma, 4, -6, "Yoma Border — Wei ↔ Fallen Leaf"),
+        new(SacredValleyZoneCatalog.Ids.BorderSamara, 4, -6, "Samara Border — Wei ↔ Heaven's Glory"),
+        new(SacredValleyZoneCatalog.Ids.BorderGreatfather, 4, 6, "Greatfather Border — Li ↔ Holy Wind"),
+        new(SacredValleyZoneCatalog.Ids.BorderVenture, 4, 6, "Venture Border — Kazan ↔ Golden Sword · Li link"),
 
         // Schools (closest-clan approaches)
         new(SacredValleyZoneCatalog.Ids.FallenLeaf, 1, -8, "← Fallen Leaf · Yoma Border → Wei"),
@@ -481,15 +490,22 @@ public static class SacredValleyPathNetworkCatalog
         Add(SacredValleyZoneCatalog.Ids.Li, BuildLiRoads());
         Add(SacredValleyZoneCatalog.Ids.Kazan, BuildKazanRoads());
         Add(SacredValleyZoneCatalog.Ids.Floor, BuildFloorCrossroads());
+        Add(SacredValleyZoneCatalog.Ids.Floor, BuildFloorComplexLobeTrails());
         Add(SacredValleyZoneCatalog.Ids.SevenYearFestival, BuildFestivalRoads());
         Add(SacredValleyZoneCatalog.Ids.BorderYoma, BuildBorderApproaches(SacredValleyZoneCatalog.Ids.BorderYoma));
         Add(SacredValleyZoneCatalog.Ids.BorderSamara, BuildBorderApproaches(SacredValleyZoneCatalog.Ids.BorderSamara));
+        Add(SacredValleyZoneCatalog.Ids.BorderSamara, BuildSamaraComplexTrails());
+        Add(SacredValleyZoneCatalog.Ids.BorderYoma, BuildYomaComplexTrails());
         Add(SacredValleyZoneCatalog.Ids.BorderGreatfather, BuildBorderApproaches(SacredValleyZoneCatalog.Ids.BorderGreatfather));
         Add(SacredValleyZoneCatalog.Ids.BorderVenture, BuildBorderApproaches(SacredValleyZoneCatalog.Ids.BorderVenture));
+        Add(SacredValleyZoneCatalog.Ids.BorderVenture, BuildVentureComplexTrails());
         Add(SacredValleyZoneCatalog.Ids.FallenLeaf, BuildSchoolApproach(SacredValleyZoneCatalog.Ids.FallenLeaf));
         Add(SacredValleyZoneCatalog.Ids.HeavensGlory, BuildSchoolApproach(SacredValleyZoneCatalog.Ids.HeavensGlory));
         Add(SacredValleyZoneCatalog.Ids.HolyWind, BuildSchoolApproach(SacredValleyZoneCatalog.Ids.HolyWind));
         Add(SacredValleyZoneCatalog.Ids.GoldenSword, BuildSchoolApproach(SacredValleyZoneCatalog.Ids.GoldenSword));
+        Add(SacredValleyZoneCatalog.Ids.Wei, BuildWeiComplexShoulderTrails());
+        Add(SacredValleyZoneCatalog.Ids.Li, BuildLiComplexWestTrail());
+        Add(SacredValleyZoneCatalog.Ids.Kazan, BuildKazanComplexNorthTrail());
 
         // Signs + sparse roadside interest last (skip occupied XY).
         foreach (var sign in Signs)
@@ -591,6 +607,79 @@ public static class SacredValleyPathNetworkCatalog
         Diag(list, zone, 2, -2, 8, -8);
         // NE spur toward Festival (does not steal the east arm tip).
         Diag(list, zone, 10, 10, StubReach, StubReach);
+        return list;
+    }
+
+    /// <summary>Curved trails through Floor NE/NW lobes that fill former AABB voids toward borders.</summary>
+    private static IReadOnlyList<WorldTile> BuildFloorComplexLobeTrails()
+    {
+        var list = new List<WorldTile>();
+        const string zone = SacredValleyZoneCatalog.Ids.Floor;
+        // NE lobe: hub → Samara south face (gx≈95, gy≈120).
+        Curve(list, zone, 20, 20, 70, 55, 95, 118);
+        Polyline(list, zone, (95, 118), (100, 120), (105, 118));
+        // NW lobe → Yoma.
+        Curve(list, zone, -20, 20, -70, 55, -95, 118);
+        Polyline(list, zone, (-95, 118), (-100, 120), (-105, 118));
+        return list;
+    }
+
+    private static IReadOnlyList<WorldTile> BuildSamaraComplexTrails()
+    {
+        var list = new List<WorldTile>();
+        const string zone = SacredValleyZoneCatalog.Ids.BorderSamara;
+        // Local: meet Floor at south-west, curve up to school road.
+        Curve(list, zone, -45, -55, -20, -20, 0, -8);
+        Curve(list, zone, 0, 8, 8, 25, 0, StubReach);
+        return list;
+    }
+
+    private static IReadOnlyList<WorldTile> BuildYomaComplexTrails()
+    {
+        var list = new List<WorldTile>();
+        const string zone = SacredValleyZoneCatalog.Ids.BorderYoma;
+        Curve(list, zone, 45, -55, 20, -20, 0, -8);
+        Curve(list, zone, 0, 8, -8, 25, 0, StubReach);
+        return list;
+    }
+
+    private static IReadOnlyList<WorldTile> BuildVentureComplexTrails()
+    {
+        var list = new List<WorldTile>();
+        const string zone = SacredValleyZoneCatalog.Ids.BorderVenture;
+        // South toward Kazan tip + east hint toward Li graph link (still membership via Kazan).
+        Curve(list, zone, 40, -50, 20, -20, 0, -8);
+        Curve(list, zone, 48, 0, 30, 10, 8, 8);
+        return list;
+    }
+
+    private static IReadOnlyList<WorldTile> BuildWeiComplexShoulderTrails()
+    {
+        var list = new List<WorldTile>();
+        const string zone = SacredValleyZoneCatalog.Ids.Wei;
+        // Soft S-curves along existing cardinal spokes (still 1-wide — net care); tips stay at ±80.
+        Curve(list, zone, 20, 4, 48, 10, CorridorReach, 0);
+        Curve(list, zone, -20, 4, -48, 10, -CorridorReach, 0);
+        // North shoulders toward Festival widened entrance.
+        Curve(list, zone, 6, 40, 18, 70, 12, CorridorReach);
+        Curve(list, zone, -6, 40, -18, 70, -12, CorridorReach);
+        return list;
+    }
+
+    private static IReadOnlyList<WorldTile> BuildLiComplexWestTrail()
+    {
+        var list = new List<WorldTile>();
+        const string zone = SacredValleyZoneCatalog.Ids.Li;
+        Curve(list, zone, -20, 4, -55, 15, -95, 0);
+        return list;
+    }
+
+    private static IReadOnlyList<WorldTile> BuildKazanComplexNorthTrail()
+    {
+        var list = new List<WorldTile>();
+        const string zone = SacredValleyZoneCatalog.Ids.Kazan;
+        Curve(list, zone, 4, 30, 15, 70, 0, CorridorReach);
+        Curve(list, zone, -10, 40, -25, 75, -20, 100);
         return list;
     }
 
@@ -788,6 +877,55 @@ public static class SacredValleyPathNetworkCatalog
             var x = x0 + (int)MathF.Round((x1 - x0) * (i / (float)steps));
             var y = y0 + (int)MathF.Round((y1 - y0) * (i / (float)steps));
             list.Add(MakeFloor(zoneId, x, y));
+        }
+    }
+
+    /// <summary>Quadratic Bezier trail (curved reconnects through complex zone lobes).</summary>
+    private static void Curve(
+        List<WorldTile> list,
+        string zoneId,
+        int x0,
+        int y0,
+        int cx,
+        int cy,
+        int x1,
+        int y1)
+    {
+        var steps = Math.Max(
+            Math.Max(Math.Abs(x1 - x0), Math.Abs(y1 - y0)),
+            Math.Max(Math.Abs(cx - x0), Math.Abs(cy - y0))) + 4;
+        steps = Math.Clamp(steps, 8, 160);
+        var prevX = x0;
+        var prevY = y0;
+        list.Add(MakeFloor(zoneId, x0, y0));
+        for (var i = 1; i <= steps; i++)
+        {
+            var t = i / (float)steps;
+            var u = 1f - t;
+            var x = (int)MathF.Round(u * u * x0 + 2f * u * t * cx + t * t * x1);
+            var y = (int)MathF.Round(u * u * y0 + 2f * u * t * cy + t * t * y1);
+            if (x == prevX && y == prevY)
+            {
+                continue;
+            }
+
+            // Fill gaps so the curve stays contiguous for walking.
+            Diag(list, zoneId, prevX, prevY, x, y);
+            prevX = x;
+            prevY = y;
+        }
+    }
+
+    private static void Polyline(List<WorldTile> list, string zoneId, params (int X, int Y)[] points)
+    {
+        if (points.Length == 0)
+        {
+            return;
+        }
+
+        for (var i = 1; i < points.Length; i++)
+        {
+            Diag(list, zoneId, points[i - 1].X, points[i - 1].Y, points[i].X, points[i].Y);
         }
     }
 
