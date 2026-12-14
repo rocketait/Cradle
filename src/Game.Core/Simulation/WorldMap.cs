@@ -1091,8 +1091,8 @@ public sealed class WorldMap
             !placeA.ContainsLocal(lxA, lyA + 0.01f) &&
             !placeA.ContainsLocal(lxA, lyA - 0.01f))
         {
-            if (MathF.Abs(lxA) > ZonePlacementCatalog.ClanLocalReach + 1.5f ||
-                MathF.Abs(lyA) > ZonePlacementCatalog.ClanLocalReach + 1.5f)
+            if (MathF.Abs(lxA) > placeA.LocalReach + 1.5f ||
+                MathF.Abs(lyA) > placeA.LocalReach + 1.5f)
             {
                 return;
             }

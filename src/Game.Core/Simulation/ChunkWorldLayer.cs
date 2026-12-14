@@ -10,7 +10,8 @@ public sealed class ChunkWorldLayer
 {
     public IReadOnlyList<ZonePlacement> Placements => ZonePlacementCatalog.All;
 
-    public IReadOnlyList<EdgeLink> EdgeLinks => ZonePlacementCatalog.ClanTriangleEdges;
+    /// <summary>Clan triangle + rest-of-Valley edge links (admin map + silent membership + height bake).</summary>
+    public IReadOnlyList<EdgeLink> EdgeLinks => ZonePlacementCatalog.AllEdges;
 
     public bool TryGetPlacement(string? zoneId, out ZonePlacement placement) =>
         ZonePlacementCatalog.TryGet(zoneId, out placement);
@@ -32,6 +33,7 @@ public sealed class ChunkWorldLayer
     /// <summary>
     /// Resolves zone membership underfoot. Clan triangle tip lines are exclusive:
     /// Floor owns gx/gy = ±80 inclusive; Wei gy&gt;80; Li gy&lt;-80; Kazan gx&lt;-80.
+    /// Stub pads use exclusive inequalities on the clan-facing seam so shared AABB edges have one owner.
     /// </summary>
     public string? ResolveZone(float globalX, float globalY)
     {
@@ -62,23 +64,96 @@ public sealed class ChunkWorldLayer
             return floor.ZoneId;
         }
 
-        foreach (var placement in Placements)
+        // Stub pads beyond clan tips. Exclusive inequalities keep seam lines on the clan/border owner.
+        if (TryStub(SacredValleyZoneCatalog.Ids.BorderSamara, globalX, globalY, gxMinExclusive: 80f) is { } samara)
         {
-            if (string.Equals(placement.ZoneId, SacredValleyZoneCatalog.Ids.Wei, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(placement.ZoneId, SacredValleyZoneCatalog.Ids.Li, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(placement.ZoneId, SacredValleyZoneCatalog.Ids.Kazan, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(placement.ZoneId, SacredValleyZoneCatalog.Ids.Floor, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
+            return samara;
+        }
 
-            if (placement.ContainsGlobal(globalX, globalY))
-            {
-                return placement.ZoneId;
-            }
+        if (TryStub(SacredValleyZoneCatalog.Ids.BorderYoma, globalX, globalY, gxMaxExclusive: -80f) is { } yoma)
+        {
+            return yoma;
+        }
+
+        if (TryStub(SacredValleyZoneCatalog.Ids.BorderGreatfather, globalX, globalY, gyMaxExclusive: -240f) is { } greatfather)
+        {
+            return greatfather;
+        }
+
+        if (TryStub(SacredValleyZoneCatalog.Ids.BorderVenture, globalX, globalY, gyMinExclusive: 80f) is { } venture)
+        {
+            return venture;
+        }
+
+        if (TryStub(SacredValleyZoneCatalog.Ids.HeavensGlory, globalX, globalY, gyMinExclusive: 200f) is { } hg)
+        {
+            return hg;
+        }
+
+        if (TryStub(SacredValleyZoneCatalog.Ids.FallenLeaf, globalX, globalY, gyMinExclusive: 200f) is { } fl)
+        {
+            return fl;
+        }
+
+        if (TryStub(SacredValleyZoneCatalog.Ids.HolyWind, globalX, globalY, gyMaxExclusive: -320f) is { } hw)
+        {
+            return hw;
+        }
+
+        if (TryStub(SacredValleyZoneCatalog.Ids.GoldenSword, globalX, globalY, gyMinExclusive: 160f) is { } gs)
+        {
+            return gs;
+        }
+
+        if (TryStub(SacredValleyZoneCatalog.Ids.SevenYearFestival, globalX, globalY, gyMinExclusive: 240f) is { } festival)
+        {
+            return festival;
+        }
+
+        if (TryStub(SacredValleyZoneCatalog.Ids.Center, globalX, globalY, gxMinExclusive: 80f) is { } center)
+        {
+            return center;
         }
 
         return null;
+    }
+
+    private static string? TryStub(
+        string zoneId,
+        float globalX,
+        float globalY,
+        float? gxMinExclusive = null,
+        float? gxMaxExclusive = null,
+        float? gyMinExclusive = null,
+        float? gyMaxExclusive = null)
+    {
+        if (!ZonePlacementCatalog.TryGet(zoneId, out var placement) ||
+            !placement.ContainsGlobal(globalX, globalY))
+        {
+            return null;
+        }
+
+        if (gxMinExclusive is float minX && globalX <= minX)
+        {
+            return null;
+        }
+
+        if (gxMaxExclusive is float maxX && globalX >= maxX)
+        {
+            return null;
+        }
+
+        if (gyMinExclusive is float minY && globalY <= minY)
+        {
+            return null;
+        }
+
+        if (gyMaxExclusive is float maxY && globalY >= maxY)
+        {
+            return null;
+        }
+
+        return placement.ZoneId;
     }
 
     public bool AllowsSilentMembership(string? fromZoneId, string? toZoneId)
@@ -93,21 +168,7 @@ public sealed class ChunkWorldLayer
             return true;
         }
 
-        foreach (var link in EdgeLinks)
-        {
-            var ab =
-                string.Equals(link.ZoneA, fromZoneId, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(link.ZoneB, toZoneId, StringComparison.OrdinalIgnoreCase);
-            var ba =
-                string.Equals(link.ZoneB, fromZoneId, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(link.ZoneA, toZoneId, StringComparison.OrdinalIgnoreCase);
-            if (ab || ba)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return ZonePlacementCatalog.AreEdgeLinked(fromZoneId, toZoneId);
     }
 
     public IReadOnlyList<ChunkCoord> GetChunksNear(ChunkCoord center, int radius = 1)

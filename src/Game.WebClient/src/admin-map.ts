@@ -66,7 +66,16 @@ const ZONE_COLORS: Record<string, string> = {
     SacredValley_Wei: "#60a5fa",
     SacredValley_Li: "#f472b6",
     SacredValley_Kazan: "#fbbf24",
-    StartingValley_Center: "#94a3b8"
+    StartingValley_Center: "#94a3b8",
+    SacredValley_SevenYearFestival: "#e2e8f0",
+    SacredValley_Border_Samara: "#fcd34d",
+    SacredValley_Border_Yoma: "#86efac",
+    SacredValley_Border_Greatfather: "#c4b5fd",
+    SacredValley_Border_Venture: "#fdba74",
+    SacredValley_HeavensGlory: "#fde68a",
+    SacredValley_FallenLeaf: "#6ee7b7",
+    SacredValley_HolyWind: "#a5b4fc",
+    SacredValley_GoldenSword: "#fca5a5"
 };
 
 function shortZone(zoneId: string): string {

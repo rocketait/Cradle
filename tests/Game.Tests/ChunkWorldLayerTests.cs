@@ -27,25 +27,58 @@ public sealed class ChunkWorldLayerTests
     }
 
     [Fact]
-    public void Placements_OtherZonesAreNonOverlappingIslands()
+    public void Placements_RestOfValleyStubOrigins_AbutClanTips()
+    {
+        var samara = ZonePlacementCatalog.Get(SacredValleyZoneCatalog.Ids.BorderSamara);
+        var yoma = ZonePlacementCatalog.Get(SacredValleyZoneCatalog.Ids.BorderYoma);
+        var festival = ZonePlacementCatalog.Get(SacredValleyZoneCatalog.Ids.SevenYearFestival);
+        var greatfather = ZonePlacementCatalog.Get(SacredValleyZoneCatalog.Ids.BorderGreatfather);
+        var venture = ZonePlacementCatalog.Get(SacredValleyZoneCatalog.Ids.BorderVenture);
+        var hg = ZonePlacementCatalog.Get(SacredValleyZoneCatalog.Ids.HeavensGlory);
+        var fl = ZonePlacementCatalog.Get(SacredValleyZoneCatalog.Ids.FallenLeaf);
+        var hw = ZonePlacementCatalog.Get(SacredValleyZoneCatalog.Ids.HolyWind);
+        var gs = ZonePlacementCatalog.Get(SacredValleyZoneCatalog.Ids.GoldenSword);
+
+        Assert.Equal(120f, samara.OriginGX);
+        Assert.Equal(160f, samara.OriginGY);
+        Assert.Equal(ZonePlacementCatalog.StubLocalReach, samara.LocalReach);
+        Assert.Equal(-120f, yoma.OriginGX);
+        Assert.Equal(160f, yoma.OriginGY);
+        Assert.Equal(0f, festival.OriginGX);
+        Assert.Equal(280f, festival.OriginGY);
+        Assert.Equal(0f, greatfather.OriginGX);
+        Assert.Equal(-280f, greatfather.OriginGY);
+        Assert.Equal(-200f, venture.OriginGX);
+        Assert.Equal(120f, venture.OriginGY);
+
+        // School peaks sit beyond their borders.
+        Assert.Equal(240f, hg.OriginGY);
+        Assert.Equal(240f, fl.OriginGY);
+        Assert.Equal(-360f, hw.OriginGY);
+        Assert.Equal(200f, gs.OriginGY);
+    }
+
+    [Fact]
+    public void Placements_NonLinkedZonesDoNotOverlapInteriors()
     {
         var placements = ZonePlacementCatalog.All;
         for (var i = 0; i < placements.Count; i++)
         {
             for (var j = i + 1; j < placements.Count; j++)
             {
-                var a = placements[i].GlobalAabb;
-                var b = placements[j].GlobalAabb;
-                var overlapX = a.MinX <= b.MaxX && b.MinX <= a.MaxX;
-                var overlapY = a.MinY <= b.MaxY && b.MinY <= a.MaxY;
-                // Shared abutment edges of the clan triangle may touch but must not overlap interiors.
-                if (IsClanPair(placements[i].ZoneId, placements[j].ZoneId))
+                var a = placements[i];
+                var b = placements[j];
+                if (ZonePlacementCatalog.AreEdgeLinked(a.ZoneId, b.ZoneId) ||
+                    IsClanPair(a.ZoneId, b.ZoneId))
                 {
                     continue;
                 }
 
-                Assert.False(overlapX && overlapY,
-                    $"{placements[i].ZoneId} overlaps {placements[j].ZoneId}");
+                var aa = a.GlobalAabb;
+                var bb = b.GlobalAabb;
+                var overlapX = aa.MinX < bb.MaxX && bb.MinX < aa.MaxX;
+                var overlapY = aa.MinY < bb.MaxY && bb.MinY < aa.MaxY;
+                Assert.False(overlapX && overlapY, $"{a.ZoneId} overlaps {b.ZoneId}");
             }
         }
     }
@@ -64,7 +97,34 @@ public sealed class ChunkWorldLayerTests
     }
 
     [Fact]
-    public void AllowsSilentMembership_ClanTriangleEdgesOnly()
+    public void ResolveZone_StubPadsBeyondClanTips()
+    {
+        var layer = new ChunkWorldLayer();
+        Assert.Equal(SacredValleyZoneCatalog.Ids.BorderSamara, layer.ResolveZone(81f, 160f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, layer.ResolveZone(80f, 160f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.HeavensGlory, layer.ResolveZone(120f, 201f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.BorderSamara, layer.ResolveZone(120f, 200f));
+
+        Assert.Equal(SacredValleyZoneCatalog.Ids.BorderYoma, layer.ResolveZone(-81f, 160f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.FallenLeaf, layer.ResolveZone(-120f, 201f));
+
+        Assert.Equal(SacredValleyZoneCatalog.Ids.SevenYearFestival, layer.ResolveZone(0f, 241f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, layer.ResolveZone(0f, 240f));
+
+        Assert.Equal(SacredValleyZoneCatalog.Ids.BorderGreatfather, layer.ResolveZone(0f, -241f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Li, layer.ResolveZone(0f, -240f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.HolyWind, layer.ResolveZone(0f, -321f));
+
+        Assert.Equal(SacredValleyZoneCatalog.Ids.BorderVenture, layer.ResolveZone(-200f, 81f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Kazan, layer.ResolveZone(-200f, 80f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.GoldenSword, layer.ResolveZone(-200f, 161f));
+
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Center, layer.ResolveZone(81f, 0f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, layer.ResolveZone(80f, 0f));
+    }
+
+    [Fact]
+    public void AllowsSilentMembership_ClanAndRestOfValleyEdges()
     {
         var layer = new ChunkWorldLayer();
         Assert.True(layer.AllowsSilentMembership(
@@ -79,6 +139,43 @@ public sealed class ChunkWorldLayerTests
         Assert.False(layer.AllowsSilentMembership(
             SacredValleyZoneCatalog.Ids.Wei,
             SacredValleyZoneCatalog.Ids.Li));
+
+        Assert.True(layer.AllowsSilentMembership(
+            SacredValleyZoneCatalog.Ids.Wei,
+            SacredValleyZoneCatalog.Ids.BorderSamara));
+        Assert.True(layer.AllowsSilentMembership(
+            SacredValleyZoneCatalog.Ids.BorderSamara,
+            SacredValleyZoneCatalog.Ids.HeavensGlory));
+        Assert.True(layer.AllowsSilentMembership(
+            SacredValleyZoneCatalog.Ids.Wei,
+            SacredValleyZoneCatalog.Ids.SevenYearFestival));
+        Assert.True(layer.AllowsSilentMembership(
+            SacredValleyZoneCatalog.Ids.Li,
+            SacredValleyZoneCatalog.Ids.BorderGreatfather));
+        Assert.True(layer.AllowsSilentMembership(
+            SacredValleyZoneCatalog.Ids.Kazan,
+            SacredValleyZoneCatalog.Ids.BorderVenture));
+        Assert.False(layer.AllowsSilentMembership(
+            SacredValleyZoneCatalog.Ids.Floor,
+            SacredValleyZoneCatalog.Ids.SevenYearFestival));
+        Assert.False(layer.AllowsSilentMembership(
+            SacredValleyZoneCatalog.Ids.Li,
+            SacredValleyZoneCatalog.Ids.BorderVenture));
+    }
+
+    [Fact]
+    public void EdgeLinks_RestOfValleyVisibleAlongsideClanTriangle()
+    {
+        var layer = new ChunkWorldLayer();
+        Assert.Equal(
+            ZonePlacementCatalog.ClanTriangleEdges.Count + ZonePlacementCatalog.RestOfValleyEdges.Count,
+            layer.EdgeLinks.Count);
+        Assert.Contains(layer.EdgeLinks, e => e.Label == "Wei-Floor");
+        Assert.Contains(layer.EdgeLinks, e => e.Label == "Wei-Samara");
+        Assert.Contains(layer.EdgeLinks, e => e.Label == "Wei-Festival");
+        Assert.Contains(layer.EdgeLinks, e => e.Label == "Samara-HeavensGlory");
+        Assert.Contains(layer.EdgeLinks, e => e.Label == "Li-Greatfather");
+        Assert.Contains(layer.EdgeLinks, e => e.Label == "Kazan-Venture");
     }
 
     [Fact]
@@ -87,7 +184,7 @@ public sealed class ChunkWorldLayerTests
         var layer = new ChunkWorldLayer();
         var (gx, gy) = layer.ToGlobal(SacredValleyZoneCatalog.Ids.Li, 3f, -40f);
         Assert.Equal(3f, gx, 3);
-        Assert.Equal(-120f, gy, 3); // -160 - (-40) wait: -160 + (-1)*(-40) = -160+40 = -120
+        Assert.Equal(-120f, gy, 3); // -160 + (-1)*(-40) = -120
         var (lx, ly) = layer.ToLocal(SacredValleyZoneCatalog.Ids.Li, gx, gy);
         Assert.Equal(3f, lx, 3);
         Assert.Equal(-40f, ly, 3);
@@ -121,6 +218,23 @@ public sealed class ChunkWorldLayerTests
     }
 
     [Fact]
+    public void BakeEdgeHeights_RestOfValleyLinksWithinHalfStep()
+    {
+        var map = new WorldMap();
+        var layer = new ChunkWorldLayer();
+        map.BindChunkWorld(layer);
+
+        // Divergent heights on Wei↔Samara and Samara↔HeavensGlory seams.
+        map.SetTerrainVertex(SacredValleyZoneCatalog.Ids.Wei, 80, 0, 1.2f);
+        map.SetTerrainVertex(SacredValleyZoneCatalog.Ids.BorderSamara, -40, 0, -0.8f);
+        map.SetTerrainVertex(SacredValleyZoneCatalog.Ids.BorderSamara, 0, 40, 0.9f);
+        map.SetTerrainVertex(SacredValleyZoneCatalog.Ids.HeavensGlory, 0, -40, -0.4f);
+
+        map.BakeClanEdgeHeights();
+        Assert.True(map.MaxClanEdgeHeightDelta() <= WorldMap.MaxStepHeight / 2f + 0.001f);
+    }
+
+    [Fact]
     public void GetChunkOwner_MatchesResolveZoneAtChunkCenter()
     {
         var layer = new ChunkWorldLayer();
@@ -128,6 +242,8 @@ public sealed class ChunkWorldLayerTests
         Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, layer.GetChunkOwner(floorChunk));
         var weiChunk = ChunkCoord.FromPosition(0.5f, 100.5f);
         Assert.Equal(SacredValleyZoneCatalog.Ids.Wei, layer.GetChunkOwner(weiChunk));
+        var samaraChunk = ChunkCoord.FromPosition(100.5f, 160.5f);
+        Assert.Equal(SacredValleyZoneCatalog.Ids.BorderSamara, layer.GetChunkOwner(samaraChunk));
     }
 
     private static bool IsClanPair(string a, string b)

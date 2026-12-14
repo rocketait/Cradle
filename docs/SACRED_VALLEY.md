@@ -218,7 +218,7 @@ Add technique/cycling id to the teacher’s lists; gate with a lesson quest that
 
 ## 10. Path network attach points (visual → continuous edges)
 
-Within-zone roads run to corridor tips (`CorridorReach` / `StubReach`) so stone paths meet abutting zone edges in global space. Phase 1 placements: Floor at global origin; Wei origin `(0,160)`; Li `(0,-160)` with Y flip; Kazan `(-160,0)`. Crossing is allowed **anywhere along** recorded `EdgeLink` abutments (not tip portals). Edge heights are baked so Wei/Floor/Li/Kazan seams stay step-safe. Hub/admin `TravelToZone` still hard-replaces geometry. Admin **Valley Map** (`/admin/map`) shows placements + edge links (read-only). The HUD travel dropdown stays hidden — follow the stone roads.
+Within-zone roads run to corridor tips (`CorridorReach` / `StubReach`) so stone paths meet abutting zone edges in global space. Phase 1 clan triangle (frozen): Floor at global origin; Wei origin `(0,160)`; Li `(0,-160)` with Y flip; Kazan `(-160,0)`. Phase 3 rest-of-Valley stub pads (`StubLocalReach=40`): Samara/Yoma east/west of Wei; Greatfather south of Li; Venture north-west of Kazan; schools beyond their borders; Festival north of Wei; Center east of Floor. Crossing is allowed **anywhere along** recorded `EdgeLink` abutments (not tip portals). Edge heights are baked across clan + stub seams. Floor↔Festival and Li↔Venture stay graph/hub-connected (too far for one stub pad). Hub/admin `TravelToZone` still hard-replaces geometry. Admin **Valley Map** (`/admin/map`) shows all placements + edge links (read-only). The HUD travel dropdown stays hidden — follow the stone roads.
 
 | Zone | Key roads | Handoff tips | Signs / travelers |
 | --- | --- | --- | --- |
