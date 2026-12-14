@@ -3,6 +3,7 @@ import {
     ActiveSessionDto,
     AffiliationsResponse,
     AuraFieldSpawnResult,
+    ChunkWorldMapDto,
     GameTuningDto,
     NpcAdminStateDto,
     PlayerCharacterDto,
@@ -494,4 +495,11 @@ export async function adminResetNpcDefaults(
         body: "{}"
     });
     return parseJsonOrThrow<{ message: string; state: NpcAdminStateDto }>(response);
+}
+
+export async function adminGetChunkWorld(adminAccountId: string): Promise<ChunkWorldMapDto> {
+    const response = await fetch("/api/admin/chunk-world", {
+        headers: adminHeaders(adminAccountId)
+    });
+    return parseJsonOrThrow<ChunkWorldMapDto>(response);
 }

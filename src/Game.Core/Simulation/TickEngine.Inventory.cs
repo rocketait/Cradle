@@ -125,6 +125,7 @@ public sealed partial class TickEngine
             foreach (var c in containers)
             {
                 var copy = c.Clone();
+                PromoteContainerToGlobalLocked(copy);
                 _worldContainers[copy.Id] = copy;
                 SyncGroundItemAuraLocked(copy);
                 SyncLivestockAuraLocked(copy);
@@ -138,6 +139,7 @@ public sealed partial class TickEngine
         lock (_simLock)
         {
             var copy = container.Clone();
+            PromoteContainerToGlobalLocked(copy);
             _worldContainers[copy.Id] = copy;
             SyncGroundItemAuraLocked(copy);
             SyncLivestockAuraLocked(copy);
@@ -1465,7 +1467,7 @@ public sealed partial class TickEngine
                                        ?? PhysicalDamageTypes.Slash;
                     var meleePower = PlayerStatRules.ResolveMeleePowerMultiplier(ch, physicalType, _tuning);
                     var (clippedRange, hitTile, hitTerrain, impactX, impactY) =
-                        _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, action.Range);
+                        TraceRayImpactGlobalLocked(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, action.Range);
                     ApplyRaySkillDamageLocked(
                         player,
                         core,
@@ -1614,7 +1616,7 @@ public sealed partial class TickEngine
                 case ItemActionKinds.Mine:
                 {
                     var (clippedRange, hitTile, hitTerrain, impactX, impactY) =
-                        _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, action.Range);
+                        TraceRayImpactGlobalLocked(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, action.Range);
                     ApplyRaySkillDamageLocked(
                         player,
                         core,
@@ -1638,7 +1640,7 @@ public sealed partial class TickEngine
                 case ItemActionKinds.Chop:
                 {
                     var (clippedRange, hitTile, hitTerrain, impactX, impactY) =
-                        _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, action.Range);
+                        TraceRayImpactGlobalLocked(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, action.Range);
                     var woodTarget = hitTile is not null &&
                                      CombatRules.GetTileMaterial(hitTile.TileType) == DamageTargetMaterial.Wood;
                     ApplyRaySkillDamageLocked(
@@ -2434,7 +2436,7 @@ public sealed partial class TickEngine
             var fy = dirLen > 0.001f ? player.FacingY / dirLen : 1f;
             var targetX = ch.X + fx * 0.95f;
             var targetY = ch.Y + fy * 0.95f;
-            var (placeX, placeY, placeZ) = _worldMap.ResolveMovement(ch.ZoneId, ch.X, ch.Y, ch.Z, targetX, targetY);
+            var (placeX, placeY, placeZ) = _worldMap.ResolveMovementGlobal(ch.X, ch.Y, ch.Z, targetX, targetY);
 
             var now = DateTime.UtcNow;
             source.UpdatedAt = now;
@@ -2721,7 +2723,7 @@ public sealed partial class TickEngine
         }
 
         var zoneId = string.IsNullOrWhiteSpace(container.ZoneId) ? "StartingValley_Center" : container.ZoneId;
-        var relativeZ = container.Z - _worldMap.GetTerrainHeight(zoneId, container.X, container.Y);
+        var relativeZ = container.Z - _worldMap.GetTerrainHeightGlobal(container.X, container.Y);
         var stackBoost = 1f + MathF.Min(1.5f, MathF.Log2(Math.Max(1, item.Quantity)) * 0.25f);
         var strength = def.EmittedAuraStrength * stackBoost;
 
@@ -2865,7 +2867,7 @@ public sealed partial class TickEngine
             var mobility = HaulerMobility.Resolve(container);
 
             // Default Cart/Mule wait outside elevated floors; ClimbingRam / Phantom Hands may follow upstairs.
-            var ownerGroundZ = _worldMap.GetTerrainHeight(ch.ZoneId, ch.X, ch.Y);
+            var ownerGroundZ = _worldMap.GetTerrainHeightGlobal(ch.X, ch.Y);
             if (!mobility.CanFollowOntoElevatedSurfaces &&
                 MathF.Abs(ch.Z - ownerGroundZ) > mobility.MaxOwnerElevationGap &&
                 dist <= 4.5f)
@@ -2881,15 +2883,14 @@ public sealed partial class TickEngine
 
             var targetX = container.X + (dx / dist) * stepDist;
             var targetY = container.Y + (dy / dist) * stepDist;
-            var (resolvedX, resolvedY, resolvedZ) = _worldMap.ResolveMovement(
-                container.ZoneId!,
+            var (resolvedX, resolvedY, resolvedZ) = _worldMap.ResolveMovementGlobal(
                 container.X,
                 container.Y,
                 container.Z,
                 targetX,
                 targetY);
 
-            var resolvedGroundZ = _worldMap.GetTerrainHeight(container.ZoneId!, resolvedX, resolvedY);
+            var resolvedGroundZ = _worldMap.GetTerrainHeightGlobal(resolvedX, resolvedY);
             var elevatedStep = MathF.Abs(resolvedZ - resolvedGroundZ) > 0.35f;
             // Today elevated == stairs/upper floors. Profiles with CanFollowOntoElevatedSurfaces
             // (Phantom Hands, future Climbing Ram) may follow; Cart/Mule wait outside.
@@ -2946,6 +2947,22 @@ public sealed partial class TickEngine
         return enc;
     }
 
+
+    private void PromoteContainerToGlobalLocked(InventoryContainer container)
+    {
+        if (string.IsNullOrWhiteSpace(container.ZoneId) ||
+            !_chunkWorld.TryGetPlacement(container.ZoneId, out var placement))
+        {
+            return;
+        }
+
+        if (placement.ContainsLocal(container.X, container.Y))
+        {
+            container.X = placement.ToGlobalX(container.X);
+            container.Y = placement.ToGlobalY(container.Y);
+        }
+    }
+
     private IReadOnlyList<WorldContainerSnapshot> GetVisibleWorldContainersLocked(SimulatedPlayer viewer, int chunkRadius)
     {
         if (_worldContainers.Count == 0)
@@ -2954,11 +2971,10 @@ public sealed partial class TickEngine
         }
 
         var results = new List<WorldContainerSnapshot>();
-        var zoneId = viewer.Character.ZoneId;
 
         foreach (var c in _worldContainers.Values)
         {
-            if (c.IsPrivate || !string.Equals(c.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase))
+            if (c.IsPrivate)
             {
                 continue;
             }
@@ -3549,7 +3565,7 @@ public sealed partial class TickEngine
         var fy = dirLen > 0.001f ? player.FacingY / dirLen : 1f;
         var aimX = ch.X + fx * 1.05f;
         var aimY = ch.Y + fy * 1.05f;
-        var (placeX, placeY, placeZ) = _worldMap.ResolveMovement(ch.ZoneId, ch.X, ch.Y, ch.Z, aimX, aimY);
+        var (placeX, placeY, placeZ) = _worldMap.ResolveMovementGlobal(ch.X, ch.Y, ch.Z, aimX, aimY);
         var tileX = (int)MathF.Floor(placeX);
         var tileY = (int)MathF.Floor(placeY);
         var tileZ = WorldTileTypes.SnapZ(placeZ);
@@ -3791,7 +3807,7 @@ public sealed partial class TickEngine
         }
 
         var (_, hitTile, _, _, _) =
-            _worldMap.TraceRayImpact(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, actionRange);
+            TraceRayImpactGlobalLocked(ch.ZoneId, ch.X, ch.Y, ch.Z, dirX, dirY, actionRange);
         if (hitTile is null || !IsHarvestableCrop(hitTile.TileType))
         {
             result = new InventoryActionResult(
@@ -4163,7 +4179,7 @@ public sealed partial class TickEngine
         var placeDist = Math.Clamp(range * 0.55f, 0.8f, 2.0f);
         var targetX = ch.X + fx * placeDist;
         var targetY = ch.Y + fy * placeDist;
-        var (placeX, placeY, placeZ) = _worldMap.ResolveMovement(ch.ZoneId, ch.X, ch.Y, ch.Z, targetX, targetY);
+        var (placeX, placeY, placeZ) = _worldMap.ResolveMovementGlobal(ch.X, ch.Y, ch.Z, targetX, targetY);
 
         var now = DateTime.UtcNow;
         var groundId = Guid.NewGuid();
@@ -4287,7 +4303,7 @@ public sealed partial class TickEngine
         }
 
         var zoneId = string.IsNullOrWhiteSpace(container.ZoneId) ? "StartingValley_Center" : container.ZoneId;
-        var relativeZ = container.Z - _worldMap.GetTerrainHeight(zoneId, container.X, container.Y);
+        var relativeZ = container.Z - _worldMap.GetTerrainHeightGlobal(container.X, container.Y);
         var source = new WorldAuraSource
         {
             Id = container.Id,
@@ -5266,9 +5282,9 @@ public sealed partial class TickEngine
 
             if (MathF.Abs(och.X - pending.TargetX) <= 2.2f && MathF.Abs(och.Y - pending.TargetY) <= 2.2f)
             {
-                if (!_worldMap.TryFindSupportZ(och.ZoneId, och.X, och.Y, och.Z, out var adjustedZ))
+                if (!_worldMap.TryFindSupportZGlobal(och.X, och.Y, och.Z, out var adjustedZ))
                 {
-                    adjustedZ = _worldMap.GetTerrainHeight(och.ZoneId, och.X, och.Y);
+                    adjustedZ = _worldMap.GetTerrainHeightGlobal(och.X, och.Y);
                 }
 
                 och.Z = MathF.Round(adjustedZ, 3);

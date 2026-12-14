@@ -417,6 +417,24 @@ input[type="text"]:focus {
     margin-right: 0.25rem;
 }
 
+.admin-map-wrap {
+    width: 100%;
+    max-width: 100%;
+    overflow: auto;
+    border: 1px solid var(--border, #2a3441);
+    border-radius: 8px;
+    background: #0b1016;
+}
+
+.admin-map-wrap canvas {
+    display: block;
+    width: 100%;
+    max-width: 720px;
+    height: auto;
+    margin: 0 auto;
+    touch-action: manipulation;
+}
+
 .admin-subnav-active {
     border-color: var(--accent, #6ea8fe);
     color: var(--text);

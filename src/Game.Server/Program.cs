@@ -513,6 +513,14 @@ app.MapGet("/admin/npcs", (IWebHostEnvironment env) =>
         : Results.NotFound("Admin NPCs UI has not been built yet.");
 });
 
+app.MapGet("/admin/map", (IWebHostEnvironment env) =>
+{
+    var mapPagePath = Path.Combine(env.WebRootPath, "admin-map.html");
+    return File.Exists(mapPagePath)
+        ? Results.File(mapPagePath, "text/html; charset=utf-8")
+        : Results.NotFound("Admin Valley Map UI has not been built yet.");
+});
+
 // -------------------------------------------------------------------------
 // Player Auth & Character Endpoints (never expose other players' accounts)
 // -------------------------------------------------------------------------
@@ -740,6 +748,48 @@ adminGroup.MapGet("/sessions", (TickEngine tickEngine) =>
 {
     var sessions = tickEngine.GetActiveSessions();
     return Results.Ok(sessions);
+});
+
+adminGroup.MapGet("/chunk-world", (TickEngine tickEngine) =>
+{
+    var layer = tickEngine.ChunkWorld;
+    var placements = layer.Placements.Select(p =>
+    {
+        var (minX, minY, maxX, maxY) = p.GlobalAabb;
+        return new
+        {
+            zoneId = p.ZoneId,
+            originGX = p.OriginGX,
+            originGY = p.OriginGY,
+            flipScaleX = p.FlipScaleX,
+            flipScaleY = p.FlipScaleY,
+            minGX = minX,
+            minGY = minY,
+            maxGX = maxX,
+            maxGY = maxY
+        };
+    });
+
+    var edges = layer.EdgeLinks.Select(e => new
+    {
+        zoneA = e.ZoneA,
+        zoneB = e.ZoneB,
+        minGX = e.MinGX,
+        maxGX = e.MaxGX,
+        minGY = e.MinGY,
+        maxGY = e.MaxGY,
+        label = e.Label
+    });
+
+    var sessions = tickEngine.GetActiveSessions().Select(s => new
+    {
+        characterName = s.CharacterName,
+        zoneId = s.ZoneId,
+        x = s.X,
+        y = s.Y
+    });
+
+    return Results.Ok(new { placements, edges, sessions });
 });
 
 adminGroup.MapGet("/net-logs", (ClientNetLogStore netLogs) =>

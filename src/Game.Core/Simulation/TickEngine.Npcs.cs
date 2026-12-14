@@ -79,6 +79,11 @@ public sealed partial class TickEngine
             _npcs[def.Id] = actor;
         }
 
+        foreach (var actor in _npcs.Values)
+        {
+            PromoteNpcToGlobalLocked(actor);
+        }
+
         ResyncShopStockFromAdminLocked(resetQuantities: true);
     }
 
@@ -133,6 +138,7 @@ public sealed partial class TickEngine
             {
                 var actor = NpcCatalog.CreateActor(def);
                 _npcAdmin.ApplyToActor(actor);
+                PromoteNpcToGlobalLocked(actor);
                 _npcs[def.Id] = actor;
             }
         }
@@ -330,13 +336,61 @@ public sealed partial class TickEngine
         }
     }
 
+
+    private void PromoteNpcToGlobalLocked(NpcActor npc)
+    {
+        if (!_chunkWorld.TryGetPlacement(npc.ZoneId, out var placement))
+        {
+            return;
+        }
+
+        if (placement.ContainsLocal(npc.X, npc.Y))
+        {
+            npc.X = placement.ToGlobalX(npc.X);
+            npc.Y = placement.ToGlobalY(npc.Y);
+        }
+
+        if (placement.ContainsLocal(npc.HomeX, npc.HomeY))
+        {
+            npc.HomeX = placement.ToGlobalX(npc.HomeX);
+            npc.HomeY = placement.ToGlobalY(npc.HomeY);
+        }
+
+        if (placement.ContainsLocal(npc.TargetX, npc.TargetY))
+        {
+            npc.TargetX = placement.ToGlobalX(npc.TargetX);
+            npc.TargetY = placement.ToGlobalY(npc.TargetY);
+        }
+
+        if (npc.Schedule.Count > 0)
+        {
+            var next = new List<NpcScheduleEntry>(npc.Schedule.Count);
+            foreach (var entry in npc.Schedule)
+            {
+                var wx = entry.WaypointX;
+                var wy = entry.WaypointY;
+                if (placement.ContainsLocal(wx, wy))
+                {
+                    wx = placement.ToGlobalX(wx);
+                    wy = placement.ToGlobalY(wy);
+                }
+
+                next.Add(entry with { WaypointX = wx, WaypointY = wy });
+            }
+
+            npc.Schedule = next;
+        }
+
+        SnapOutdoorNpcToTerrainLocked(npc);
+    }
+
     /// <summary>
     /// Keep outdoor NPCs flush with the heightfield so HomeZ=0 seeds do not float on rolling hills.
     /// Subterranean posts (well below terrain) keep their authored Z.
     /// </summary>
     private void SnapOutdoorNpcToTerrainLocked(NpcActor npc)
     {
-        var terrainZ = _worldMap.GetTerrainHeight(npc.ZoneId, npc.X, npc.Y);
+        var terrainZ = _worldMap.GetTerrainHeightGlobal(npc.X, npc.Y);
         if (npc.TargetZ < terrainZ - 0.75f)
         {
             return;
@@ -913,11 +967,6 @@ public sealed partial class TickEngine
         var list = new List<WorldNpcSnapshot>();
         foreach (var npc in _npcs.Values)
         {
-            if (!string.Equals(npc.ZoneId, viewer.Character.ZoneId, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
             if (!npc.Chunk.IsWithinNeighborhood(viewer.CurrentChunk, perceptionRadius))
             {
                 continue;

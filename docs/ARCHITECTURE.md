@@ -42,8 +42,9 @@ Game.Tests (xUnit + WebApplicationFactory)
 ### `TickEngine` (`src/Game.Core/Simulation/TickEngine.cs` + `TickEngine.Inventory.cs`)
 - Partial class holding all authoritative live world state behind an internal lock:
   - **Active sessions & characters** (`ActiveSession`, `PlayerCharacter`, `PlayerCore`, `PlayerTechnique`).
-  - **`SpatialGrid`** (`src/Game.Core/Spatial/SpatialGrid.cs`): chunk-based proximity queries (`ChunkCoord`) for nearby players, AoE effects, and snapshot scoping.
-  - **`WorldMap`** (`src/Game.Core/Simulation/WorldMap.cs`) & **`TerrainHeightmap`** (`src/Game.Core/Spatial/TerrainHeightmap.cs`): 3D `(X, Y, Z)` tile collisions, stair ramp elevation interpolation, tile durability/destruction, and continuous rolling hill terrain vertex heights + cratering.
+  - **`SpatialGrid`** (`src/Game.Core/Spatial/SpatialGrid.cs`): **global** chunk-based proximity queries (`ChunkCoord`) for nearby players, AoE effects, and snapshot scoping.
+  - **`ChunkWorldLayer`** / **`ZonePlacementCatalog`**: places zone-local authored content onto a continuous global XY lattice; silent edge membership; clan edge height bake.
+  - **`WorldMap`** (`src/Game.Core/Simulation/WorldMap.cs`) & **`TerrainHeightmap`** (`src/Game.Core/Spatial/TerrainHeightmap.cs`): 3D `(X, Y, Z)` tile collisions (SQL stays zone-local; compose-at-load global indexes for streaming), stair ramp elevation interpolation, tile durability/destruction, and continuous rolling hill terrain vertex heights + cratering.
   - **`VitalAuraField`** (`src/Game.Core/Spatial/VitalAuraField.cs`): spatial cells of depletable, regenerating ambient Vital Aura keyed by `(ZoneId, CellX, CellY, RelativeZ)`, fed by SQL `AuraSources` and dynamic `GroundItem` props.
   - **`CyclingCirculator`** (`src/Game.Core/Simulation/CyclingCirculator.cs`): server-side Paper Doll circulatory mini-game physics (orbit angle, radius, breath beat phase, pressure bar).
   - **`TechniqueWeaver`** & **`TechniquePathAnalyzer`** (`src/Game.Core/Simulation/`): arc-length resampling, path validation, `PersonalPathSignature` offsets, and weaving progress.
