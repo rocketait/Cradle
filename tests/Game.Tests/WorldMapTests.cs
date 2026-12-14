@@ -148,14 +148,17 @@ public sealed class WorldMapTests
         Assert.NotNull(railingShot);
         Assert.True(railingShot!.Range > 4.5f, $"Expected Striker beam to pass over Railing (range={railingShot.Range:F2}).");
 
-        // Verify WorldTiles snapshot reflects live SetWorldTile additions & erasures!
+        // Verify WorldTiles snapshot reflects live SetWorldTile additions & erasures (global XY).
+        var center = ZonePlacementCatalog.Get(SacredValleyZoneCatalog.Ids.Center);
+        var wallGX = center.ToGlobalTileX(3);
+        var wallGY = center.ToGlobalTileY(0);
         var snap = engine.BuildWorldSnapshotForConnection("conn-ray")!;
         Assert.NotNull(snap.WorldTiles);
-        Assert.Contains(snap.WorldTiles!, t => t.TileX == 403 && t.TileY == 0 && t.TileType == WorldTileTypes.StoneWall);
+        Assert.Contains(snap.WorldTiles!, t => t.TileX == wallGX && t.TileY == wallGY && t.TileType == WorldTileTypes.StoneWall);
 
         engine.SetWorldTile("StartingValley_Center", 3, 0, 0f, WorldTileTypes.Empty);
         var snapAfterErase = engine.BuildWorldSnapshotForConnection("conn-ray")!;
-        Assert.DoesNotContain(snapAfterErase.WorldTiles!, t => t.TileX == 403 && t.TileY == 0);
+        Assert.DoesNotContain(snapAfterErase.WorldTiles!, t => t.TileX == wallGX && t.TileY == wallGY);
     }
 
     [Fact]
@@ -487,9 +490,12 @@ public sealed class WorldMapTests
         Assert.Equal(expectedAfter, afterState!.MaxHealth);
         Assert.Equal(expectedAfter, afterState.Health);
 
-        // Placed WoodWall immediately scales from 180 -> 540 MaxHealth!
+        // Placed WoodWall immediately scales from 180 -> 540 MaxHealth (global XY via Center placement)!
+        var center = ZonePlacementCatalog.Get(SacredValleyZoneCatalog.Ids.Center);
+        var wallGX = center.ToGlobalTileX(2);
+        var wallGY = center.ToGlobalTileY(0);
         var snapAfter = engine.BuildWorldSnapshotForConnection("conn-tune")!;
-        var wallSnap = Assert.Single(snapAfter.WorldTiles!, t => t.TileX == 402 && t.TileY == 0);
+        var wallSnap = Assert.Single(snapAfter.WorldTiles!, t => t.TileX == wallGX && t.TileY == wallGY);
         Assert.Equal(540f, wallSnap.MaxHealth);
         Assert.Equal(540f, wallSnap.Health);
 
