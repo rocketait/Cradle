@@ -80,7 +80,7 @@ Keep Path identity and lesson outlines in catalogs — personal technique resona
 
 `GetDangerMultiplier` / `DescribeDangerTier` drive hostile HP/damage scaling in `TickEngine.Npcs` (clan hearts safest).
 
-Travel: walk corridor tips for seamless handoffs (`SacredValleyPathNetworkCatalog.Handoffs` + `TickEngine.StepCorridorHandoff`). Hub `TravelToZone` remains for tests/admin; the player HUD travel dropdown is hidden. Graph edges still gate both paths (no free teleport across the Valley).
+Travel: clan triangle (Wei/Floor/Li/Kazan) uses the **chunk world layer** — zones sit on one global XY lattice (`ZonePlacementCatalog` / `ChunkWorldLayer`); walking across abutting edges silently updates `ZoneId` with **no XY teleport** (`TickEngine.StepZoneMembership`). Hub `TravelToZone` remains for tests/admin (hard TileStream refresh to zone landmark). Tip-only soft-seam remaps are deprecated. Graph edges still gate hub travel.
 
 Home spawn: `ResolveHomeZoneId(clanId, schoolId)` → school peak if set, else clan lands, else center basin.
 
@@ -216,9 +216,9 @@ Add technique/cycling id to the teacher’s lists; gate with a lesson quest that
 
 ---
 
-## 10. Path network attach points (visual → continuous handoffs)
+## 10. Path network attach points (visual → continuous edges)
 
-Within-zone roads run to corridor tips (`CorridorReach` / `StubReach`). Walking onto a tip triggers a seamless zone handoff onto the matching destination road (cooldown prevents bounce). Soft seams (Option 3): near tips the server ghost-streams a remapped destination-mouth strip; corridor transfers keep client tile buffers (rebase, `TileStream.Replace=false`) instead of wiping — hub/admin `TravelToZone` still hard-replaces. The HUD travel dropdown is hidden — follow the stone roads.
+Within-zone roads run to corridor tips (`CorridorReach` / `StubReach`) so stone paths meet abutting zone edges in global space. Phase 1 placements: Floor at global origin; Wei origin `(0,160)`; Li `(0,-160)` with Y flip; Kazan `(-160,0)`. Crossing is allowed **anywhere along** recorded `EdgeLink` abutments (not tip portals). Edge heights are baked so Wei/Floor/Li/Kazan seams stay step-safe. Hub/admin `TravelToZone` still hard-replaces geometry. Admin **Valley Map** (`/admin/map`) shows placements + edge links (read-only). The HUD travel dropdown stays hidden — follow the stone roads.
 
 | Zone | Key roads | Handoff tips | Signs / travelers |
 | --- | --- | --- | --- |

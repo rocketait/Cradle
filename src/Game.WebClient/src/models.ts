@@ -101,6 +101,41 @@ export interface ActiveSessionDto {
     y: number;
 }
 
+export interface ChunkWorldPlacementDto {
+    zoneId: string;
+    originGX: number;
+    originGY: number;
+    flipScaleX: number;
+    flipScaleY: number;
+    minGX: number;
+    minGY: number;
+    maxGX: number;
+    maxGY: number;
+}
+
+export interface ChunkWorldEdgeDto {
+    zoneA: string;
+    zoneB: string;
+    minGX: number;
+    maxGX: number;
+    minGY: number;
+    maxGY: number;
+    label: string;
+}
+
+export interface ChunkWorldSessionDotDto {
+    characterName: string;
+    zoneId: string;
+    x: number;
+    y: number;
+}
+
+export interface ChunkWorldMapDto {
+    placements: ChunkWorldPlacementDto[];
+    edges: ChunkWorldEdgeDto[];
+    sessions: ChunkWorldSessionDotDto[];
+}
+
 export interface AuraFieldSpawnResult {
     zoneId: string;
     aspect: string;
