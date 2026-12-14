@@ -101,6 +101,11 @@ export interface ActiveSessionDto {
     y: number;
 }
 
+export interface ChunkWorldPolygonVertexDto {
+    gx: number;
+    gy: number;
+}
+
 export interface ChunkWorldPlacementDto {
     zoneId: string;
     originGX: number;
@@ -111,6 +116,10 @@ export interface ChunkWorldPlacementDto {
     minGY: number;
     maxGX: number;
     maxGY: number;
+    /** True when ownership is a non-rect local polygon (complex zone shapes). */
+    hasPolygon?: boolean;
+    /** Global-space ring; prefer this over AABB rect when present (≥3 verts). */
+    polygon?: ChunkWorldPolygonVertexDto[];
 }
 
 export interface ChunkWorldEdgeDto {

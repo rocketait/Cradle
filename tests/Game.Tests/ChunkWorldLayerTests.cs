@@ -41,7 +41,8 @@ public sealed class ChunkWorldLayerTests
 
         Assert.Equal(120f, samara.OriginGX);
         Assert.Equal(160f, samara.OriginGY);
-        Assert.Equal(ZonePlacementCatalog.StubLocalReach, samara.LocalReach);
+        Assert.True(samara.HasPolygon);
+        Assert.True(samara.LocalReach >= ZonePlacementCatalog.StubLocalReach);
         Assert.Equal(-120f, yoma.OriginGX);
         Assert.Equal(160f, yoma.OriginGY);
         Assert.Equal(0f, festival.OriginGX);
@@ -59,8 +60,10 @@ public sealed class ChunkWorldLayerTests
     }
 
     [Fact]
-    public void Placements_NonLinkedZonesDoNotOverlapInteriors()
+    public void Placements_NonLinkedZonesDoNotDeeplyOverlapPolygonInteriors()
     {
+        // AABBs may overlap after complex shapes; polygon interiors should not share deep samples
+        // unless EdgeLinked (shared seams are OK via ResolveZone).
         var placements = ZonePlacementCatalog.All;
         for (var i = 0; i < placements.Count; i++)
         {
@@ -78,7 +81,30 @@ public sealed class ChunkWorldLayerTests
                 var bb = b.GlobalAabb;
                 var overlapX = aa.MinX < bb.MaxX && bb.MinX < aa.MaxX;
                 var overlapY = aa.MinY < bb.MaxY && bb.MinY < aa.MaxY;
-                Assert.False(overlapX && overlapY, $"{a.ZoneId} overlaps {b.ZoneId}");
+                if (!overlapX || !overlapY)
+                {
+                    continue;
+                }
+
+                var deepHits = 0;
+                for (var gx = MathF.Max(aa.MinX, bb.MinX) + 2f;
+                     gx < MathF.Min(aa.MaxX, bb.MaxX) - 2f;
+                     gx += 4f)
+                {
+                    for (var gy = MathF.Max(aa.MinY, bb.MinY) + 2f;
+                         gy < MathF.Min(aa.MaxY, bb.MaxY) - 2f;
+                         gy += 4f)
+                    {
+                        if (a.ContainsGlobal(gx, gy) && b.ContainsGlobal(gx, gy))
+                        {
+                            deepHits++;
+                        }
+                    }
+                }
+
+                Assert.True(
+                    deepHits <= 2,
+                    $"{a.ZoneId} deeply overlaps {b.ZoneId} ({deepHits} interior samples)");
             }
         }
     }
@@ -158,9 +184,75 @@ public sealed class ChunkWorldLayerTests
         Assert.False(layer.AllowsSilentMembership(
             SacredValleyZoneCatalog.Ids.Floor,
             SacredValleyZoneCatalog.Ids.SevenYearFestival));
+        Assert.True(layer.AllowsSilentMembership(
+            SacredValleyZoneCatalog.Ids.Floor,
+            SacredValleyZoneCatalog.Ids.BorderSamara));
+        Assert.True(layer.AllowsSilentMembership(
+            SacredValleyZoneCatalog.Ids.Floor,
+            SacredValleyZoneCatalog.Ids.BorderYoma));
         Assert.False(layer.AllowsSilentMembership(
             SacredValleyZoneCatalog.Ids.Li,
             SacredValleyZoneCatalog.Ids.BorderVenture));
+    }
+
+    [Fact]
+    public void ResolveZone_FormerDiagonalVoids_NowOwned()
+    {
+        var layer = new ChunkWorldLayer();
+        // Former AABB voids NE/NW of Floor toward Samara/Yoma south faces.
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, layer.ResolveZone(95f, 100f));
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Floor, layer.ResolveZone(-95f, 100f));
+        // Center north lobe fills prior Floor–Center gap.
+        Assert.Equal(SacredValleyZoneCatalog.Ids.Center, layer.ResolveZone(90f, 50f));
+        // School bowls still resolve near peak centers.
+        Assert.Equal(SacredValleyZoneCatalog.Ids.HeavensGlory, layer.ResolveZone(120f, 250f));
+    }
+
+    [Fact]
+    public void Placements_AllHavePolygons_ForAdminMap()
+    {
+        Assert.All(ZonePlacementCatalog.All, p =>
+        {
+            Assert.True(p.HasPolygon);
+            Assert.True(p.GlobalPolygon.Count >= 3);
+        });
+    }
+
+    [Fact]
+    public void MountainRings_PassAtEdgeLink_Walkable_RidgeBlocked()
+    {
+        var map = new WorldMap();
+        var layer = new ChunkWorldLayer();
+        map.BindChunkWorld(layer);
+        var rings = SacredValleyMountainRingCatalog.BuildAllMountainRingVertices();
+        Assert.NotEmpty(rings);
+        foreach (var v in rings)
+        {
+            map.SetTerrainVertex(v.ZoneId, v.VertexX, v.VertexY, v.Z);
+        }
+
+        // Wei–Floor tip pass should remain standable near the road mouth.
+        Assert.True(map.CanStandAtGlobal(0f, 80f, 0f, out _), "EdgeLink pass at Wei–Floor should stay walkable.");
+
+        // Any high Wei ridge sample that only Wei owns should block standing from valley Z.
+        var wei = ZonePlacementCatalog.Get(SacredValleyZoneCatalog.Ids.Wei);
+        var crest = rings
+            .Where(v =>
+                string.Equals(v.ZoneId, SacredValleyZoneCatalog.Ids.Wei, StringComparison.OrdinalIgnoreCase) &&
+                v.Z >= SacredValleyMountainRingCatalog.RidgeInnerZ + 0.6f)
+            .Select(v =>
+            {
+                var gx = wei.ToGlobalX(v.VertexX);
+                var gy = wei.ToGlobalY(v.VertexY);
+                return (V: v, GX: gx, GY: gy);
+            })
+            .Where(t => ZonePlacementCatalog.All.Count(p => p.ContainsGlobal(t.GX, t.GY)) == 1)
+            .OrderByDescending(t => t.V.Z)
+            .FirstOrDefault();
+        Assert.True(crest.V is not null, "Expected at least one Wei-exclusive mountain crest vertex.");
+        Assert.False(
+            map.CanStandAtGlobal(crest.GX, crest.GY, 0.2f, out _),
+            $"Expected ridge crest at ({crest.GX},{crest.GY}) Z={crest.V.Z} to block standing from valley floor.");
     }
 
     [Fact]

@@ -258,13 +258,16 @@ await using (var scope = app.Services.CreateAsyncScope())
 
     // Sacred Valley path network (roads, signs, roadside flora, continuous corridor handoffs).
     // V2 lengthens corridors to ~5 chunks and enables walkable Wei↔Floor↔Li/Kazan tips.
+    // V3 adds curved reconnect trails through complex zone polygons (NE/NW lobes, border shoulders).
     // Clears natural props only on corridor XY so Wei forest stays net-conscious (no full Wei reseed).
     var pathNetworkFlag = await configRepository.GetValueAsync(SacredValleyPathNetworkCatalog.SeedFlag);
     var pathNetworkV2Flag = await configRepository.GetValueAsync(SacredValleyPathNetworkCatalog.ContinuousSeedFlag);
+    var pathNetworkV3Flag = await configRepository.GetValueAsync(SacredValleyPathNetworkCatalog.ComplexShapesSeedFlag);
     var seededPathNetworkTiles = 0;
     var needsPathNetworkSeed =
         !string.Equals(pathNetworkFlag, "true", StringComparison.OrdinalIgnoreCase) ||
-        !string.Equals(pathNetworkV2Flag, "true", StringComparison.OrdinalIgnoreCase);
+        !string.Equals(pathNetworkV2Flag, "true", StringComparison.OrdinalIgnoreCase) ||
+        !string.Equals(pathNetworkV3Flag, "true", StringComparison.OrdinalIgnoreCase);
     if (needsPathNetworkSeed)
     {
         var pathByZone = SacredValleyPathNetworkCatalog.BuildAllTilesByZone();
@@ -298,6 +301,16 @@ await using (var scope = app.Services.CreateAsyncScope())
 
         await configRepository.SetValueAsync(SacredValleyPathNetworkCatalog.SeedFlag, "true");
         await configRepository.SetValueAsync(SacredValleyPathNetworkCatalog.ContinuousSeedFlag, "true");
+        await configRepository.SetValueAsync(SacredValleyPathNetworkCatalog.ComplexShapesSeedFlag, "true");
+    }
+
+    // Mountain rings = real impassable borders (steep sculpt), with pass notches at EdgeLinks.
+    var mountainRingFlag = await configRepository.GetValueAsync(SacredValleyMountainRingCatalog.SeedFlag);
+    if (!string.Equals(mountainRingFlag, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        await worldTileRepository.UpsertTerrainVerticesAsync(
+            SacredValleyMountainRingCatalog.BuildAllMountainRingVertices());
+        await configRepository.SetValueAsync(SacredValleyMountainRingCatalog.SeedFlag, "true");
     }
 
     var allWorldTiles = await worldTileRepository.GetAllAsync();
@@ -951,6 +964,7 @@ static object BuildChunkWorldMapDto(TickEngine tickEngine)
     var placements = layer.Placements.Select(p =>
     {
         var (minX, minY, maxX, maxY) = p.GlobalAabb;
+        var poly = p.GlobalPolygon;
         return new
         {
             zoneId = p.ZoneId,
@@ -961,7 +975,9 @@ static object BuildChunkWorldMapDto(TickEngine tickEngine)
             minGX = minX,
             minGY = minY,
             maxGX = maxX,
-            maxGY = maxY
+            maxGY = maxY,
+            hasPolygon = p.HasPolygon,
+            polygon = poly.Select(v => new { gx = v.X, gy = v.Y }).ToArray()
         };
     });
 
