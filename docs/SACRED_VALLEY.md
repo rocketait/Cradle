@@ -2,6 +2,8 @@
 
 Deep dive for the **Sacred Valley** early-world horizon landed with PR #15: clans/schools, zone graph + Seven-Year Festival, day/night teacher homes, reputation / single primary affiliation, starts & danger gradient, and NPC teach / discovery gates.
 
+Continuous travel / chunk lattice / mountain rings (PRs **#42–#49**): [CHUNK_WORLD.md](CHUNK_WORLD.md). Admin Valley Map: [ADMIN_MAP.md](ADMIN_MAP.md). Mars LAN: [MARS_PLAYTEST.md](MARS_PLAYTEST.md).
+
 Related overview: [GAME_SYSTEMS.md](GAME_SYSTEMS.md) §1 (aspects) and §4 (world). Madra pool scaling: [MADRA_DENSITY.md](MADRA_DENSITY.md). Runes / soulsmith / taming: [RUNE_SOULSMITH_COMPANIONS.md](RUNE_SOULSMITH_COMPANIONS.md).
 
 Keep Path identity and lesson outlines in catalogs — personal technique resonance stays anti-wiki (`PersonalPathSignature`).
@@ -28,7 +30,9 @@ Keep Path identity and lesson outlines in catalogs — personal technique resona
 | Reputation + teach unlocks | `src/Game.Core/Simulation/FactionReputationRules.cs` |
 | Technique / cycling discovery JSON | `src/Game.Core/Simulation/DiscoveryArts.cs` |
 | Teach / gift / schedules | `src/Game.Core/Simulation/TickEngine.Npcs.cs` (`LearnFromNpc`, `OfferGiftToNpc`, day clock) |
-| Zone travel | `src/Game.Core/Simulation/TickEngine.cs` (`TryTravelToZone`) |
+| Zone travel / silent membership | `src/Game.Core/Simulation/TickEngine.cs` (`TryTravelToZone`, `StepZoneMembership`) |
+| Chunk world placements / edges | `ZonePlacementCatalog.cs`, `ChunkWorldLayer.cs`, `ChunkWorldEditStore.cs` |
+| Mountain rings | `SacredValleyMountainRingCatalog.cs` (`ValleyMountainRingsV1Seeded`) |
 | Character columns | `PlayerCharacter.ClanId`, `SchoolId`, `FactionReputationJson`, `UnlockedTeachIdsJson`, `DiscoveredTechniqueIdsJson`, `DiscoveredCyclingIdsJson` |
 | Create / persistence | `src/Game.Persistence/Repositories/PlayerRepository.cs` (+ write-behind must flush ClanId/SchoolId) |
 | Hub | `src/Game.Server/Hubs/GameHub.cs` (`TravelToZone`, NPC learn/talk) |
@@ -93,7 +97,8 @@ Home spawn: `ResolveHomeZoneId(clanId, schoolId)` → school peak if set, else c
 - **Kazan** uses `BuildKazanVillage` (contiguous Z=0 terrace dugouts/plaza, west adit `StairsEast` into Z=-1 undercroft gallery / forge / Heartstone) + `BuildKazanVillagePads` (one flat surface pad, mountain plateau over the mine — not slope-cut halls; flag `KazanVillageV3Seeded`) — does not reseed Wei/Li.
 - **Li** uses `BuildLiVillage` + `BuildLiVillagePads` (`LiVillageV2Seeded`) — walled town, open south-gate tunnel, door-anchored cottages/halls; wall tile Z matched to perimeter pads; does not reseed Wei/Kazan.
 - Other clan/school zones also get cottage floors via `SacredValleyNpcCatalog.BuildSettlementHomes`.
-- **Path network** (`SacredValleyPathNetworkCatalog`, flags `SacredValleyPathNetworkV1Seeded` / `SacredValleyPathNetworkV2Seeded`): additive StoneFloor corridors (~5 chunks / `CorridorReach=80`) + `Signpost` props linking Wei ↔ Li ↔ Kazan via Floor triangle, clan→school approaches, Festival procession stubs; **continuous walk handoffs** at corridor tips (arrive on the destination road, not `(0,0)`); sparse roadside flora; traveling NPCs + path wildlife (harder on borders; not all beasts tameable). Clears natural props only on corridor XY (Wei stays net-conscious — 1-wide spokes, no full forest reseed).
+- **Path network** (`SacredValleyPathNetworkCatalog`, flags `SacredValleyPathNetworkV1Seeded` / `V2` / `SacredValleyPathNetworkV3Seeded`): additive StoneFloor corridors (~5 chunks / `CorridorReach=80`) + `Signpost` props linking Wei ↔ Li ↔ Kazan via Floor triangle, clan→school approaches, Festival procession stubs; **V3** curved reconnect trails through Floor NE/NW lobes and border approaches. Roads are navigation only — **zone crossing is silent EdgeLink membership** on the chunk lattice (no tip teleport). Sparse roadside flora; traveling NPCs + path wildlife (harder on borders; not all beasts tameable). Clears natural props only on corridor XY (Wei stays net-conscious — 1-wide spokes, no full forest reseed).
+- **Mountain rings** (`SacredValleyMountainRingCatalog`, `ValleyMountainRingsV1Seeded`): sculpted impassable perimeter ridges with pass notches at walkable EdgeLinks.
 - Seed once behind the usual starter flags; SQL remains authoritative after.
 
 ### Seven-Year Festival (`SacredValley_SevenYearFestival`)
@@ -235,8 +240,10 @@ Inspect a `Signpost` for destination text (catalog + client `PATH_SIGN_LABELS`).
 
 ## 11. Known follow-ups (not implemented)
 
+- **Floor↔Festival** and **Li↔Venture** physical EdgeLinks (still graph/hub stubs — pads too far for one abutment). See [CHUNK_WORLD.md](CHUNK_WORLD.md) §4.
 - On-map portal props (travel UI graph only today).
 - Empire / wilds beyond Valley ceiling.
 - Richer per-zone flora/containers.
 - Spiritual Origin half-year ceremony (separate from Festival zone).
 - Cross-zone NPC travel (travelers currently patrol within one zone).
+- Admin map: create new EdgeLinks from UI; drag-on-canvas (phone uses ±1 nudges).
